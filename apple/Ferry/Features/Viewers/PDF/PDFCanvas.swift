@@ -14,7 +14,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
     /// The view the person is looking at.
     var pdf: PDFSheet { row.flatMap { sheets[$0.shown] } ?? scrolling }
     /// All pages one under the other.
-    let scrolling = PDFSheet()
+    let scrolling = PDFSheet(readsPictures: true)
     private(set) var row: PageRow?
     private var sheets: [Int: PDFSheet] = [:]
     /// Views out of the row, for the next spread: the system lets go of one
@@ -109,12 +109,12 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
     func show(_ wanted: Spreads, at place: Int, anew: Bool = false) {
         if let row, spreads == wanted, !anew { return row.go(to: place, slides: false) }
         cover()
-        scrolling.document = nil
+        scrolling.take(nil)
         scrolling.isHidden = true
         row?.empty()
         row?.removeFromSuperview()
         // They draw again what they have drawn only once the document is gone.
-        if anew { spare.forEach { $0.document = nil } }
+        if anew { spare.forEach { $0.take(nil) } }
         spreads = wanted
         let made = PageRow(count: wanted.count, at: place, keepsNeighbors: true)
         made.source = self
@@ -132,7 +132,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
     func showScroll() {
         cover()
         close()
-        spare.forEach { $0.document = nil }
+        spare.forEach { $0.take(nil) }
         scrolling.isHidden = false
     }
 
@@ -198,6 +198,14 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
         for sheet in sheets.values { sheet.fit(zoom, fromTop: true) }
     }
 
+    /// Every view there is, on screen or not.
+    private var all: [PDFSheet] { [scrolling] + spare + sheets.values }
+
+    /// These pages were cut in the reader's document, or are whole again.
+    func cut(_ pages: some Collection<Int>) {
+        for sheet in all { sheet.cut(pages) }
+    }
+
     /// The pages have been cut, or are whole again.
     func measureAgain() {
         for sheet in sheets.values { sheet.layoutDocumentView() }
@@ -205,23 +213,36 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
     }
 
     /// What was found, each on the view that has its page.
-    var hits: [PDFSelection] = [] {
-        didSet {
-            if spreads == nil {
-                scrolling.highlightedSelections = hits.isEmpty ? nil : hits
-            } else {
-                for sheet in sheets.values { light(sheet) }
-            }
-        }
+    var hits: [PDFSelection] = [] { didSet { for sheet in showing { light(sheet) } } }
+
+    /// Places colored on pages that are pictures.
+    var marks: [PDFMark] = [] { didSet { for sheet in showing { mark(sheet) } } }
+
+    private var showing: [PDFSheet] { spreads == nil ? [scrolling] : Array(sheets.values) }
+
+    /// Other pages of the scroll are in sight: what was found on them is
+    /// marked only now. In a long document that may be hundreds of places.
+    func sighted() {
+        if spreads == nil, !hits.isEmpty { light(scrolling) }
     }
 
     private func light(_ sheet: PDFSheet) {
-        let own = hits.filter { hit in hit.pages.contains { sheet.has($0) } }
-        sheet.highlightedSelections = own.isEmpty ? nil : own
+        let pages = sheet === scrolling ? sheet.around : Set(sheet.own)
+        sheet.light(hits.filter { hit in hit.pages.contains { $0.number.map(pages.contains) ?? false } })
+    }
+
+    private func mark(_ sheet: PDFSheet) {
+        sheet.mark(sheet === scrolling ? marks : marks.filter { sheet.own.contains($0.page) })
     }
 
     func page(at index: Int) -> UIView {
-        let sheet = spare.popLast() ?? PDFSheet()
+        // Only a page without text of its own is looked at for words.
+        let isPicture =
+            spreads?.pages(at: index).contains { page in
+                spreads?.document.page(at: page).map(PDFWords.isBlank) ?? false
+            } ?? false
+        let fitting = spare.lastIndex { $0.readsPictures == isPicture }
+        let sheet = fitting.map { spare.remove(at: $0) } ?? PDFSheet(readsPictures: isPicture)
         sheet.frame = bounds
         sheet.backgroundColor = paper.ground
         guard let spreads else { return sheet }
@@ -230,6 +251,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
         sheet.show(spreads.pages(at: index), of: spreads)
         sheet.fit(zoom, fromTop: true)
         light(sheet)
+        mark(sheet)
         sheets[index] = sheet
         return sheet
     }
@@ -379,7 +401,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
         didSet {
             overrideUserInterfaceStyle = paper.isDark ? .dark : .unspecified
             backgroundColor = paper.ground
-            for sheet in [scrolling] + spare + sheets.values { sheet.backgroundColor = paper.ground }
+            for sheet in all { sheet.backgroundColor = paper.ground }
         }
     }
 
@@ -405,7 +427,8 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
 
     // MARK: Where the scroll is
 
-    /// What of the document lies at the top of the view.
+    /// What of the document lies at the top of the view: a page of the
+    /// reader's own document, for the view may get another copy meanwhile.
     struct Place {
         let page: PDFPage
         let point: CGPoint
@@ -415,7 +438,10 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
     private var top: CGPoint { CGPoint(x: 0, y: pdf.scrollViews.first?.adjustedContentInset.top ?? 0) }
 
     var place: Place? {
-        pdf.page(for: top, nearest: true).map { Place(page: $0, point: pdf.convert(top, to: $0)) }
+        guard let seen = pdf.page(for: top, nearest: true), let number = seen.number,
+            let page = pdf.original?.page(at: number)
+        else { return nil }
+        return Place(page: page, point: pdf.convert(top, to: seen))
     }
 
     /// Scrolls so that it lies there again. PDFKit's own way, to go to its
@@ -481,6 +507,13 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
 /// It takes the keyboard's focus with every new layout, out of a field
 /// someone is typing in: here it does not. Selected words still get it, for
 /// they have a view of their own inside.
+///
+/// It draws a copy of the document that no other view has. PDFKit draws on
+/// threads of its own and asks the document there for the settings of its
+/// view, and a view that is given the document changes them: where two views
+/// share one, or one gets the same again, that can end the app (SPEC §27,
+/// 2026-12-31). So a copy is given to one view, once. A page or a selection
+/// of the reader's document that is given to this view is taken for its own.
 final class PDFSheet: PDFView {
     override var canBecomeFirstResponder: Bool { false }
 
@@ -491,10 +524,12 @@ final class PDFSheet: PDFView {
     private(set) var own: [Int] = []
     private var isGoing = false
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init(readsPictures: Bool) {
+        self.readsPictures = readsPictures
+        super.init(frame: .zero)
         backgroundColor = .secondarySystemBackground
         pageShadowsEnabled = true
+        if !readsPictures { stopReading() }
     }
 
     @available(*, unavailable)
@@ -502,26 +537,128 @@ final class PDFSheet: PDFView {
 
     private var spreads: PDFCanvas.Spreads?
 
+    // MARK: Words in pictures
+
+    /// Whether the system reads each page that comes into sight, which gives
+    /// a scan words to select. It does so for pages with text too, in search
+    /// of forms to fill in, which Ferry does not offer.
+    private(set) var readsPictures: Bool
+
+    /// Each document that is read holds a thread while it waits, and the
+    /// reading needs one more of the same 64: with too many at once none
+    /// goes on, for good (SPEC §27, 2026-12-31).
+    static let mostRead = 24
+    private static let read = NSHashTable<PDFDocument>.weakObjects()
+    static var readNow: Int { read.allObjects.count }
+
+    /// The view hears of pages in sight by its own notification, asked for
+    /// as it is made and never again.
+    private func stopReading() {
+        readsPictures = false
+        NotificationCenter.default.removeObserver(self, name: .PDFViewVisiblePagesChanged, object: self)
+    }
+
+    // MARK: Its copy of the document
+
+    /// The document it shows a copy of.
+    private(set) var original: PDFDocument?
+    private var marks: [(page: PDFPage, mark: PDFAnnotation)] = []
+
+    /// A new copy each time, also of the same document. It shares what was
+    /// read of the file, keeps an entered password and how pages are cut,
+    /// and costs next to nothing.
+    func take(_ wanted: PDFDocument?) {
+        original = wanted
+        marks = []
+        let copy = wanted?.copy() as? PDFDocument
+        if let copy = copy as? PDFShownDocument, let wanted = wanted as? PDFShownDocument {
+            copy.takesItsPages()
+            copy.paper = wanted.paper
+        }
+        if let copy, readsPictures {
+            if Self.readNow < Self.mostRead { Self.read.add(copy) } else { stopReading() }
+        }
+        document = copy
+    }
+
+    /// The page that stands here for one of another copy.
+    private func here(_ page: PDFPage) -> PDFPage {
+        guard let document, let from = page.document, from !== document, let number = page.number else { return page }
+        return document.page(at: number) ?? page
+    }
+
+    private func here(_ selection: PDFSelection) -> PDFSelection {
+        guard let document, selection.pages.contains(where: { $0.document !== document }) else { return selection }
+        let made = PDFSelection(document: document)
+        for page in selection.pages {
+            for index in 0..<selection.numberOfTextRanges(on: page) {
+                if let part = here(page).selection(for: selection.range(at: index, on: page)) { made.add(part) }
+            }
+        }
+        made.color = selection.color
+        return made
+    }
+
+    override func convert(_ point: CGPoint, to page: PDFPage) -> CGPoint { super.convert(point, to: here(page)) }
+    override func convert(_ rect: CGRect, to page: PDFPage) -> CGRect { super.convert(rect, to: here(page)) }
+    override func convert(_ point: CGPoint, from page: PDFPage) -> CGPoint { super.convert(point, from: here(page)) }
+    override func convert(_ rect: CGRect, from page: PDFPage) -> CGRect { super.convert(rect, from: here(page)) }
+
+    /// The pages in sight, and one to either side.
+    var around: Set<Int> {
+        let seen = visiblePages.compactMap(\.number)
+        guard let first = seen.min(), let last = seen.max() else { return [] }
+        return Set(first - 1...last + 1)
+    }
+
+    func light(_ found: [PDFSelection]) {
+        highlightedSelections = found.isEmpty ? nil : found.map { here($0) }
+    }
+
+    /// On the screen only: the file is never written from here.
+    func mark(_ places: [PDFMark]) {
+        for (page, mark) in marks { page.removeAnnotation(mark) }
+        marks = places.compactMap { place in
+            guard let page = document?.page(at: place.page) else { return nil }
+            let mark = PDFAnnotation(
+                bounds: place.box.insetBy(dx: -1, dy: -1), forType: .highlight, withProperties: nil)
+            mark.color = place.color
+            page.addAnnotation(mark)
+            return (page, mark)
+        }
+    }
+
+    /// Cuts its pages as those of the reader's document are.
+    func cut(_ pages: some Collection<Int>) {
+        guard let document, let original else { return }
+        for index in pages {
+            guard let box = original.page(at: index)?.bounds(for: .cropBox), let page = document.page(at: index),
+                page.bounds(for: .cropBox) != box
+            else { continue }
+            page.setBounds(box, for: .cropBox)
+        }
+    }
+
     /// One spread, and nothing else of the document.
     func show(_ pages: [Int], of wanted: PDFCanvas.Spreads) {
         if spreads == nil {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(changed), name: .PDFViewPageChanged, object: self)
         }
-        for index in pages { wanted.document.page(at: index)?.lockFields() }
         own = pages
         isGoing = true
         if spreads != wanted || document == nil {
             // From right to left the first pair stands the wrong way round
             // unless the view gets its document after the rest.
-            document = nil
+            take(nil)
             displayMode = wanted.two ? .twoUp : .singlePage
             displaysAsBook = wanted.two && wanted.layout == .doubleTitle
             displaysRTL = wanted.isRightToLeft
             displayDirection = .horizontal
-            document = wanted.document
+            take(wanted.document)
             spreads = wanted
         }
+        for index in pages { document?.page(at: index)?.lockFields() }
         goHome()
     }
 
@@ -539,10 +676,10 @@ final class PDFSheet: PDFView {
         leave()
         own = []
         spreads = nil
-        document = nil
+        take(nil)
     }
 
-    func has(_ page: PDFPage) -> Bool { document.map { own.contains($0.index(for: page)) } ?? false }
+    func has(_ page: PDFPage) -> Bool { page.number.map(own.contains) ?? false }
 
     /// A page to the room there is, times this. The top of what is read
     /// first is where it begins.
@@ -569,10 +706,13 @@ final class PDFSheet: PDFView {
         isGoing = false
     }
 
+    override func go(to page: PDFPage) { super.go(to: here(page)) }
+
     /// A tap on a link moves the view by itself. Its pages are its own: the
     /// row turns instead.
-    override func go(to destination: PDFDestination) {
-        guard let target = destination.page else { return super.go(to: destination) }
+    override func go(to wanted: PDFDestination) {
+        guard let target = wanted.page.map({ here($0) }) else { return super.go(to: wanted) }
+        let destination = target === wanted.page ? wanted : PDFDestination(page: target, at: wanted.point)
         guard !stray(to: target) else { return }
         let point = destination.point
         guard !own.isEmpty, !isGoing, point.x < CGFloat(kPDFDestinationUnspecifiedValue),
@@ -585,11 +725,12 @@ final class PDFSheet: PDFView {
     }
 
     override func go(to selection: PDFSelection) {
-        guard let page = selection.pages.first(where: { has($0) }) else { return super.go(to: selection) }
+        guard let page = selection.pages.first(where: { has($0) }) else { return super.go(to: here(selection)) }
         go(to: selection.bounds(for: page), on: page)
     }
 
-    override func go(to box: CGRect, on page: PDFPage) {
+    override func go(to box: CGRect, on wanted: PDFPage) {
+        let page = here(wanted)
         guard !own.isEmpty, has(page) else { return super.go(to: box, on: page) }
         move { scroll in scroll.convert(convert(box, from: page), from: self).insetBy(dx: -40, dy: -60) }
     }
@@ -623,7 +764,18 @@ final class PDFSheet: PDFView {
     }
 }
 
+/// A place to color on a page that is a picture.
+struct PDFMark {
+    let page: Int
+    let box: CGRect
+    let color: UIColor
+}
+
 extension PDFPage {
+    /// Which page it is, counted from 0, in the document it belongs to: the
+    /// same in every copy.
+    var number: Int? { document.map { $0.index(for: self) }.flatMap { $0 == NSNotFound ? nil : $0 } }
+
     /// The fields of a form are shown as they are, not filled in: what was
     /// typed would be gone, since the file is never written.
     func lockFields() {

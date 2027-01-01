@@ -61,7 +61,6 @@ final class PDFReader {
     let selfScroll = PDFSelfScroll()
     let speech = PDFSpeech()
     let scans = PDFScans()
-    @ObservationIgnored private var marks: [(PDFPage, PDFAnnotation)] = []
     /// What the file looked like when it was opened.
     @ObservationIgnored private var stamp: FileStamp?
     /// Its words are shown instead of its pages.
@@ -155,6 +154,7 @@ final class PDFReader {
         watch = PDFWatch(canvas.scrolling) { [weak self] in
             self?.pageChanged()
         } seen: { [weak self] in
+            self?.canvas.sighted()
             self?.watchTheEnd()
         }
     }
@@ -193,7 +193,7 @@ final class PDFReader {
         endFinding()
         speech.stop()
         scans.forget()
-        marks = []
+        canvas.marks = []
         words = nil
         cameFrom = nil
         isReplaced = false
@@ -470,7 +470,7 @@ final class PDFReader {
         scans.forget()
         trimming?.cancel()
         PDFPrinting.close(of: self)
-        mark([])
+        canvas.marks = []
         words = nil
         if isAsText { setAsText(false) }
     }
@@ -480,7 +480,7 @@ final class PDFReader {
         guard let sentence else {
             if !isFinding {
                 canvas.hits = []
-                mark([])
+                canvas.marks = []
             }
             return
         }
@@ -497,11 +497,11 @@ final class PDFReader {
             let color = paper.isDark ? UIColor.systemOrange : PDFSpeech.color
             if let lines = await words?.scan(of: sentence.page) {
                 guard speech.current == sentence else { return }
-                return mark(
-                    lines.flatMap { line in ranges.compactMap { PDFLayout.part($0, of: line) } }
-                        .map { (page, $0, color) })
+                canvas.marks = lines.flatMap { line in ranges.compactMap { PDFLayout.part($0, of: line) } }
+                    .map { PDFMark(page: sentence.page, box: $0, color: color) }
+                return
             }
-            mark([])
+            canvas.marks = []
             let parts = ranges.compactMap { page.selection(for: $0) }
             for part in parts { part.color = color }
             canvas.hits = parts
@@ -575,12 +575,14 @@ final class PDFReader {
             self.whole[index] = whole
             page.setBounds(PDFTrim.box(page: whole, filled: boxes[index], usual: usual[index % 2]), for: .cropBox)
         }
+        canvas.cut(pages)
         arrangeAgain()
     }
 
     private func untrim() {
         trimming?.cancel()
         for (index, box) in whole { document?.page(at: index)?.setBounds(box, for: .cropBox) }
+        canvas.cut(whole.keys)
         whole = [:]
         arrangeAgain()
     }
@@ -651,7 +653,7 @@ final class PDFReader {
     // MARK: A finger held on a link, and two taps on a column
 
     private func look(at target: PDFDestination) {
-        guard let page = target.page, let index = document?.index(for: page), index != NSNotFound else { return }
+        guard let page = target.page, let index = page.number else { return }
         let box = page.bounds(for: .cropBox)
         let isPlace = target.point.y < CGFloat(kPDFDestinationUnspecifiedValue) && box.height > 0
         let part = isPlace ? (box.maxY - target.point.y) / box.height : 0
@@ -673,7 +675,7 @@ final class PDFReader {
     }
 
     private func fitColumn(at point: CGPoint) {
-        guard let (page, box) = column(at: point), let document else { return }
+        guard let (page, box) = column(at: point), let number = page.number else { return }
         let view = canvas.pdf
         let whole = view.scaleFactorForSizeToFit
         guard whole > 0 else { return }
@@ -683,7 +685,7 @@ final class PDFReader {
             canvas.zoom(to: zoom)
         } else {
             isSetting = true
-            self.page = document.index(for: page)
+            self.page = number
             fit()
         }
         let height = canvas.bounds.height / view.scaleFactor
@@ -697,7 +699,7 @@ final class PDFReader {
     /// What Ferry adds to the system's menu over selected words.
     private func offers(_ selection: PDFSelection) -> [UIAction] {
         guard let words = selection.string?.split(whereSeparator: \.isWhitespace).joined(separator: " "),
-            !words.isEmpty, let page = selection.pages.first, let index = document?.index(for: page)
+            !words.isEmpty, let page = selection.pages.first, let index = page.number
         else { return [] }
         let start = selection.range(at: 0, on: page).location
         return [
@@ -743,10 +745,10 @@ final class PDFReader {
             one.selection?.color = index == now ? .systemOrange : .systemYellow
         }
         canvas.hits = found.compactMap(\.selection)
-        mark(
-            found.enumerated().filter { $0.element.selection == nil }.map { index, one in
-                (one.page, one.box, index == now ? .systemOrange : .systemYellow)
-            })
+        canvas.marks = found.enumerated().compactMap { index, one in
+            guard one.selection == nil, let page = one.page.number else { return nil }
+            return PDFMark(page: page, box: one.box, color: index == now ? .systemOrange : .systemYellow)
+        }
         guard let current, let index = document?.index(for: current.page), index != NSNotFound else { return }
         if isAsText { return go(to: index) }
         if !shownPages.contains(index) { go(to: index) }
@@ -761,18 +763,6 @@ final class PDFReader {
         // Near the top: further down the screen's keyboard may lie over it.
         let left = canvas.pdf.convert(CGPoint.zero, to: current.page).x
         canvas.go(to: .init(page: current.page, point: CGPoint(x: left, y: current.box.maxY + 60)))
-    }
-
-    /// Colors places on pages that are pictures, on the screen only: the
-    /// file is never written from here.
-    private func mark(_ places: [(page: PDFPage, box: CGRect, color: UIColor)]) {
-        for (page, mark) in marks { page.removeAnnotation(mark) }
-        marks = places.map { page, box, color in
-            let mark = PDFAnnotation(bounds: box.insetBy(dx: -1, dy: -1), forType: .highlight, withProperties: nil)
-            mark.color = color
-            page.addAnnotation(mark)
-            return (page, mark)
-        }
     }
 
     func endFinding() {
@@ -834,11 +824,11 @@ final class PDFReader {
         isSetting = true
         canvas.showScroll()
         let view = canvas.scrolling
-        if anew { view.document = nil }
+        if anew { view.take(nil) }
         // Not before it has its size: without one the view offers every
         // page of the document to the screen reader at once.
         view.frame = canvas.bounds
-        if view.document !== document { view.document = document }
+        if view.original !== document || view.document == nil { view.take(document) }
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.layoutDocumentView()
@@ -880,11 +870,11 @@ final class PDFReader {
         settling = Task { [weak self] in
             for _ in 0..<50 {
                 try? await Task.sleep(for: .milliseconds(40))
-                guard !Task.isCancelled, let self, let document = self.document else { return }
+                guard !Task.isCancelled, let self, self.document != nil else { return }
                 // The person goes on by themselves.
                 if self.canvas.isBeingMoved { break }
-                if let shown = self.canvas.scrolling.currentPage, self.isHere(document.index(for: shown)) { break }
-                if let target = document.page(at: self.page) { self.canvas.scrolling.go(to: target) }
+                if let shown = self.canvas.scrolling.currentPage?.number, self.isHere(shown) { break }
+                if let target = self.document?.page(at: self.page) { self.canvas.scrolling.go(to: target) }
             }
             guard !Task.isCancelled else { return }
             self?.isSetting = false
@@ -895,8 +885,7 @@ final class PDFReader {
     private func isHere(_ index: Int) -> Bool { index == page || sees(page) }
 
     private func sees(_ index: Int) -> Bool {
-        guard let page = document?.page(at: index) else { return false }
-        return canvas.scrolling.visiblePages.contains(page)
+        canvas.scrolling.visiblePages.contains { $0.number == index }
     }
 
     private var hasRoomForTwo: Bool {
@@ -939,9 +928,7 @@ final class PDFReader {
 
     /// The scroll has come to another page.
     private func pageChanged() {
-        guard !isPaged, !isSetting, let document, let shown = canvas.scrolling.currentPage else { return }
-        let index = document.index(for: shown)
-        guard index != NSNotFound, index != page else { return }
+        guard !isPaged, !isSetting, let index = canvas.scrolling.currentPage?.number, index != page else { return }
         if let arrived, arrived == page, sees(arrived), !canvas.isBeingMoved { return }
         arrived = nil
         read(on: index)
