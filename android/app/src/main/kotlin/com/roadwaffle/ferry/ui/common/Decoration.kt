@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -150,7 +152,13 @@ internal fun Scene(
     // It comes to rest, so that a screen left open does nothing for ever.
     val seconds = rememberSeconds(LocalDecorated.current, atMost = REST_S)
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    Canvas(modifier.widthIn(max = 260.dp).fillMaxWidth().height(120.dp)) {
+    Canvas(
+        modifier
+            .widthIn(max = 260.dp)
+            .fillMaxWidth()
+            .height(120.dp)
+            .clip(RoundedCornerShape(16.dp)),
+    ) {
         val now = seconds.floatValue
         // Slower and slower until it rests.
         val swell = (1 - now / REST_S).coerceIn(0f, 1f)

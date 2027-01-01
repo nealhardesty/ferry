@@ -297,6 +297,25 @@ def wakes() -> None:
     go_back()
 
 
+def crossing() -> None:
+    """The little ferry while a sync runs, and a touch when it is over."""
+    # Many small ones: large files fill the memory of an emulator, and Android ended Ferry for it (2027-01-01).
+    shell(f"cd {HOME}/Inner && head -c 9000000 /dev/urandom | split -a 4 -b 6000 - part-")
+    folder("Inner")
+    see("part-aaaa")
+    press(walk.top_button("More"))
+    tap("Sync This Folder…")
+    tap("A New Folder on This Phone")
+    reach("Start Syncing")
+    time.sleep(1)
+    walk.tab("Syncs")
+    picture("crossing-1")
+    picture("crossing-2")
+    see("Up to date", part=True)
+    felt = shell("dumpsys vibrator_manager")
+    print(f"        a touch at the end: {'yes' if re.search('CONFIRM|effectId=1[67]', felt) else 'not in the list of vibrations'}", flush=True)
+
+
 def drawings() -> None:
     """Above the words of each empty list, by day and by night, and a symbol where there is no room."""
     for night in ("no", "yes"):
@@ -316,6 +335,7 @@ def drawings() -> None:
 
 def large() -> None:
     """The largest letters, and bold: the main screens, to be looked at, and no button lost."""
+    shell(f"pm grant {walk.PACKAGE} android.permission.POST_NOTIFICATIONS")
     shell("settings put system font_scale 2.0; settings put secure font_weight_adjustment 300")
     folder()
     picture("large-folder")
@@ -329,6 +349,11 @@ def large() -> None:
         walk.tab(tab)
         time.sleep(1)
         picture(f"large-{tab}")
+    reach("Notifications")
+    time.sleep(1)
+    picture("large-notifications")
+    named("large-notifications")
+    go_back()
     reach("Diagnostics")
     see("Background Activity")
     picture("large-diagnostics")
@@ -345,7 +370,7 @@ def main() -> int:
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
-    steps = [welcome, keys, reader, diagnostics, wakes, drawings, large]
+    steps = [welcome, keys, reader, diagnostics, wakes, drawings, crossing, large]
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]
@@ -368,7 +393,7 @@ def main() -> int:
                 return 1
     finally:
         plain()
-        shell(f"wm size reset; wm density reset; rm -rf {HOME}")
+        shell(f"wm size reset; wm density reset; rm -rf {HOME} /sdcard/Ferry/Inner")
     print(f"    walked. The pictures are in {PICTURES}")
     return 0
 

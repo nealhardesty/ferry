@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -39,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -431,7 +434,7 @@ private fun Main(
                                 selected = tab == current,
                                 onClick = { open(tab) },
                                 icon = { icon(tab) },
-                                label = { Text(stringResource(tab.title)) },
+                                label = { TabName(tab) },
                             )
                         }
                     }
@@ -448,6 +451,16 @@ private fun Shell.tabOf(entry: NavBackStackEntry?): Tab =
         Place.Recents -> Tab.RECENTS
         else -> Tab.BROWSE
     }
+
+/** On one line: with the largest letters a word would be broken in the middle, so there it is only as large as fits. */
+@Composable
+private fun TabName(tab: Tab) =
+    Text(
+        stringResource(tab.title),
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = LocalTextStyle.current.fontSize),
+        maxLines = 1,
+        softWrap = false,
+    )
 
 /** The bar at the foot with two panes above it: symbols alone, since both want the height. */
 @Composable

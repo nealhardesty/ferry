@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -37,13 +38,13 @@ internal fun Modifier.worked(
     val model = shown.model
     val own = remember { { latest } }
     DisposableEffect(model) { onDispose { if (model.focused === own) model.focused = null } }
-    val line = spoken(context, shown.item, shown.git?.let { context.getString(it.words()) })
+    val line = spoken(context, shown.item, shown.git?.let { stringResource(it.words()) })
     val actions =
         if (shown.ticked != null) {
             emptyList()
         } else {
             shown.actions(onMenu).map { (words, act) ->
-                CustomAccessibilityAction(context.getString(words)) {
+                CustomAccessibilityAction(stringResource(words)) {
                     act()
                     true
                 }

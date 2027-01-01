@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -112,6 +113,7 @@ internal class TransferNews(
 internal fun Endings(ferry: Ferry) {
     val view = LocalView.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val said = remember { Channel<String>(Channel.UNLIMITED) }
     var words by remember { mutableStateOf("") }
 
@@ -132,7 +134,7 @@ internal fun Endings(ferry: Ferry) {
                     begins[event.syncId] =
                         launch {
                             delay(SHORT_MS)
-                            name(ferry, event.syncId)?.let { say(context.getString(R.string.strip_syncing, it)) }
+                            name(ferry, event.syncId)?.let { say(resources.getString(R.string.strip_syncing, it)) }
                         }
                 }
 
@@ -143,7 +145,7 @@ internal fun Endings(ferry: Ferry) {
                         val sync = ferry.core.syncs().firstOrNull { it.sync.id == event.syncId } ?: return@quietly
                         val name = sync.sync.settings.name
                         val ending = Ending.of(event.syncId, name, event.result, event.counts, sync.lastRun)
-                        say(ending?.words(context) ?: context.getString(R.string.strip_needs, name))
+                        say(ending?.words(context) ?: resources.getString(R.string.strip_needs, name))
                     }
                 }
 

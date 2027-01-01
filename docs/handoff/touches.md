@@ -14,7 +14,7 @@ What exists, in `android/app/src/main/kotlin/com/roadwaffle/ferry/`:
   `Modifier.switched(on)`.
 
 Run: `make android-test`, and `make android-walk-touches DEVICE=<serial>` (`ONLY=welcome,keys,reader,diagnostics,wakes,
-drawings,large`). Every other walk passes over Welcome in `walk.fresh_install()`.
+drawings,crossing,large`). Every other walk passes over Welcome in `walk.fresh_install()`.
 
 Not there:
 
