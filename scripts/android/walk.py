@@ -34,6 +34,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 import walk_connections
+import walk_folder
 import walk_git
 import walk_pictures
 
@@ -41,7 +42,8 @@ SERIAL, APK, PACKAGE, FAILED = sys.argv[1:5]
 WAIT = int(os.environ.get("WAIT", 240))  # seconds: a busy computer is slow, not broken
 # To go on after a stop, with the emulator as it was left: RESUME=<name>:<step>, and KEEP=1 the time before.
 RESUME = os.environ.get("RESUME", "").partition(":")
-NAME = RESUME[0] or f"walk{int(time.time())}"
+# With the emulator's number: two walks begun in the same second would share a folder on the server, and one cleans up.
+NAME = RESUME[0] or f"walk{int(time.time())}{SERIAL[-2:]}"
 PHONE = f"/sdcard/Ferry/{NAME}"
 SHARE = f"/shares/ferry/{NAME}"
 
@@ -321,6 +323,7 @@ def button_of(row: str, button: str) -> None:
 
 def put_back() -> None:
     """What a run removed is brought back from the sync's trash."""
+    tab("Syncs")
     tap(NAME)
     reach("Trash")
     see("Sub/deep.txt")
@@ -695,10 +698,12 @@ def main() -> int:
     steps += [schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)
+    walk_folder.walk = sys.modules[__name__]
     walk_git.walk = sys.modules[__name__]
     walk_connections.walk = sys.modules[__name__]
     walk_pictures.walk = sys.modules[__name__]
-    globals().update({step.__name__: step for step in walk_pictures.STEPS + walk_connections.STEPS + walk_git.STEPS})
+    steps[steps.index(restart) + 1 : steps.index(restart) + 1] = walk_folder.STEPS
+    globals().update({step.__name__: step for step in walk_folder.STEPS + walk_pictures.STEPS + walk_connections.STEPS + walk_git.STEPS})
     # Before the phone restarts, after the first schedule has asked for what Android must allow.
     steps[steps.index(phone_restarts) : steps.index(phone_restarts)] = walk_pictures.STEPS + walk_connections.STEPS + walk_git.STEPS
     only = os.environ.get("ONLY")
@@ -726,6 +731,8 @@ def main() -> int:
         shell(f"rm -rf {PHONE} /sdcard/walk.xml")
         if any(step in walk_git.STEPS for step in steps):
             walk_git.clean()
+        if any(step in walk_folder.STEPS for step in steps):
+            walk_folder.clean()
         if any(step in walk_connections.STEPS for step in steps):
             walk_connections.clean()
     if stopped:

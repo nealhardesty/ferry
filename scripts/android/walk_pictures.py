@@ -304,10 +304,11 @@ def late_press():
         if "Rename" not in shown:
             raise walk.Stopped(f"a finger held for {held} ms brought up no menu, with Ferry still for {still} s")
         walk.go_back()
-        walk.see("Pictures")
         walk.see("Held")
+        if any(walk.words(n) == "This folder is empty" for n in walk.nodes()):
+            raise walk.Stopped(f"a finger held for {held} ms opened the folder, with Ferry still for {still} s")
     walk.shell(f"input tap {x} {y}")
-    walk.wait("the folder, by a tap", lambda: "Pictures" not in [walk.words(n) for n in walk.nodes()])
+    walk.see("This folder is empty")
     walk.go_back()
 
 

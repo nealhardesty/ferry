@@ -257,6 +257,16 @@ def arranged() -> None:
     moved, _ = line()
     if moved[1] < at[1] + 200:
         raise Stopped("the divider does not follow the finger")
+    # Quick, in one jump, and slow, in steps: the line is where the finger is, and neither trails nor runs ahead.
+    for steps in ([-300], range(30, 301, 30)):
+        before, _ = line()
+        y = (before[1] + before[3]) // 2
+        moves = "".join(f"input motionevent MOVE 300 {y + step}; " for step in steps)
+        shell(f"input motionevent DOWN 300 {y}; {moves}input motionevent UP 300 {y + steps[-1]}")
+        time.sleep(1)
+        after, _ = line()
+        if abs(after[1] - before[1] - steps[-1]) > 6:
+            raise Stopped(f"the finger went {steps[-1]} and the divider {after[1] - before[1]}")
 
 
 def searched() -> None:
