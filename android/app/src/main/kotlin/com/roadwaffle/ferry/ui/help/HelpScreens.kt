@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
@@ -195,8 +197,20 @@ fun HelpPageScreen(
 ) {
     val page = rememberPages()?.firstOrNull { it.topic.id == route.id }
     val scroll = rememberScrollState()
+    // A page opened at a heading or at found words starts below its title: the bar then says which page it is.
+    var titleEnd by remember { mutableStateOf(Int.MAX_VALUE) }
+    val pastTitle by remember { derivedStateOf { scroll.value >= titleEnd } }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(stringResource(R.string.help)) }, navigationIcon = { BackButton(onBack) })
+        TopAppBar(
+            title = {
+                Text(
+                    page?.title?.takeIf { pastTitle } ?: stringResource(R.string.help),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            navigationIcon = { BackButton(onBack) },
+        )
     }) { padding ->
         if (page == null) return@Scaffold Waiting(Modifier.padding(padding))
         val wanted = remember(page) { page.blockAt(route.at, route.find) }
@@ -218,7 +232,10 @@ fun HelpPageScreen(
                 ) {
                     Text(
                         page.title,
-                        Modifier.padding(top = 8.dp).semantics { heading() },
+                        Modifier
+                            .onPlaced { titleEnd = it.positionInParent().y.toInt() + it.size.height }
+                            .padding(top = 8.dp)
+                            .semantics { heading() },
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Text(
