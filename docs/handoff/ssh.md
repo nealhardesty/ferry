@@ -110,11 +110,12 @@ its own that dies at every request in turn. `make test-mosh` is the mosh client 
 30 to 54 ms. A sync whose connection is cut gives up after about 38 s of trying again. A real network was not measured.
 
 **Surprises** are in SPEC §27. One more: `mosh-server` starts its program before the client has come, and the probe of widths reads the terminal. Text typed while
-connecting would be taken for the terminal's answer, so it is held back for 0.7 s after mosh's first answer.
+connecting would be taken for the terminal's answer, so it is held back until the
+probe says it is done (`Client::probed`), five seconds at most.
 
 **Not done, or not tried:**
 
-- A phone, a mobile network, an app in the background, IPv6, and any server but OpenSSH 10 on Alpine: no NAS, no Dropbear, no Windows, no Mac.
+- A phone, a mobile network, an app in the background, IPv6, and any server but OpenSSH 10 and Dropbear 2025.88 on Alpine:
+  no NAS, no Windows, no Mac.
 - Certificates, a jump host, an SSH agent, forwarding, and a sign-in that asks for two things.
-- Moving something to another disk of the same computer is refused with a plain reason. The queue does not copy and delete instead.
 - Mosh's status of the shell at its end is not known, and a session does not go on after the app was ended.

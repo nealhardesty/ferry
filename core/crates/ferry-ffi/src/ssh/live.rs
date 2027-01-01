@@ -285,6 +285,94 @@ fn a_computer_for_files_only_has_no_terminal() {
     .unwrap();
 }
 
+/// A Raspberry Pi with a USB disk inside the folder that is used: moving by
+/// hand, a sync's trash and putting back from it reach over.
+#[test]
+fn a_second_disk_in_a_folder_is_no_obstacle() {
+    let Some((ssh, password)) = computer(
+        "a_second_disk_in_a_folder_is_no_obstacle",
+        "FERRY_TEST_SSH_PORT",
+    ) else {
+        return;
+    };
+    let (core, dir) = started();
+    runtime::block_on(async {
+        let id = core.add_connection(draft(&ssh, &password)).await?.id;
+        let disks = core.add_location(location(id, "disks")).await?.id;
+        let name = format!("move {}", std::process::id());
+        let there = format!("usb/{name}");
+        core.create_folder(disks, format!("{name}/deep")).await?;
+        for file in ["a.txt", "deep/b.txt"] {
+            core.write_small(disks, format!("{name}/{file}"), file.into(), true)
+                .await?;
+        }
+        let job = core.queue_move(
+            disks,
+            vec![name.clone()],
+            disks,
+            "usb".into(),
+            crate::ops::ClashPolicy::Ask,
+        )?;
+        for _ in 0..100 {
+            if core.transfer(job.id).await?.state == crate::ops::TransferState::Done {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let list = |path: String| core.list(disks, path, ListRequest::default());
+        let names = |page: crate::files::EntryPage| -> Vec<String> {
+            page.entries.into_iter().map(|entry| entry.name).collect()
+        };
+        assert!(!names(list(String::new()).await?).contains(&name));
+        assert_eq!(names(list(there.clone()).await?), ["deep", "a.txt"]);
+
+        // A sync of the whole folder, whose trash is on the first disk.
+        let here = dir.path().join("here");
+        let hub = core
+            .add_location(crate::core::testing::device_draft("Here", &here, true))
+            .await?;
+        let made = core
+            .add_sync(crate::syncs::new_sync_draft(
+                "Disks".into(),
+                hub.id,
+                vec![disks],
+                crate::syncs::SyncMode::TwoWay,
+            ))
+            .await?;
+        let (sync, pair) = (made.sync.sync.id, made.sync.targets[0].pair_id);
+        let run = async || {
+            let first = core
+                .start_sync(sync, crate::sync_runs::RunTrigger::Manual)?
+                .wait()
+                .await?;
+            if first.needs_approval {
+                core.approve_run(first.run.id)?.wait().await
+            } else {
+                Ok(first)
+            }
+        };
+        let done = Some(crate::sync_runs::RunResult::Done);
+        assert_eq!(run().await?.run.result, done);
+        std::fs::remove_file(here.join(&there).join("a.txt")).unwrap();
+        let second = run().await?;
+        assert_eq!(second.run.result, done, "{second:?}");
+        assert_eq!(names(list(there.clone()).await?), ["deep"]);
+        let trash = core.sync_trash(pair, None, 50).await?;
+        assert_eq!(trash.entries.len(), 1, "{trash:?}");
+        core.restore_trash(pair, trash.entries[0].id).await?;
+        assert_eq!(names(list(there.clone()).await?), ["deep", "a.txt"]);
+        let again = run().await?;
+        assert_eq!(again.run.result, done, "{again:?}");
+        let back = std::fs::read(here.join(&there).join("a.txt")).unwrap();
+        assert_eq!(back, b"a.txt");
+
+        core.remove_sync(sync, true).await?;
+        core.delete(disks, there, true)?.wait().await?;
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
 /// A connection that wants mosh, the core it is in, and its first location.
 async fn with_mosh(core: &Core, ssh: &SshSettings, password: &str) -> Result<i64, FerryError> {
     let mut ssh = ssh.clone();
@@ -467,6 +555,48 @@ fn mosh_starts_in_any_folder_and_any_shell() {
                 .await?;
             assert!(listed.entries.iter().all(|entry| entry.name != "pwned"));
             core.delete(top, root, true)?.wait().await?;
+        }
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+/// Text typed while connecting waits for the end of the probe, which reads
+/// the same terminal, however long the computer takes over it.
+#[test]
+fn what_is_typed_while_a_slow_computer_is_probed_is_not_lost() {
+    let Some((ssh, password)) = computer(
+        "what_is_typed_while_a_slow_computer_is_probed_is_not_lost",
+        "FERRY_TEST_SSH_PORT",
+    ) else {
+        return;
+    };
+    // Two seconds between the first question to the terminal and the reading
+    // of its answers; and a probe that never says that it is done.
+    let slow = ferry_mosh::WIDTH_PROBE.replace("do printf", "do sleep 0.25; printf");
+    assert_ne!(slow, ferry_mosh::WIDTH_PROBE);
+    let (core, _dir) = started();
+    runtime::block_on(async {
+        let id = with_mosh(&core, &ssh, &password).await?;
+        let mut server = core.shared.ssh_server_of(id).await?;
+        for (first, least, most) in [(slow, 1.5, 4.5), (String::new(), 4.5, 9.0)] {
+            let began = std::time::Instant::now();
+            let (terminal, mut line) = terminal::pair(SIZE, &core.shared.root);
+            terminal
+                .send(b"echo first-$((40+2)) second-$((6*7))\n".to_vec())
+                .await?;
+            let carried = tokio::spawn(async move {
+                let client = mosh::start(&server, None, &first, &mut line);
+                let client = client.await.unwrap().unwrap();
+                mosh::answered(&client, &line).await.unwrap();
+                mosh::carry(client, &mut line).await;
+                server
+            });
+            until(&terminal, "first-42 second-42").await;
+            let took = began.elapsed().as_secs_f64();
+            assert!((least..most).contains(&took), "{took}");
+            terminal.end();
+            server = carried.await.unwrap();
         }
         Ok::<_, FerryError>(())
     })

@@ -293,6 +293,65 @@ async fn a_server_for_files_only_passes_it_and_gives_no_terminal() {
     assert_eq!(server.connects(), 1);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the SSH test servers: make stores-up, then make test-stores"]
+async fn a_server_without_files_says_so_and_still_gives_a_terminal() {
+    let server = server("FERRY_TEST_SSH_NOFILES_PORT").await;
+    let store = server.store_at(RelPath::root());
+    for _ in 0..2 {
+        let began = Instant::now();
+        let error = store.stat(&RelPath::root()).await.unwrap_err();
+        assert_eq!(error.reason(), Some(Reason::NoFiles), "{error:?}");
+        assert!(!error.is_retryable());
+        assert!(began.elapsed() < Duration::from_secs(5), "said at once");
+    }
+    let (mut output, input) = server.terminal(None, 80, 24).await.unwrap();
+    type_in(&input, "echo here-$((40+2))").await;
+    until(&mut output, "here-42").await;
+}
+
+/// Two disks under one home folder, as a Raspberry Pi has with one on USB.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the SSH test servers: make stores-up, then make test-stores"]
+async fn a_place_on_another_disk_is_said_to_be() {
+    for name in ["FERRY_TEST_SSH_PORT", "FERRY_TEST_SSH_PLAIN_PORT"] {
+        let server = server(name).await;
+        let store = server.store_at(p("disks"));
+        let (here, there) = (unique("here"), format!("usb/{}", unique("there")));
+        store.create_dir(&p(&here)).await.unwrap();
+        let file = p(&here).join("a.txt").unwrap();
+        store
+            .write(&file, text("content"), WriteOptions::new())
+            .await
+            .unwrap();
+        for (from, to) in [
+            (&file, format!("{there}/a.txt")),
+            (&p(&here), format!("{there}/folder")),
+        ] {
+            let error = store.rename(from, &p(&to)).await.unwrap_err();
+            assert!(error.is_another_disk(), "{name}: {error:?}");
+            assert_eq!(error.kind(), ErrorKind::Unsupported);
+            assert!(!error.is_retryable());
+        }
+        assert_eq!(content(&store, file.as_str()).await, "content");
+        // The disk's own folder stays, whatever the server says about it.
+        let moved = p(&unique("moved"));
+        store.rename(&p("usb"), &moved).await.unwrap_err();
+        assert!(names(&store, "").await.contains("usb"), "{name}");
+        // A name that is taken is that, and not another disk.
+        let taken = p(&format!("{there}/a.txt"));
+        store
+            .write(&taken, text("other"), WriteOptions::new())
+            .await
+            .unwrap();
+        let error = store.rename(&file, &taken).await.unwrap_err();
+        assert_eq!(error.reason(), Some(Reason::AlreadyExists));
+        for folder in [&here, &there] {
+            remove_tree(&store, &p(folder)).await.unwrap();
+        }
+    }
+}
+
 // ---- who it is, and signing in ------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
