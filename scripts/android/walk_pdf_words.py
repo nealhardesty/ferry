@@ -157,7 +157,7 @@ def select() -> None:
     """A long press takes a word, a handle takes more, and the system's bar has Ferry's buttons too."""
     x, y = on_page(1, 92, 693)
     shell(f"input swipe {x} {y} {x} {y} 900")
-    wait("the word to be selected", lambda: [n for n in nodes() if n.get("resource-id") == "pdf-words-selected"] or shown("Copy"))
+    wait("the word to be selected", lambda: shown("Copy"))
     picture("02-selected")
     # The right handle hangs under the end of the word.
     ex, ey = on_page(1, 126, 687)
@@ -185,14 +185,13 @@ def column() -> None:
     menu("One Page")
     walk_pdf.swipe("left")
     time.sleep(1)
-    left, _, right, _ = box_of(2)
     x, y = on_page(2, 120, 680)
     walk_pdf.twice(x, y)
     time.sleep(2)
     picture("04-column")
     # Zoomed in, the page is cut off at the screen, and the words are as large as the column allows.
-    wide = walk_pictures.dot
-    dark = [n for n in range(0, size()[0], 4) if sum(wide_row()[n]) < 300]
+    row = wide_row()
+    dark = [n for n in range(0, len(row), 4) if sum(row[n]) < 300]
     if not dark or dark[-1] - dark[0] < size()[0] * 0.75:
         raise Stopped(f"the column does not fill the width: {dark[:1]} to {dark[-1:]}")
     walk_pdf.twice(size()[0] // 2, size()[1] // 2)
@@ -203,18 +202,15 @@ def column() -> None:
 
 def wide_row() -> list[tuple[int, int, int]]:
     """Each dot across the screen, the darkest of its column: where there is ink at all."""
-    if not hasattr(wide_row, "kept"):
-        raw = subprocess.run(["adb", "-s", walk.SERIAL, "exec-out", "screencap"], capture_output=True, timeout=60).stdout
-        width, height = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
-        data = raw[len(raw) - width * height * 4 :]
-        rows = range(height // 6, height * 5 // 6, 2)
-        wide_row.kept = [min((tuple(data[(y * width + x) * 4 :][:3]) for y in rows), key=sum) for x in range(width)]
-    return wide_row.kept
+    raw = subprocess.run(["adb", "-s", walk.SERIAL, "exec-out", "screencap"], capture_output=True, timeout=60).stdout
+    width, height = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    data = raw[len(raw) - width * height * 4 :]
+    rows = range(height // 6, height * 5 // 6, 2)
+    return [min((tuple(data[(y * width + x) * 4 : (y * width + x) * 4 + 3]) for y in rows), key=sum) for x in range(width)]
 
 
 def as_text() -> None:
     """Its words without the page, in a size of one's own, and the same when it is opened again."""
-    opened()
     menu("Show as Text")
     see("A Quiet Harbour")
     if not shown("the old harbourmaster drank his coffee in the small Café at the end of the pier."):
@@ -244,7 +240,6 @@ def as_text() -> None:
 
 def aloud() -> None:
     """Sentence by sentence, over the page that is a picture, and on with the screen locked."""
-    opened()
     for _ in range(4):
         if shown("Page 1"):
             break
@@ -299,7 +294,6 @@ def aloud() -> None:
 
 def leaving() -> None:
     """Home leaves Ferry and not the document; going back ends it."""
-    bars_back()
     menu("Read Aloud")
     if shown("This Phone Has No Voice"):
         tap("Cancel")
@@ -362,20 +356,26 @@ def main() -> int:
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]
-    steps = [opened, *steps]
     if not os.environ.get("RESUMED"):
-        steps = [begin, *steps]
+        begin()
+    stopped = []
+    # Each step opens the document for itself, so that one that stops does not hide what the next ones find.
     for step in steps:
-        print(f"    {step.__name__.replace('_', ' ')}", flush=True)
+        name = step.__name__
+        print(f"    {name.replace('_', ' ')}", flush=True)
         try:
+            opened()
             step()
         except (Stopped, subprocess.TimeoutExpired, ValueError) as error:
-            picture("failed")
+            shell("input keyevent WAKEUP; wm dismiss-keyguard")
+            picture(f"failed-{name}")
             crash = walk.adb("logcat", "-d", "-b", "crash", "-t", "60")
             if walk.PACKAGE in crash:
                 print(crash, file=sys.stderr)
-            print(f"ferry: the walk stopped at {step.__name__}: {error}. The screen: {PICTURES}/failed.png", file=sys.stderr)
-            return 1
+            stopped.append(name)
+            print(f"ferry: the walk stopped at {name}: {error}. The screen: {PICTURES}/failed-{name}.png", file=sys.stderr)
+    if stopped:
+        return 1
     print(f"    walked: Android {shell('getprop ro.build.version.release').strip()}. The pictures are in {PICTURES}")
     return 0
 
