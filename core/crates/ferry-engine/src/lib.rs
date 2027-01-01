@@ -31,8 +31,8 @@ pub mod trigger;
 
 pub use engine::{
     Approval, BeforeFinished, Clock, ConflictChoice, CopiesReport, CreatedSync, Engine,
-    EngineConfig, ExcludeReport, Handoff, HandoffClaim, MergedEntry, Overlap, PairOutcome,
-    PairPreview, PairReport, Presence, Resumed, RunHandle, RunOptions, RunReport,
+    EngineConfig, ExcludeReport, Handoff, HandoffClaim, LeftOut, MergedEntry, Overlap, PairOutcome,
+    PairPreview, PairReport, PathReport, Presence, Resumed, RunHandle, RunOptions, RunReport,
     SKIPPING_UNREADABLE, Settled, SkipRow, Stores, SyncWithSkips, SystemClock, move_file,
 };
 pub use error::{Error, Result};

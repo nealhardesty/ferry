@@ -80,6 +80,7 @@ impl Device {
         };
         let tuning = Tuning {
             vault_idle_check: Duration::from_millis(50),
+            ..Tuning::default()
         };
         let core = run(Core::start_with(self.config.clone(), services, tuning)).unwrap();
         named(&core);

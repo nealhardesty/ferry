@@ -147,6 +147,9 @@ pub struct SyncIssue {
     pub last_run_id: Option<RunId>,
 }
 
+const ISSUE_COLS: &str =
+    "id, pair_id, path, code, side, detail, first_seen_at, last_seen_at, last_run_id";
+
 fn issue_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SyncIssue> {
     let mut c = Cols::new(row);
     Ok(SyncIssue {
@@ -226,6 +229,21 @@ impl Db {
     /// [`Error::NotFound`] if there is none with this ID.
     pub fn exclusion(&self, id: ExclusionId) -> Result<Exclusion> {
         self.read(|c| get_exclusion(c, id))
+    }
+
+    /// Why one path of a pair cannot be synced, when a run found that.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn issue_at(&self, pair: PairId, path: &str) -> Result<Option<SyncIssue>> {
+        self.read(|c| {
+            Ok(c.prepare_cached(&format!(
+                "SELECT {ISSUE_COLS} FROM sync_issue WHERE pair_id = ?1 AND path = ?2 LIMIT 1"
+            ))?
+            .query_row(params![pair, path], issue_row)
+            .optional()?)
+        })
     }
 
     /// Every exclusion of a sync, by path: the Choose What Syncs screen,
@@ -377,11 +395,11 @@ impl Db {
         let limit = page.clamped();
         self.read(|c| {
             let rows: Vec<SyncIssue> = c
-                .prepare_cached(
-                    "SELECT id, pair_id, path, code, side, detail, first_seen_at, last_seen_at, last_run_id \
+                .prepare_cached(&format!(
+                    "SELECT {ISSUE_COLS} \
                      FROM sync_issue WHERE pair_id IN (SELECT id FROM sync_pair WHERE sync_id = ?1) \
-                     AND (?2 IS NULL OR id > ?2) ORDER BY id LIMIT ?3",
-                )?
+                     AND (?2 IS NULL OR id > ?2) ORDER BY id LIMIT ?3"
+                ))?
                 .query_map(params![sync, page.after, limit + 1], issue_row)?
                 .collect::<rusqlite::Result<_>>()?;
             Ok(Page::cut(rows, limit, |i| i.id))

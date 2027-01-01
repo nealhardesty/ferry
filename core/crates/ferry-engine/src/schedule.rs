@@ -170,6 +170,42 @@ impl Standing {
     }
 }
 
+/// The local time of this device: how far it is from UTC, and how far it
+/// was before that last changed, for daylight saving or for a journey.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LocalTime {
+    /// Minutes east of UTC now.
+    pub utc_offset_minutes: i32,
+    /// When it changed, in Unix milliseconds, and what it was before, where
+    /// that was seen.
+    pub before: Option<(i64, i32)>,
+}
+
+impl From<i32> for LocalTime {
+    fn from(utc_offset_minutes: i32) -> Self {
+        Self {
+            utc_offset_minutes,
+            before: None,
+        }
+    }
+}
+
+impl LocalTime {
+    /// A moment, moved so that today's distance from UTC gives the time
+    /// that the clock on the wall showed then. A daily run at 01:30 stays
+    /// one at 01:30 when the clocks go back at 03:00, and is not owed a
+    /// second time.
+    #[must_use]
+    pub fn as_shown(&self, at: i64) -> i64 {
+        match self.before {
+            Some((changed, was)) if at < changed => {
+                at.saturating_add(i64::from(was - self.utc_offset_minutes) * MINUTE)
+            }
+            _ => at,
+        }
+    }
+}
+
 /// Where a sync stands. `history` is its runs, newest first; a handful
 /// is enough, since only the unbroken row of unsettled runs at the front
 /// and the newest settled run are read.
@@ -183,8 +219,16 @@ pub fn standing(
     happening: Happening,
     changed_at: Option<i64>,
     now: i64,
-    utc_offset_minutes: i32,
+    local: impl Into<LocalTime>,
 ) -> Standing {
+    let local = local.into();
+    let utc_offset_minutes = local.utc_offset_minutes;
+    // A run from the future was noted before the clock was set back. Taken
+    // at its word it would settle everything until that time comes again.
+    let history: Vec<&Attempt> = history
+        .iter()
+        .filter(|run| run.started <= now.saturating_add(MINUTE))
+        .collect();
     let unsettled = history.iter().take_while(|run| !run.settles()).count();
     let settled = history.iter().find(|run| run.settles());
     let moment = Moment {
@@ -222,7 +266,7 @@ pub fn standing(
         let Trigger::Scheduled(schedule) = trigger else {
             continue;
         };
-        let (owed, next) = owed_and_next(schedule, moment);
+        let (owed, next) = owed_and_next(schedule, moment, local);
         if let Some(fired) = owed
             && out.owed_since.is_none_or(|since| fired < since)
         {
@@ -286,7 +330,11 @@ pub fn standing(
 
 /// For one schedule: the firing that is owed, if one is, and the first
 /// firing after now.
-fn owed_and_next(schedule: &Schedule, moment: Moment) -> (Option<i64>, Option<i64>) {
+fn owed_and_next(
+    schedule: &Schedule,
+    moment: Moment,
+    local: LocalTime,
+) -> (Option<i64>, Option<i64>) {
     let offset = moment.utc_offset_minutes;
     let first = match (schedule, moment.last_run) {
         // Never run: an interval is owed at once (SPEC §5.3).
@@ -295,7 +343,8 @@ fn owed_and_next(schedule: &Schedule, moment: Moment) -> (Option<i64>, Option<i6
         // owed; an older one was never this sync's to keep.
         (_, None) => next_fire(schedule, moment.now - 24 * HOUR, offset)
             .filter(|at| *at <= moment.now && moment.now - at < HOUR),
-        (_, Some(last)) => next_fire(schedule, last, offset),
+        (Schedule::Every { .. }, Some(last)) => next_fire(schedule, last, offset),
+        (_, Some(last)) => next_fire(schedule, local.as_shown(last), offset),
     };
     let owed = first.filter(|at| *at <= moment.now);
     let next = match (schedule, owed) {
@@ -357,6 +406,68 @@ mod tests {
         let later = at(&hourly, &done, T0 + HOUR);
         assert_eq!(later.due, Some(RunTrigger::Scheduled));
         assert_eq!(later.owed_since, Some(T0 + HOUR));
+    }
+
+    #[test]
+    fn a_clock_that_was_set_back_or_jumped_ahead_costs_one_run() {
+        let hourly = every(60);
+        // Noted a year ahead, and then the clock was put right.
+        let wrong = T0 + 365 * 24 * HOUR;
+        let ahead = ran(wrong, RunResult::Done, None);
+        let s = at(&hourly, std::slice::from_ref(&ahead), T0);
+        assert_eq!(s.due, Some(RunTrigger::Scheduled), "not in a year");
+        let history = [ran(T0, RunResult::Done, None), ahead];
+        let s = at(&hourly, &history, T0 + 2000);
+        assert_eq!(s.due, None, "one run, and then as ever");
+        assert_eq!(s.next_fire, Some(T0 + HOUR));
+        // The other way: a week in one step is one run.
+        let history = [ran(T0, RunResult::Done, None)];
+        let now = T0 + 7 * 24 * HOUR;
+        assert_eq!(at(&hourly, &history, now).due, Some(RunTrigger::Scheduled));
+        let history = [ran(now, RunResult::Done, None), history[0].clone()];
+        assert_eq!(at(&hourly, &history, now + 2000).due, None);
+    }
+
+    /// Central Europe in 2027: 02:00 becomes 03:00 on 28 March, and 03:00
+    /// becomes 02:00 on 31 October. Every minute of both nights.
+    #[test]
+    fn a_time_of_day_is_kept_on_the_nights_the_clocks_change() {
+        let night = |change: i64, before: i32, after: i32, hour: u8, minute: u8| {
+            let times = Triggers(vec![Trigger::Scheduled(Schedule::Daily { hour, minute })]);
+            // Yesterday's run, at its time.
+            let day = change - change.rem_euclid(24 * HOUR);
+            let local = i64::from(hour) * HOUR + i64::from(minute) * MINUTE;
+            let first = day - 24 * HOUR + local - i64::from(before) * MINUTE;
+            let mut history = vec![ran(first, RunResult::Done, None)];
+            let mut ran_at = Vec::new();
+            let mut now = change - 3 * HOUR;
+            while now < change + 12 * HOUR {
+                let local = LocalTime {
+                    utc_offset_minutes: if now < change { before } else { after },
+                    before: (now >= change).then_some((change, before)),
+                };
+                if standing(&times, &history, Happening::Tick, None, now, local)
+                    .due
+                    .is_some()
+                {
+                    history.insert(0, ran(now, RunResult::Done, None));
+                    let shown = now + i64::from(local.utc_offset_minutes) * MINUTE;
+                    ran_at.push(shown.rem_euclid(24 * HOUR) / MINUTE);
+                }
+                now += MINUTE;
+            }
+            ran_at
+        };
+        const SPRING: i64 = 1_806_195_600_000; // 2027-03-28 01:00 UTC
+        const AUTUMN: i64 = 1_824_944_400_000; // 2027-10-31 01:00 UTC
+        // A time that is skipped comes when the clock has passed it.
+        assert_eq!(night(SPRING, 60, 120, 2, 30), [180]);
+        assert_eq!(night(SPRING, 60, 120, 1, 30), [90]);
+        assert_eq!(night(SPRING, 60, 120, 4, 0), [240]);
+        // A time that comes twice is kept once.
+        assert_eq!(night(AUTUMN, 120, 60, 2, 30), [150]);
+        assert_eq!(night(AUTUMN, 120, 60, 1, 30), [90]);
+        assert_eq!(night(AUTUMN, 120, 60, 4, 0), [240]);
     }
 
     #[test]

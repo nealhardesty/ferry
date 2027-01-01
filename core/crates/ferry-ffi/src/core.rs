@@ -114,19 +114,22 @@ pub struct StartReport {
     pub pruned_rows: u64,
 }
 
-/// Knobs that are not settings: how often the core looks for idle vaults.
-/// The apps never set these; tests do.
+/// Knobs that are not settings. The apps never set these; tests and the
+/// command-line tool do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tuning {
     /// How often unlocked vaults are checked for having sat idle
     /// (SPEC §10.5).
     pub vault_idle_check: Duration,
+    /// How many syncs run at once (SPEC §6.12, §28.6).
+    pub max_runs: usize,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
         Self {
             vault_idle_check: Duration::from_secs(5),
+            max_runs: 2,
         }
     }
 }
@@ -137,6 +140,8 @@ pub(crate) struct Shared {
     /// This, for the tasks it starts from a method that has only `&self`.
     pub(crate) this: std::sync::Weak<Shared>,
     pub(crate) config: CoreConfig,
+    /// How many syncs run at once.
+    pub(crate) max_runs: usize,
     pub(crate) services: Services,
     pub(crate) bus: Bus,
     /// The database (ARCHITECTURE §8). Cloned freely; calls block briefly.
@@ -268,6 +273,7 @@ impl Core {
                 drive: crate::drive::Drive::default(),
                 cloud: crate::cloud::Cloud::default(),
                 config,
+                max_runs: tuning.max_runs,
                 services,
                 bus: Bus::new(),
                 db,
@@ -579,6 +585,7 @@ pub(crate) mod testing {
         let (config, dir) = config();
         let tuning = Tuning {
             vault_idle_check: Duration::from_millis(50),
+            ..Tuning::default()
         };
         let core = runtime::block_on(Core::start_with(config, Services::in_memory(), tuning))
             .expect("the core starts");

@@ -204,6 +204,103 @@ struct Rule {
     negated: bool,
     dir_only: bool,
     segs: Vec<Seg>,
+    /// Where it was written, for [`Filter::explain`].
+    from: Origin,
+    /// The number of its line there, from 1.
+    line: usize,
+    /// The line.
+    text: Box<str>,
+}
+
+/// Which list a pattern is in that is in no `.syncignore`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    BuiltIn,
+    Git,
+    Sync,
+}
+
+/// The patterns of a text, one on a line.
+fn compile_all(text: &str, fold_case: bool, from: Origin) -> Vec<Rule> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(at, line)| {
+            Some(Rule {
+                from,
+                line: at + 1,
+                text: line.trim_end().into(),
+                ..compile(line, fold_case)?
+            })
+        })
+        .collect()
+}
+
+/// What leaves a path out, or why it is not left out
+/// ([`Filter::explain`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Explained {
+    /// The path the reason is about: the one asked for, or a folder above
+    /// it.
+    pub at: String,
+    /// The reason.
+    pub because: Because,
+}
+
+/// Why a path is left out of a sync (SPEC §6.14).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Because {
+    /// It is Ferry's own ([`is_internal_name`]).
+    Own,
+    /// A pattern that Ferry always has ([`BUILT_IN`]).
+    BuiltIn {
+        /// The pattern.
+        pattern: String,
+    },
+    /// It is a `.git` folder, and the sync does not include those.
+    Git,
+    /// A pattern in the sync's own text.
+    Setting {
+        /// The line in that text, from 1.
+        line: usize,
+        /// The pattern.
+        pattern: String,
+    },
+    /// A pattern in a `.syncignore`.
+    File {
+        /// The side it is on.
+        side: Side,
+        /// The folder it is in, by its key. `""` is the top.
+        dir: String,
+        /// The line in it, from 1.
+        line: usize,
+        /// The pattern.
+        pattern: String,
+    },
+    /// Somebody left this folder out by itself.
+    Told,
+    /// The folder's `.syncignore` cannot be read.
+    Held,
+}
+
+impl Explained {
+    /// Whether it is a line of a `.syncignore` on this side.
+    #[must_use]
+    pub fn is_in_a_file_of(&self, asked: Side) -> bool {
+        matches!(&self.because, Because::File { side, .. } if *side == asked)
+    }
+
+    /// Whether both are the same line of the same `.syncignore`, whichever
+    /// side each is on.
+    #[must_use]
+    pub fn says_the_same(&self, other: &Self) -> bool {
+        let line = |because: &Because| match because {
+            Because::File {
+                dir, line, pattern, ..
+            } => Some((dir.clone(), *line, pattern.clone())),
+            _ => None,
+        };
+        self.at == other.at && line(&self.because) == line(&other.because)
+    }
 }
 
 impl Rule {
@@ -235,11 +332,16 @@ fn rules_skip_everything(rules: &[Rule]) -> bool {
 /// above it: `Some(true)` excluded, `Some(false)` included again by a `!`
 /// pattern, `None` not mentioned.
 fn verdict_of(rules: &[Rule], segments: &[&str], is_dir: bool) -> Option<bool> {
+    rule_for(rules, segments, is_dir).map(|rule| !rule.negated)
+}
+
+/// The pattern that decides about exactly this path: the last one that
+/// matches it.
+fn rule_for<'r>(rules: &'r [Rule], segments: &[&str], is_dir: bool) -> Option<&'r Rule> {
     rules
         .iter()
         .rev()
         .find(|rule| (is_dir || !rule.dir_only) && match_segs(&rule.segs, segments))
-        .map(|rule| !rule.negated)
 }
 
 /// The patterns of one `.syncignore`: about its own folder, on one side.
@@ -315,9 +417,11 @@ impl Filter {
             fold_case,
             ..Self::default()
         };
-        filter.add(BUILT_IN);
+        filter.rules = compile_all(BUILT_IN, fold_case, Origin::BuiltIn);
         if !include_git {
-            filter.add(".git/\n");
+            filter
+                .rules
+                .extend(compile_all(".git/\n", fold_case, Origin::Git));
         }
         filter.add(sync_text);
         if let Some(text) = syncignore {
@@ -330,10 +434,7 @@ impl Filter {
     /// folder whose key is `dir` (`""` is the top). When the file leaves
     /// out everything in its folder, the folder is skipped as a whole.
     pub fn nest(&mut self, side: Side, dir: &str, text: &str) {
-        let rules: Vec<Rule> = text
-            .lines()
-            .filter_map(|line| compile(line, self.fold_case))
-            .collect();
+        let rules = compile_all(text, self.fold_case, Origin::Sync);
         if rules.is_empty() {
             return;
         }
@@ -375,11 +476,8 @@ impl Filter {
 
     /// Appends patterns. They outrank the ones already there.
     pub fn add(&mut self, text: &str) {
-        for line in text.lines() {
-            if let Some(rule) = compile(line, self.fold_case) {
-                self.rules.push(rule);
-            }
-        }
+        self.rules
+            .extend(compile_all(text, self.fold_case, Origin::Sync));
     }
 
     /// How many patterns were understood.
@@ -405,6 +503,36 @@ impl Filter {
     #[must_use]
     pub fn excludes(&self, path: &str, is_dir: bool) -> bool {
         FilterMemo::new(self).excludes(path, is_dir)
+    }
+
+    /// What leaves a path out of the sync, by the rules of
+    /// [`Filter::excludes`]. `None` when nothing does.
+    #[must_use]
+    pub fn explain(&self, path: &str, is_dir: bool) -> Option<Explained> {
+        let path = self.folded(path);
+        let mut memo = FilterMemo::new(self);
+        if self.held.contains("") {
+            return Some(Explained {
+                at: String::new(),
+                because: Because::Held,
+            });
+        }
+        // The outermost folder that is out takes all in it along.
+        let ends = path
+            .match_indices('/')
+            .map(|(at, _)| at)
+            .chain([path.len()]);
+        for end in ends {
+            let at = &path[..end];
+            let is_dir = is_dir || end < path.len();
+            if memo.look(at, is_dir) != Standing::In {
+                return Some(Explained {
+                    at: at.to_owned(),
+                    because: memo.because(at, is_dir),
+                });
+            }
+        }
+        None
     }
 }
 
@@ -527,6 +655,61 @@ impl<'a> FilterMemo<'a> {
         }
     }
 
+    /// Why a path is out whose parent folder is in: the questions of
+    /// [`FilterMemo::look`], in the same order.
+    fn because(&mut self, path: &str, is_dir: bool) -> Because {
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        if is_internal_name(name) {
+            return Because::Own;
+        }
+        let in_file = |nested: &Nested, rule: &Rule| Because::File {
+            side: nested.side,
+            dir: nested.dir.clone(),
+            line: rule.line,
+            pattern: rule.text.to_string(),
+        };
+        if self.filter.skipped.contains(path) {
+            return self
+                .filter
+                .nested
+                .iter()
+                .filter(|nested| nested.dir == path)
+                .find_map(|nested| {
+                    let mut last = nested.rules.iter().rev().take_while(|rule| !rule.negated);
+                    Some(in_file(
+                        nested,
+                        last.find(|rule| rule.matches_every_name())?,
+                    ))
+                })
+                .unwrap_or(Because::Told);
+        }
+        let segments: Vec<&str> = path.split('/').collect();
+        let (_, files) = self.dir(parent);
+        if self.said(&files, &segments, is_dir) == Some(true) {
+            // The nearest file that mentions it, on either side.
+            let found = files.iter().rev().find_map(|at| {
+                let nested = &self.filter.nested[*at];
+                rule_for(&nested.rules, &segments[nested.depth..], is_dir)
+                    .filter(|rule| !rule.negated)
+                    .map(|rule| in_file(nested, rule))
+            });
+            return found.unwrap_or(Because::Told);
+        }
+        match rule_for(&self.filter.rules, &segments, is_dir).filter(|rule| !rule.negated) {
+            Some(rule) => match rule.from {
+                Origin::BuiltIn => Because::BuiltIn {
+                    pattern: rule.text.to_string(),
+                },
+                Origin::Git => Because::Git,
+                Origin::Sync => Because::Setting {
+                    line: rule.line,
+                    pattern: rule.text.to_string(),
+                },
+            },
+            None => Because::Held,
+        }
+    }
+
     /// What the `.syncignore` files say: excluded when either side's say
     /// so, included again when one says that and none says otherwise.
     fn said(&self, files: &[usize], segments: &[&str], is_dir: bool) -> Option<bool> {
@@ -644,6 +827,9 @@ fn compile(line: &str, fold_case: bool) -> Option<Rule> {
         negated,
         dir_only,
         segs,
+        from: Origin::Sync,
+        line: 0,
+        text: Box::default(),
     })
 }
 
@@ -1028,6 +1214,67 @@ mod tests {
             FilterMemo::new(&filter).standing("z", false),
             Standing::Held
         );
+    }
+
+    /// Whatever is out has a reason, and whatever is in has none.
+    #[test]
+    fn what_leaves_a_path_out_is_named_by_line_and_file() {
+        let mut filter = Filter::for_sync("# mine\n*.tmp\nDrafts/\n!keep.tmp\n", None, false, true);
+        filter.nest(Side::Target, "Work", "\n/out.txt\n");
+        filter.nest(Side::Hub, "Cache", "*\n");
+        filter.skip("Alone");
+        filter.hold("Shut");
+        let why = |path: &str, is_dir| {
+            let found = filter.explain(path, is_dir);
+            assert_eq!(found.is_some(), filter.excludes(path, is_dir), "{path}");
+            found.map(|found| (found.at, found.because))
+        };
+        let setting = |line, pattern: &str| Because::Setting {
+            line,
+            pattern: pattern.into(),
+        };
+        let file = |side, dir: &str, line, pattern: &str| Because::File {
+            side,
+            dir: dir.into(),
+            line,
+            pattern: pattern.into(),
+        };
+        assert_eq!(why("a/b.txt", false), None);
+        assert_eq!(why("keep.tmp", false), None);
+        assert_eq!(
+            why("a/B.TMP", false),
+            Some(("a/b.tmp".into(), setting(2, "*.tmp")))
+        );
+        assert_eq!(
+            why("Drafts/one/two.txt", false),
+            Some(("drafts".into(), setting(3, "Drafts/")))
+        );
+        assert_eq!(why("Drafts", false), None, "a file of that name");
+        assert_eq!(
+            why("Work/out.txt", false),
+            Some((
+                "work/out.txt".into(),
+                file(Side::Target, "work", 2, "/out.txt")
+            ))
+        );
+        assert_eq!(
+            why("Cache/deep/x", false),
+            Some(("cache".into(), file(Side::Hub, "cache", 1, "*")))
+        );
+        assert_eq!(why("Alone/x", false), Some(("alone".into(), Because::Told)));
+        assert_eq!(why("Shut/x", false), Some(("shut".into(), Because::Held)));
+        assert_eq!(
+            why("x/.git/HEAD", false),
+            Some(("x/.git".into(), Because::Git))
+        );
+        assert_eq!(
+            why(".DS_Store", false).map(|found| found.1),
+            Some(Because::BuiltIn {
+                pattern: ".DS_Store".into()
+            })
+        );
+        let own = format!("{}/x", ferry_store::own::TRASH_DIR);
+        assert_eq!(why(&own, false).map(|found| found.1), Some(Because::Own));
     }
 
     #[test]

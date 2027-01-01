@@ -7,6 +7,7 @@
 mod apply;
 mod feed;
 mod handoff;
+mod one_path;
 mod ops;
 mod prepare;
 mod skip;
@@ -14,7 +15,6 @@ mod skip;
 pub use apply::move_file;
 pub use handoff::{Handoff, HandoffClaim, Settled};
 
-use std::collections::HashSet;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -33,10 +33,11 @@ use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::names::date_stamp;
 use crate::plan::{Guard, Plan, PlanIssue, PlanSummary};
-use crate::schedule::{Attempt, OUT_OF_TIME, Standing, standing};
+use crate::schedule::{Attempt, LocalTime, OUT_OF_TIME, Standing, standing};
 use crate::trigger::{Conditions, Environment, Happening, Triggers, Unmet, unmet};
 
 use apply::{Applied, Applier, PairStores, Stop};
+pub use one_path::{LeftOut, PathReport};
 pub use ops::{
     ConflictChoice, CreatedSync, ExcludeReport, MergedEntry, Overlap, Presence, merge_listing,
     overlap,
@@ -505,7 +506,7 @@ pub(crate) struct Inner {
     pub(crate) config: EngineConfig,
     pub(crate) events: broadcast::Sender<Event>,
     slots: Semaphore,
-    busy: Mutex<HashSet<LocationId>>,
+    busy: Mutex<Vec<Location>>,
     freed: Notify,
     /// The `.syncignore` files read so far (SPEC §6.14).
     ignore_texts: Mutex<skip::IgnoreCache>,
@@ -532,9 +533,7 @@ impl Drop for Held<'_> {
             .busy
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        for location in &self.locations {
-            busy.remove(location);
-        }
+        busy.retain(|busy| !self.locations.contains(&busy.id));
         drop(busy);
         self.inner.freed.notify_waiters();
     }
@@ -578,7 +577,7 @@ impl Engine {
                 slots: Semaphore::new(config.max_runs.max(1)),
                 config,
                 events,
-                busy: Mutex::new(HashSet::new()),
+                busy: Mutex::default(),
                 freed: Notify::new(),
                 ignore_texts: Mutex::default(),
             }),
@@ -653,13 +652,13 @@ impl Engine {
         sync: SyncId,
         happening: Happening,
         changed_at: Option<i64>,
-        utc_offset_minutes: i32,
+        local: impl Into<LocalTime>,
     ) -> Result<Standing> {
         let sync = self.inner.db.sync(sync)?;
         if !sync.enabled {
             return Ok(Standing::default());
         }
-        self.standing_of(&sync, happening, changed_at, utc_offset_minutes)
+        self.standing_of(&sync, happening, changed_at, local)
     }
 
     fn standing_of(
@@ -667,7 +666,7 @@ impl Engine {
         sync: &SyncRow,
         happening: Happening,
         changed_at: Option<i64>,
-        utc_offset_minutes: i32,
+        local: impl Into<LocalTime>,
     ) -> Result<Standing> {
         let triggers = Triggers::from_json(&sync.triggers).unwrap_or_default();
         // Enough to count a long row of waits; the delay stops growing
@@ -686,7 +685,7 @@ impl Engine {
             happening,
             changed_at,
             self.inner.clock.now(),
-            utc_offset_minutes,
+            local,
         ))
     }
 
@@ -875,13 +874,14 @@ impl Engine {
             ));
         }
         let hub_location = inner.db.location(sync.hub_location_id)?;
-        // SPEC §6.12: at most two runs at once, and one per location.
+        // SPEC §6.12: one run per folder, and so many at once. The folders
+        // first: a run that waits for one takes no place from the others.
+        let _held = self.hold(&hub_location, &pairs).await?;
         let _slot = inner
             .slots
             .acquire()
             .await
             .map_err(|error| Error::Task(error.to_string()))?;
-        let _held = self.hold(&hub_location, &pairs).await;
 
         let started = inner.clock.now();
         let run = inner.db.start_run(sync.id, options.trigger, started)?;
@@ -1050,13 +1050,14 @@ impl Engine {
         Ok(Conditions::from_json(&stored).unwrap_or_default())
     }
 
-    /// Waits until no other run holds the hub or any target, then holds
-    /// them all (SPEC §6.12).
-    async fn hold(&self, hub: &Location, pairs: &[SyncPair]) -> Held<'_> {
-        let mut wanted: Vec<LocationId> = pairs.iter().map(|p| p.target_location_id).collect();
-        wanted.push(hub.id);
-        wanted.sort_unstable();
-        wanted.dedup();
+    /// Waits until no other run holds the folder of the hub or of any
+    /// target, one inside it or one around it, then holds them all
+    /// (SPEC §6.12).
+    async fn hold(&self, hub: &Location, pairs: &[SyncPair]) -> Result<Held<'_>> {
+        let mut wanted = vec![hub.clone()];
+        for pair in pairs {
+            wanted.push(self.inner.db.location(pair.target_location_id)?);
+        }
         loop {
             let freed = self.inner.freed.notified();
             {
@@ -1065,12 +1066,17 @@ impl Engine {
                     .busy
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
-                if wanted.iter().all(|location| !busy.contains(location)) {
-                    busy.extend(wanted.iter().copied());
-                    return Held {
+                let free = |wanted: &Location| {
+                    busy.iter()
+                        .all(|busy| overlap(wanted, busy) == Overlap::Apart)
+                };
+                if wanted.iter().all(free) {
+                    let locations = wanted.iter().map(|location| location.id).collect();
+                    busy.append(&mut wanted);
+                    return Ok(Held {
                         inner: &self.inner,
-                        locations: wanted,
-                    };
+                        locations,
+                    });
                 }
             }
             freed.await;

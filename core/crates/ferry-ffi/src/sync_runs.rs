@@ -1294,20 +1294,24 @@ impl Shared {
         }
         let triggers =
             ferry_engine::trigger::Triggers::from_json(&sync.spec.triggers).unwrap_or_default();
-        let moment = ferry_engine::trigger::Moment {
-            now: crate::convert::now_ms(),
-            utc_offset_minutes: self
-                .syncs
-                .utc_offset
-                .load(std::sync::atomic::Ordering::Relaxed),
-            last_run: self
-                .db
-                .last_run(sync.id)
-                .ok()
-                .flatten()
-                .map(|run| run.started_at),
+        let local = self.syncs.local_time();
+        let last = self.db.last_run(sync.id).ok().flatten();
+        let last = last.map(|run| run.started_at);
+        let next = |trigger: ferry_engine::trigger::Trigger| {
+            use ferry_engine::trigger::{Moment, Schedule, Trigger, Triggers, next_scheduled};
+            let by_the_clock = !matches!(trigger, Trigger::Scheduled(Schedule::Every { .. }));
+            let moment = Moment {
+                now: crate::convert::now_ms(),
+                utc_offset_minutes: local.utc_offset_minutes,
+                last_run: if by_the_clock {
+                    last.map(|at| local.as_shown(at))
+                } else {
+                    last
+                },
+            };
+            next_scheduled(&Triggers(vec![trigger]), moment)
         };
-        ferry_engine::trigger::next_scheduled(&triggers, moment)
+        triggers.0.into_iter().filter_map(next).min()
     }
 
     /// How each target of a run fared, from the history.

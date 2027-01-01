@@ -54,6 +54,7 @@ mod accounts;
 mod backends;
 mod background;
 mod build_info;
+mod by_itself;
 mod cloud;
 mod codes;
 mod compare;
@@ -195,5 +196,11 @@ pub use crate::working::{
 // reaches the core, by the core's own rule.
 #[doc(hidden)]
 pub use ferry_engine::trigger::cron_is_valid;
+
+// Nor these: what Ferry on a computer has besides (SPEC §28).
+#[doc(hidden)]
+pub use crate::by_itself::{LastDone, Pause, Pauses, WhyNot, WhyPath};
+#[doc(hidden)]
+pub use ferry_engine::filter::is_internal_path;
 
 uniffi::setup_scaffolding!();

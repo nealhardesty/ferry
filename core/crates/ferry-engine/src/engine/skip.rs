@@ -116,7 +116,10 @@ fn is_about_the_store(error: &ferry_store::Error) -> bool {
 /// # Errors
 ///
 /// Only a failure to reach the store at all.
-async fn read_ignore(store: &Arc<dyn Store>, entry: &Entry) -> ferry_store::Result<Option<String>> {
+pub(super) async fn read_ignore(
+    store: &Arc<dyn Store>,
+    entry: &Entry,
+) -> ferry_store::Result<Option<String>> {
     if entry.kind != EntryKind::File
         || entry.damaged
         || entry.size.is_some_and(|size| size > IGNORE_FILE_LIMIT)
@@ -134,7 +137,7 @@ async fn read_ignore(store: &Arc<dyn Store>, entry: &Entry) -> ferry_store::Resu
 }
 
 /// The path of a folder's `.syncignore`.
-fn file_in(dir: &str) -> ferry_store::Result<RelPath> {
+pub(super) fn file_in(dir: &str) -> ferry_store::Result<RelPath> {
     RelPath::new(join(dir, IGNORE_FILE))
 }
 

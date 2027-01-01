@@ -14,8 +14,7 @@
 //! is *overdue* because the system gave it no time, and a run that
 //! *failed*.
 
-use std::collections::HashMap;
-use std::sync::atomic::Ordering;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -47,6 +46,10 @@ const MAX_GRACE: Duration = Duration::from_secs(3);
 /// How often a platform should look in while something is owed and
 /// nothing says when it can run.
 const LOOK_AGAIN_MS: i64 = 15 * 60_000;
+
+/// After how many times its delay a folder that is never quiet gets its run:
+/// five minutes for a delay of five seconds.
+const NEVER_QUIET: u32 = if cfg!(test) { 3 } else { 60 };
 
 /// Why the platform is asking what is due.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
@@ -337,6 +340,11 @@ pub(crate) struct Background {
     changes: Mutex<HashMap<i64, i64>>,
     /// The syncs for which a task is waiting for changes to go quiet.
     settling: Mutex<HashMap<i64, ()>>,
+    /// What a watcher reported and nobody has looked at yet, by sync
+    /// (`by_itself.rs`).
+    pub(crate) reported: Mutex<HashMap<i64, crate::by_itself::Reported>>,
+    /// The locations whose folder is not there (`by_itself.rs`).
+    pub(crate) away: Mutex<BTreeSet<i64>>,
 }
 
 /// What a wake starts, in order, and what it leaves waiting.
@@ -439,7 +447,6 @@ impl Shared {
         happening: Happening,
     ) -> Result<Looked, FerryError> {
         let engine = self.engine()?;
-        let offset = self.syncs.utc_offset.load(Ordering::Relaxed);
         let changed_at = self
             .background
             .changes
@@ -447,7 +454,7 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&sync.id.0)
             .copied();
-        let standing = engine.standing(sync.id, happening, changed_at, offset)?;
+        let standing = engine.standing(sync.id, happening, changed_at, self.syncs.local_time())?;
         let device = self
             .environment
             .lock()
@@ -936,6 +943,10 @@ impl Shared {
                 waiting.push(wait(&reason, looked.standing.retry_at));
                 continue;
             };
+            if !asked && let Some(reason) = self.rests(looked.sync.id) {
+                waiting.push(wait(reason, None));
+                continue;
+            }
             if !asked && self.awaits_approval(looked.sync.id) {
                 // SPEC §6.9: its plan waits for a person. Running again
                 // would only stop again.
@@ -1004,8 +1015,8 @@ impl Shared {
         let mut cut_off = false;
         let mut stopping = false;
         loop {
-            // SPEC §6.12: at most two runs at once.
-            while !stopping && running.len() < 2 {
+            // SPEC §6.12: so many runs at once, and no more.
+            while !stopping && running.len() < self.max_runs {
                 let Some((looked, trigger)) = queue.next() else {
                     break;
                 };
@@ -1215,7 +1226,6 @@ impl Shared {
         if self.root.is_cancelled() {
             return;
         }
-        let now = now_ms();
         let Ok(syncs) = self.db.syncs() else { return };
         // The location, what it is a folder of, and the folders of it.
         let mut places = vec![LocationId(location_id)];
@@ -1233,13 +1243,9 @@ impl Shared {
             if !sync.enabled || Some(sync.id) == except {
                 continue;
             }
-            let triggers = Triggers::from_json(&sync.triggers).unwrap_or_default();
-            let Some(delay) = triggers.0.iter().find_map(|trigger| match trigger {
-                Trigger::OnChange { delay_secs } => Some(*delay_secs),
-                _ => None,
-            }) else {
+            if change_delay(&sync).is_none() {
                 continue;
-            };
+            }
             let touches = places.contains(&sync.hub_location_id)
                 || self
                     .db
@@ -1250,13 +1256,22 @@ impl Shared {
             if !touches {
                 continue;
             }
-            self.background
-                .changes
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(sync.id.0, now);
-            self.settle_then_run(sync.id.0, delay);
+            self.changed_at(&sync, now_ms());
         }
+    }
+
+    /// Something in a folder of a sync changed at `at`: it runs once it
+    /// has been quiet for its delay, if it has the on-change trigger.
+    pub(crate) fn changed_at(&self, sync: &ferry_db::Sync, at: i64) {
+        let Some(delay) = change_delay(sync) else {
+            return;
+        };
+        self.background
+            .changes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(sync.id.0, at);
+        self.settle_then_run(sync.id.0, delay);
     }
 
     /// Starts the task that waits for a sync's folders to go quiet and
@@ -1278,8 +1293,13 @@ impl Shared {
         let core = self.this.clone();
         let stop = self.root.clone();
         let delay = i64::from(delay_secs) * 1000;
+        // A folder that is written to all the time is never quiet. It gets
+        // its run all the same, and another one after as long again.
+        let enough = Duration::from_secs(u64::from(delay_secs.max(1))) * NEVER_QUIET;
         self.tasks.spawn_on(
             async move {
+                let began = tokio::time::Instant::now();
+                let mut never_quiet = false;
                 loop {
                     let Some(shared) = core.upgrade() else { return };
                     let changed = shared
@@ -1290,11 +1310,15 @@ impl Shared {
                         .get(&sync_id)
                         .copied();
                     let Some(changed) = changed else { break };
-                    let wait = changed + delay - now_ms();
+                    // No longer than the delay, whatever became of the clock.
+                    let wait = (changed + delay - now_ms()).min(delay);
                     // A run of the sync under way will not have seen a
-                    // change made behind it: wait for it to end.
-                    let busy = shared.is_running(sync_id);
-                    if wait <= 0 && !busy {
+                    // change made behind it: wait for it to end. And one
+                    // that only waits for its turn is not running yet.
+                    let busy = shared.is_running(sync_id)
+                        || shared.running_runs().len() >= shared.max_runs;
+                    never_quiet = wait > 0 && began.elapsed() >= enough;
+                    if (wait <= 0 || never_quiet) && !busy {
                         break;
                     }
                     drop(shared);
@@ -1311,15 +1335,17 @@ impl Shared {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .remove(&sync_id);
-                shared.run_changed(sync_id);
+                shared.run_changed(sync_id, never_quiet);
             },
             handle.handle(),
         );
     }
 
     /// Runs a sync whose folders changed and have gone quiet, when its
-    /// standing says the change is due and nothing holds it back.
-    fn run_changed(self: &Arc<Self>, sync_id: i64) {
+    /// standing says the change is due and nothing holds it back. With
+    /// `never_quiet` they are still being written to, and have been for
+    /// long enough.
+    fn run_changed(self: &Arc<Self>, sync_id: i64, never_quiet: bool) {
         let Ok(sync) = self.db.sync(SyncId(sync_id)) else {
             return;
         };
@@ -1329,10 +1355,16 @@ impl Shared {
         let Ok(looked) = self.look(sync, Happening::Tick) else {
             return;
         };
-        if looked.standing.due != Some(ferry_db::RunTrigger::OnChange) {
+        let due = if never_quiet {
+            looked.standing.retry_at.is_none_or(|at| at <= now_ms())
+        } else {
+            looked.standing.due == Some(ferry_db::RunTrigger::OnChange)
+        };
+        if !due {
             return;
         }
-        if self.awaits_approval(SyncId(sync_id))
+        if self.rests(SyncId(sync_id)).is_some()
+            || self.awaits_approval(SyncId(sync_id))
             || self.handed_over_until(SyncId(sync_id)).is_some()
             || looked
                 .held
@@ -1368,6 +1400,16 @@ impl Shared {
             changes.remove(&sync_id);
         }
     }
+}
+
+/// How long a sync's folders have to be quiet after a change, when it has
+/// the on-change trigger.
+pub(crate) fn change_delay(sync: &ferry_db::Sync) -> Option<u32> {
+    let triggers = Triggers::from_json(&sync.triggers).unwrap_or_default();
+    triggers.0.iter().find_map(|trigger| match trigger {
+        Trigger::OnChange { delay_secs } => Some(*delay_secs),
+        _ => None,
+    })
 }
 
 fn overdue_subject(sync: SyncId, fire: i64) -> String {

@@ -82,6 +82,7 @@ impl Fixture {
 fn start(config: &CoreConfig, services: &Services) -> Arc<Core> {
     let tuning = Tuning {
         vault_idle_check: Duration::from_millis(50),
+        ..Tuning::default()
     };
     runtime::block_on(Core::start_with(config.clone(), services.clone(), tuning)).unwrap()
 }

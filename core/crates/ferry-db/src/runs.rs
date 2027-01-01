@@ -643,6 +643,23 @@ impl Db {
         })
     }
 
+    /// What a run last did with one path of a pair, of the runs that are
+    /// remembered. What was only planned is not counted.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn last_item_at(&self, pair: PairId, path: &str) -> Result<Option<RunItem>> {
+        self.read(|c| {
+            Ok(c.prepare_cached(&format!(
+                "SELECT {ITEM_COLS} FROM run_item WHERE pair_id = ?1 AND path = ?2 \
+                 AND state != 'planned' ORDER BY id DESC LIMIT 1"
+            ))?
+            .query_row(params![pair, path], item_row)
+            .optional()?)
+        })
+    }
+
     /// A sync's newest run, open or ended.
     ///
     /// # Errors

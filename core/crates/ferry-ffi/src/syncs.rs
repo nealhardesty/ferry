@@ -451,6 +451,9 @@ pub(crate) struct Syncs {
     engine: OnceLock<Engine>,
     /// Minutes east of UTC, as the app last said.
     pub(crate) utc_offset: Arc<AtomicI32>,
+    /// When that last changed, and what it was before. `None` until the
+    /// app has said it a first time.
+    offset_before: Mutex<Option<Option<(i64, i32)>>>,
     /// The runs under way in this process, by their handle's number.
     pub(crate) running: Mutex<HashMap<u64, Arc<crate::sync_runs::SyncRun>>>,
     /// Held for writing by a test, it stops every run just after the
@@ -473,11 +476,39 @@ pub(crate) struct Overlays {
     pub(crate) forgotten: u64,
 }
 
+impl Syncs {
+    /// The local time, for schedules that name a time of day.
+    pub(crate) fn local_time(&self) -> ferry_engine::schedule::LocalTime {
+        ferry_engine::schedule::LocalTime {
+            utc_offset_minutes: self.utc_offset.load(Ordering::Relaxed),
+            before: self
+                .offset_before
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .flatten(),
+        }
+    }
+
+    fn set_utc_offset(&self, minutes: i32) {
+        let mut before = self
+            .offset_before
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let was = self.utc_offset.swap(minutes, Ordering::Relaxed);
+        *before = match *before {
+            None => Some(None),
+            Some(_) if was != minutes => Some(Some((crate::convert::now_ms(), was))),
+            known => known,
+        };
+    }
+}
+
 impl Default for Syncs {
     fn default() -> Self {
         Self {
             engine: OnceLock::new(),
             utc_offset: Arc::new(AtomicI32::new(0)),
+            offset_before: Mutex::default(),
             running: Mutex::new(HashMap::new()),
             #[cfg(test)]
             hold_ended_runs: tokio::sync::RwLock::new(()),
@@ -586,6 +617,7 @@ impl Shared {
         }
         let config = EngineConfig {
             utc_offset_minutes: self.syncs.utc_offset.load(Ordering::Relaxed),
+            max_runs: self.max_runs,
             ..EngineConfig::default()
         };
         let engine = Engine::new(
@@ -750,8 +782,7 @@ impl Core {
     pub fn set_utc_offset_minutes(&self, minutes: i32) {
         self.shared
             .syncs
-            .utc_offset
-            .store(minutes.clamp(-14 * 60, 14 * 60), Ordering::Relaxed);
+            .set_utc_offset(minutes.clamp(-14 * 60, 14 * 60));
     }
 
     /// Every sync, in the order of the list, with its targets, its last
