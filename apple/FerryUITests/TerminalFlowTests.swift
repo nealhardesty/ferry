@@ -121,7 +121,7 @@ final class TerminalFlowTests: FlowTestCase {
         screen(app, "sam@mac-mini", "the prompt")
         enter(app, "echo kept")
         screen(app, "\nkept", "the answer")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        goBack(app)
         waitGone(element(app, "terminal.screen"), "the terminal")
         goToBrowseHome(app)
         openTerminal(app)
@@ -153,7 +153,7 @@ final class TerminalFlowTests: FlowTestCase {
         wait(app, "terminal.screen", "the terminal")
         screen(app, "sam@mac-mini", "the prompt")
         attach(app, "terminal-here")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        goBack(app)
         wait(app, "folder.menu", "the folder again")
     }
 
