@@ -124,3 +124,5 @@ There is no make target for them yet: `mk/` is not this part's to change.
 - A session cannot go on after the system ended the app. With the key alone it must never be tried: numbers would be used twice under one key.
 - Only `mosh-server` 1.4.0 was tried, and only over IPv4.
 - The largest terminal is 500 by 500.
+- Typed text shown early, one gap the paper's way has too: a program that stops showing keys in the middle of a row, without moving the cursor and without a
+  control key before it, has the next keys shown for about a round trip, until the server disproves them. `Predict::Never` closes it.
