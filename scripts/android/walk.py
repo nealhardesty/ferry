@@ -418,7 +418,7 @@ def files_in_browse() -> None:
     tab("Browse")
     tap("This Phone")
     tap("Ferry")
-    tap(f"{NAME}-own")
+    reach(f"{NAME}-own")
     see("one.txt")
 
     def order():
@@ -427,6 +427,7 @@ def files_in_browse() -> None:
 
     press(top_button("More"))
     tap("Name")  # by name already: it turns round, behind the menu
+    shell("input swipe 800 1900 800 900 400")  # the menu is longer than the screen
     see("Folders First")
     go_back()
     wait("the names the other way round", lambda: order() == ["two.txt", "one.txt"])
