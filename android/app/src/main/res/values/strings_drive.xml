@@ -185,10 +185,6 @@
     <string name="drive_out_here">Signed out here, but Google could not be told.</string>
     <string name="drive_out_here_advice">The sign-in is removed from this device. To be sure, remove Ferry’s access in your Google account.</string>
     <string name="drive_disconnect">Remove Connection…</string>
-    <plurals name="drive_disconnect_body">
-        <item quantity="one">Removing it also removes %1$d location on it from Ferry, and the sign-in and the client ID from this phone. Nothing in your Drive is touched.</item>
-        <item quantity="other">Removing it also removes %1$d locations on it from Ferry, and the sign-in and the client ID from this phone. Nothing in your Drive is touched.</item>
-    </plurals>
 
     <!-- Files -->
     <string name="drive_delete_body">It goes to Google Drive’s trash, which Google empties after 30 days.</string>

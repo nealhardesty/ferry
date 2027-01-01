@@ -32,6 +32,8 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.rememberUnattended
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.words.scheduleWords
 import uniffi.ferry_ffi.SyncTrigger
 
@@ -55,6 +57,8 @@ fun List<SyncTrigger>.with(
 @Composable
 fun WhenRows(
     triggers: List<SyncTrigger>,
+    /** Whether other apps may start syncs at all. */
+    appsMayAsk: Boolean = false,
     onChange: (List<SyncTrigger>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -84,7 +88,17 @@ fun WhenRows(
             onClick = { onChange(triggers.with(SyncTrigger.OnOpen, !opens)) },
             trailing = { Switch(opens, onCheckedChange = null) },
         )
+        val asked = SyncTrigger.Automation in triggers
+        if (asked || appsMayAsk) {
+            Row(
+                title = stringResource(R.string.when_app),
+                icon = R.drawable.ic_smartphone,
+                onClick = { onChange(triggers.with(SyncTrigger.Automation, !asked)) },
+                trailing = { Switch(asked, onCheckedChange = null) },
+            )
+        }
         if (schedule == null) Note(stringResource(R.string.when_server_note))
+        HelpLink(HelpTopic.BACKGROUND, words = R.string.help_background)
     }
     if (chooses) {
         ScheduleDialog(schedule, onDismiss = { chooses = false }) {

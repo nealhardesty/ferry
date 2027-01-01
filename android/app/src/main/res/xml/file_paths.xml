@@ -5,5 +5,8 @@
 <paths>
     <cache-path name="opened" path="ops/" />
     <external-path name="storage" path="." />
+    <!-- SD cards and USB drives: no kind of path is made for them. -->
+    <root-path name="cards" path="storage/" />
+    <root-path name="drives" path="mnt/media_rw/" />
     <files-path name="hidden" path="support/Private/" />
 </paths>

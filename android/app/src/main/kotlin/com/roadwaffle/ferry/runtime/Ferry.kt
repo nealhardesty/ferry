@@ -7,17 +7,22 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.EventListener
 import uniffi.ferry_ffi.EventSubscription
+import java.io.File
 import java.util.TimeZone
 
 /** The running core and what is made once beside it. Every screen is given this. */
 class Ferry(
-    context: Context,
+    private val context: Context,
     private val live: Core,
     val folders: AppFolders,
     private val scope: CoroutineScope,
@@ -33,6 +38,7 @@ class Ferry(
     @Keep
     private var subscription: EventSubscription? = null
 
+    val settings = SettingsStore(core, events, scope)
     val lock = AppLock(core, scope, PhoneOwner(context))
     val device = DeviceMonitor(context) { live.reportEnvironment(it) }
     private val storage = PhoneStorage(context)
@@ -49,7 +55,13 @@ class Ferry(
     val transfers = Transfers(core, events, scope, Inbox.folder(context))
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
-    val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
+    val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)
+    private val secrets = KeystoreSecretStore(folders.secrets, KeystoreKey())
+    val drive = DriveSignIns(core, secrets, scope, context.packageName)
+    internal val automation = Automation.on(context, core, syncs, secrets)
+
+    /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
+    suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
 
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {
@@ -72,12 +84,27 @@ class Ferry(
                 },
             )
         scope.launch { lock.begin() }
+        settings.begin()
+        scope.launch {
+            settings.state
+                .mapNotNull { it.text(Keys.THEME) }
+                .distinctUntilChanged()
+                .collect(context::wear)
+        }
+        launch { settings.fill(Keys.DEVICE_NAME, modelName()) }
         device.begin()
         thumbnails.begin()
         places.begin()
         vaultFiles.begin()
+        takenPages.begin()
         syncs.begin()
         transfers.begin()
+        scope.launch {
+            places.state
+                .map { it.away }
+                .distinctUntilChanged()
+                .collect(transfers::away)
+        }
         drive.begin()
         repositories.begin()
         notices.begin()

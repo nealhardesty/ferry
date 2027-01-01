@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Tree view and the slideshow (SPEC §17.4). The same words as the iPhone app. -->
+<resources>
+    <string name="view_tree">Tree</string>
+    <string name="view_slideshow">Slideshow</string>
+
+    <string name="tree_open">Expand %1$s</string>
+    <string name="tree_close">Collapse %1$s</string>
+    <string name="tree_level">Level %1$d</string>
+    <string name="tree_empty">Nothing in this folder</string>
+    <string name="tree_changed">Changed</string>
+    <plurals name="tree_more">
+        <item quantity="one">Show %1$d more item</item>
+        <item quantity="other">Show %1$d more items</item>
+    </plurals>
+
+    <string name="slideshow_none">No pictures or films here</string>
+    <string name="slideshow_none_body">The slideshow shows a folder’s pictures and films. This folder holds none that Ferry can open.</string>
+    <string name="slideshow_as_list">Show as List</string>
+    <string name="slideshow_others">Not shown, because not a picture or a film Ferry can open: %1$d</string>
+    <string name="slideshow_play">Play</string>
+    <string name="slideshow_pause">Pause</string>
+    <string name="slideshow_next">Next</string>
+    <string name="slideshow_previous">Previous</string>
+    <string name="slideshow_full">Full Screen</string>
+    <string name="slideshow_controls">Show Controls</string>
+    <string name="slideshow_options">Slideshow Options</string>
+    <string name="slideshow_pace">Each Picture Stays</string>
+    <string name="slideshow_viewer">Open in the Viewer</string>
+    <string name="slideshow_stop">Stop Slideshow</string>
+    <plurals name="slideshow_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
+
+    <string name="key_view_list">View: List</string>
+    <string name="key_view_icons">View: Icons</string>
+    <string name="key_view_tree">View: Tree</string>
+    <string name="key_view_slideshow">View: Slideshow</string>
+    <string name="key_tree_open">Tree: Open Folder</string>
+    <string name="key_tree_close">Tree: Close Folder</string>
+    <string name="key_tree_close_all">Tree: Close Every Folder</string>
+</resources>

@@ -272,9 +272,11 @@ private fun LazyListScope.side(
             }
         }
     }
-    items(places.listed, key = { "${taken != null}-${it.id}" }) { location ->
+    val (cards, offered) = places.listed.partition { places.isOnCard(it.id) }
+    items(offered, key = { "${taken != null}-${it.id}" }) { location ->
         LocationChoice(ferry, places, location, taken, onChoose) { onInside(location.id) }
     }
+    if (cards.isNotEmpty()) item(key = "${taken != null}-cards") { Note(stringResource(R.string.card_no_sync)) }
     if (taken != null && !phoneIsTaken) {
         item(key = "hidden-folder") {
             Row(

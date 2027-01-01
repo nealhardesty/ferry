@@ -376,7 +376,9 @@ def sync() -> None:
 def from_settings() -> None:
     """The connection's row in Settings leads to the account, as the notification of a refused sign-in does."""
     place("Settings")
-    reach("Google Drive")
+    reach("Locations and Connections")
+    see("A connection is a server or an account.", part=True)
+    tap("Google Drive", last=True)  # a location has the same name, and stands above it
     see("Google account")
     see("Signed in")
     home()
@@ -424,26 +426,17 @@ def signed_out_by_google() -> None:
 
 
 def remove() -> None:
-    """Not while a sync uses it, and then nothing is removed; afterwards all of it."""
+    """One question names the sync that goes along, and then all of it goes, the sign-in too."""
     open_account()
     reach("Remove Connection…")
-    tap("Remove")
-    see("A sync or a vault still uses this.")
-    home()
-    wait("the Drive, still there", lambda: any(words(n) == "Google Drive" for n in walk.nodes()))
-    kept_for_drive(True)
-    open_sync()
-    reach("Remove Sync…")
-    tap("Remove Sync")
-    open_account()
-    reach("Remove Connection…")
-    see("the sign-in and the client ID", part=True)
-    tap("Remove")
+    see("uses it and will be removed too", part=True)
+    see("The sign-in and the client ID", part=True)
+    tap("Remove Connection and 1 Sync")
     is_gone()
 
 
 def remove_in_settings() -> None:
-    """Signed in once more, and removed with the bin in Settings: that takes the sign-in along as well."""
+    """Signed in once more, and removed from the list in Settings: that takes the sign-in along as well."""
     view(f"ferry://google-client?id={MADE_UP}")
     to_the_button()
     browser("Allow")
@@ -452,11 +445,13 @@ def remove_in_settings() -> None:
     see("Trip plan")
     kept_for_drive(True)
     place("Settings")
-    scroll_to("Google Drive")
-    button_of("Google Drive", "Remove")
-    see("the sign-in and the client ID", part=True)
+    reach("Locations and Connections")
+    see("A connection is a server or an account.", part=True)
+    tap("Google Drive", last=True)
+    reach("Remove Connection…")
+    see("The sign-in and the client ID", part=True)
     picture("16-remove-in-settings")
-    tap("Remove", last=True)
+    tap("Remove Connection")
     is_gone()
 
 

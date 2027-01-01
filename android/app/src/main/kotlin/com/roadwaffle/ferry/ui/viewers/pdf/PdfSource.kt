@@ -11,16 +11,20 @@ import android.graphics.pdf.PdfRendererPreV
 import android.graphics.pdf.RenderParams
 import android.graphics.pdf.content.PdfPageGotoLinkContent
 import android.graphics.pdf.content.PdfPageLinkContent
-import android.graphics.pdf.models.PageMatchBounds
+import android.graphics.pdf.models.selection.PageSelection
+import android.graphics.pdf.models.selection.SelectionBoundary
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.ext.SdkExtensions
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresExtension
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.core.graphics.createBitmap
+import com.roadwaffle.ferry.ui.viewers.pdf.words.LetterPlaces
+import com.roadwaffle.ferry.ui.viewers.pdf.words.PageLetters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,7 +53,11 @@ internal interface PdfSheet : AutoCloseable {
         with: Matrix,
     )
 
-    fun find(words: String): List<List<Rect>> = emptyList()
+    /** All its words, as the system gives them. Null where this Android gives none. */
+    fun words(): String? = null
+
+    /** The same with the place of every letter, which takes some milliseconds more. */
+    fun letters(): PageLetters? = null
 
     fun links(): List<PdfLink> = emptyList()
 }
@@ -164,7 +172,9 @@ internal class PdfSource private constructor(
                         RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY).build(),
                     )
 
-                    override fun find(words: String) = places(page.searchText(words))
+                    override fun words() = page.textContents.joinToString("") { it.text }
+
+                    override fun letters() = letters(words(), size, page::selectContent)
 
                     override fun links() = links(page.gotoLinks, page.linkContents)
                 }
@@ -192,7 +202,9 @@ internal class PdfSource private constructor(
                         RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY).build(),
                     )
 
-                    override fun find(words: String) = places(page.searchText(words))
+                    override fun words() = page.textContents.joinToString("") { it.text }
+
+                    override fun letters() = letters(words(), size, page::selectContent)
 
                     override fun links() = links(page.gotoLinks, page.linkContents)
                 }
@@ -201,7 +213,27 @@ internal class PdfSource private constructor(
 
         // Both are called only where one of the two above is.
         @SuppressLint("NewApi")
-        private fun places(found: List<PageMatchBounds>) = found.map { one -> one.bounds.map(::rect) }
+        private fun letters(
+            text: String,
+            size: Size,
+            select: (SelectionBoundary, SelectionBoundary) -> PageSelection?,
+        ) = PageLetters(text, size).also { page ->
+            fun at(place: Int) =
+                if (place in text.indices) select(SelectionBoundary(place), SelectionBoundary(place + 1)) else null
+
+            val places = LetterPlaces(text) { at(it)?.selectedTextContents?.joinToString("") { part -> part.text } }
+            for (index in text.indices) {
+                if (text[index].isWhitespace()) continue
+                val letter = at(places.of(index)) ?: continue
+                val box =
+                    letter.selectedTextContents
+                        .firstOrNull()
+                        ?.bounds
+                        ?.firstOrNull() ?: continue
+                val foot = letter.start.point ?: continue
+                page.put(index, rect(box), Offset(foot.x.toFloat(), foot.y.toFloat()))
+            }
+        }
 
         @SuppressLint("NewApi")
         private fun links(

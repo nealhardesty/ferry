@@ -58,7 +58,8 @@ fun ChooseDestination(
             LazyColumn(Modifier.padding(padding).testTag("destinations")) {
                 val folders =
                     places.favourites.filter { place ->
-                        place.isFolder && places.location(place.locationId)?.let(offers) == true
+                        place.isFolder && place.locationId !in places.away &&
+                            places.location(place.locationId)?.let(offers) == true
                     }
                 if (folders.isNotEmpty()) item { SectionTitle(R.string.home_favorites) }
                 items(folders, key = { "favorite-${it.id}" }) { place ->

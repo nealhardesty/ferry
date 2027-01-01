@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.crumbs
@@ -226,6 +227,8 @@ internal fun OldContents(
             }
             TextButton(onRetry) { Text(stringResource(R.string.try_again)) }
         }
+        // Signing in again helps for a week only, unless the person knows why Google ended it.
+        if (problem.headline == R.string.drive_fault_expired) Note(stringResource(problem.advice))
         signIn()
     }
 }

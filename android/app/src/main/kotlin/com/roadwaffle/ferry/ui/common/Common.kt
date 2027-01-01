@@ -79,8 +79,15 @@ fun BackButton(
 fun SectionTitle(
     @StringRes text: Int,
     modifier: Modifier = Modifier,
+) = Heading(stringResource(text), modifier)
+
+/** The same, of a group that is named by what is in it. */
+@Composable
+fun Heading(
+    text: String,
+    modifier: Modifier = Modifier,
 ) = Text(
-    stringResource(text),
+    text,
     modifier
         .fillMaxWidth()
         .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp)
@@ -138,6 +145,9 @@ fun EmptyState(
     detail: String?,
     modifier: Modifier = Modifier,
     action: String? = null,
+    /** Under the button, such as the way to its page in Help. */
+    below: (@Composable () -> Unit)? = null,
+    /** Last, so that a block after the call is what the button does, and never something that is drawn. */
     onAction: () -> Unit = {},
 ) = Column(
     modifier.fillMaxSize().aboveFold().padding(32.dp),
@@ -155,6 +165,7 @@ fun EmptyState(
         )
     }
     if (action != null) Button(onAction) { Text(action) }
+    below?.invoke()
 }
 
 @Composable

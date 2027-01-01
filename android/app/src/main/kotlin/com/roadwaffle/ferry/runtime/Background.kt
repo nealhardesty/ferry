@@ -102,6 +102,7 @@ class Background(
     suspend fun wake(
         name: String,
         syncId: Long?,
+        kind: WakeKind = WakeKind.BACKGROUND_PROCESSING,
     ): DueReport {
         wakes.incrementAndGet()
         var arranged = false
@@ -111,7 +112,7 @@ class Background(
             changes.lookAndWait()?.let { delay(it) }
             val request =
                 DueRequest(
-                    wake = WakeKind.BACKGROUND_PROCESSING,
+                    wake = kind,
                     deadlineMs = null,
                     syncId = syncId,
                     inBackground = !Visibility.isVisible,
@@ -120,7 +121,8 @@ class Background(
             // A repository that is owed a sync is not in the list of what waits, only in the time of the next wake.
             val now = System.currentTimeMillis()
             val starts =
-                syncId != null || due.waiting.any { it.reason == "due" } || due.nextWakeMs?.let { it <= now } == true
+                syncId != null || kind == WakeKind.AUTOMATION || due.waiting.any { it.reason == "due" } ||
+                    due.nextWakeMs?.let { it <= now } == true
             if (starts) SyncService.hold(context)
             val run = core.runDueUntil(request)
             val limit =
@@ -276,6 +278,27 @@ class Background(
                 OneTimeWorkRequestBuilder<SyncWorker>()
                     .setInputData(workDataOf(SyncWorker.NAME to name, SyncWorker.SYNC to (syncId ?: 0L)))
                     .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /** What another app asked for: one sync, or everything that is due. Each has one piece of work at a time. */
+        internal fun automationName(syncId: Long?) = "ferry.automation.${syncId ?: "due"}"
+
+        internal fun asked(
+            context: Context,
+            syncId: Long?,
+            reply: ReplyTo,
+        ) {
+            val name = automationName(syncId)
+            val data =
+                workDataOf(
+                    SyncWorker.NAME to name,
+                    SyncWorker.SYNC to (syncId ?: 0L),
+                    SyncWorker.BY_APP to true,
+                    SyncWorker.REPLY_TO to reply.app,
+                    SyncWorker.REQUEST to reply.request,
+                )
+            val request = OneTimeWorkRequestBuilder<SyncWorker>().setInputData(data).build()
             WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request)
         }
     }

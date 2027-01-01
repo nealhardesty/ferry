@@ -1,93 +1,116 @@
 package com.roadwaffle.ferry.ui.syncs
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.ui.browse.rememberPathOpener
 import com.roadwaffle.ferry.ui.common.BackButton
-import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
+import com.roadwaffle.ferry.ui.common.Heading
 import com.roadwaffle.ferry.ui.common.LoadModel
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
+import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.SideNames
-import com.roadwaffle.ferry.words.bytes
-import com.roadwaffle.ferry.words.date
-import com.roadwaffle.ferry.words.lastName
-import com.roadwaffle.ferry.words.time
+import com.roadwaffle.ferry.words.ago
+import com.roadwaffle.ferry.words.choices
+import com.roadwaffle.ferry.words.consequence
+import com.roadwaffle.ferry.words.explanation
+import com.roadwaffle.ferry.words.isComparableText
+import com.roadwaffle.ferry.words.newer
+import com.roadwaffle.ferry.words.title
+import com.roadwaffle.ferry.words.words
 import uniffi.ferry_ffi.ConflictChoice
-import uniffi.ferry_ffi.ConflictKind
 import uniffi.ferry_ffi.ConflictRecord
-import uniffi.ferry_ffi.ConflictVersion
+import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.SyncDraft
-import uniffi.ferry_ffi.SyncMode
 
-/** The files a sync could not decide about: both versions side by side, and one tap for each answer (SPEC §6.7). */
+/** What waits for an answer, and what was settled in the last 30 days. */
+internal data class Conflicts(
+    val open: List<ConflictRecord>,
+    val resolved: List<ConflictRecord>,
+) {
+    companion object {
+        private const val PAGE = 100u
+        private const val MOST = 1000
+
+        suspend fun read(
+            core: CoreInterface,
+            syncId: Long?,
+        ): Conflicts {
+            val all = mutableListOf<ConflictRecord>()
+            var after: Long? = null
+            do {
+                val page = core.conflicts(syncId, openOnly = false, after = after, limit = PAGE)
+                all += page.conflicts
+                after = page.next
+            } while (after != null && all.size < MOST)
+            val (open, resolved) = all.partition { it.open }
+            return Conflicts(open, resolved.sortedByDescending { it.resolvedMs ?: 0 })
+        }
+    }
+}
+
+/** The files a sync, or any sync, could not decide about: both versions, and one tap for each answer (SPEC §6.7). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConflictsScreen(
     ferry: Ferry,
-    syncId: Long,
+    /** `null`: those of every sync. */
+    syncId: Long?,
     onBack: () -> Unit,
+    onView: (Long, String) -> Unit,
     onFolder: (Long, String) -> Unit,
+    /** Opens one conflict's own screen. */
+    onLook: (Long) -> Unit,
 ) {
     val model =
         viewModel {
             LoadModel(ferry.events, { it is Event.SyncsChanged || it is Event.SyncRunFinished }) {
-                ferry.core.conflicts(syncId, openOnly = true, after = null, limit = SHOWN).conflicts
+                Conflicts.read(ferry.core, syncId)
             }
         }
     val state by model.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val removed = stringResource(R.string.place_removed)
-    val sync = syncs.sync(syncId)?.sync?.settings
-    // Asked about before a version goes that no trash will hold (SPEC §6.7).
-    var asking by remember { mutableStateOf<Pair<ConflictRecord, ConflictChoice>?>(null) }
-    val resolve = { id: Long, choice: ConflictChoice -> model.act { ferry.core.resolveConflict(id, choice) } }
-    asking?.let { (conflict, choice) ->
-        ConfirmDialog(
-            title = stringResource(R.string.conflict_delete_title, lastName(conflict.path)),
-            body = stringResource(R.string.conflict_delete_body),
-            confirm = stringResource(R.string.conflict_delete),
-            destructive = true,
-            onDismiss = { asking = null },
-        ) { resolve(conflict.id, choice) }
-    }
+    val decide = rememberDecide(ferry, model, syncs)
+    val open = rememberPathOpener(ferry, onView, onFolder)
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(R.string.conflicts_title)) }, navigationIcon = { BackButton(onBack) })
     }) { padding ->
         val conflicts = state.value
         if (conflicts == null) {
             state.problem?.let { ProblemRow(it, Modifier.padding(padding)) } ?: Waiting(Modifier.padding(padding))
-        } else if (conflicts.isEmpty()) {
+        } else if (conflicts.open.isEmpty() && conflicts.resolved.isEmpty()) {
             EmptyState(
                 R.drawable.ic_check,
                 stringResource(R.string.conflicts_none),
@@ -96,103 +119,116 @@ fun ConflictsScreen(
             )
         } else {
             LazyColumn(Modifier.padding(padding).testTag("conflicts"), contentPadding = readable()) {
-                items(conflicts, key = { it.id }) { conflict ->
-                    val names =
-                        SideNames(
-                            first = places.name(conflict.hubLocationId, removed),
-                            other = places.name(conflict.targetLocationId, removed),
-                        )
-                    ConflictCard(conflict, names, !state.working && !conflict.skippingUnreadable, onFolder) { choice ->
-                        if (choice.deletesForGood(sync)) asking = conflict to choice else resolve(conflict.id, choice)
+                if (conflicts.open.isEmpty()) {
+                    item { Row(stringResource(R.string.conflicts_none), R.drawable.ic_check) }
+                }
+                conflicts.open.groupBy { it.syncId }.forEach { (id, ofSync) ->
+                    val settings = syncs.settings(id)
+                    if (syncId == null && settings != null) item(key = "sync-$id") { Heading(settings.name) }
+                    items(ofSync, key = { it.id }) { conflict ->
+                        val skipping = syncs.isSkipping(conflict)
+                        ConflictCard(
+                            conflict,
+                            places.names(conflict, removed),
+                            settings,
+                            skipping,
+                            enabled = !state.working,
+                            onOpen = { open(it, conflict.path) },
+                            onLook = { onLook(conflict.id) },
+                        ) { decide(conflict, it) }
                     }
                 }
-                item {
-                    val days = sync?.trashDays?.toInt() ?: 0
-                    Note(
-                        when {
-                            sync == null -> ""
-                            !sync.useTrash -> stringResource(R.string.conflict_no_trash)
-                            else -> pluralStringResource(R.plurals.conflict_trash, days, days)
-                        },
-                    )
-                    if (sync != null && sync.mode != SyncMode.TWO_WAY) {
-                        Note(stringResource(R.string.conflict_one_way))
-                    }
-                }
+                if (conflicts.open.isNotEmpty()) item { HelpLink(HelpTopic.CONFLICTS) }
+                if (conflicts.resolved.isEmpty()) return@LazyColumn
+                item { SectionTitle(R.string.conflicts_resolved) }
+                items(conflicts.resolved, key = { it.id }) { Resolved(it, places.names(it, removed)) }
+                item { Note(stringResource(R.string.conflicts_resolved_note)) }
             }
         }
     }
     ProblemDialog(state.failed, model::failureSeen)
 }
 
-/** Whether this answer deletes a version that nothing keeps. Asked too when the sync's settings are not known. */
-internal fun ConflictChoice.deletesForGood(sync: SyncDraft?): Boolean =
-    this != ConflictChoice.KEEP_BOTH && sync?.useTrash != true
-
 @Composable
 private fun ConflictCard(
     conflict: ConflictRecord,
     names: SideNames,
+    sync: SyncDraft?,
+    skipping: Boolean,
     enabled: Boolean,
-    onFolder: (Long, String) -> Unit,
+    onOpen: (Long) -> Unit,
+    onLook: () -> Unit,
     onChoose: (ConflictChoice) -> Unit,
 ) = Column(Modifier.padding(vertical = 8.dp)) {
-    val folder = conflict.path.substringBeforeLast('/', "")
-    Row(
-        title = conflict.path,
-        icon = R.drawable.ic_warning,
-        detail = stringResource(conflict.kind.words()),
-    )
-    Version(names.first, conflict.hub) { onFolder(conflict.hubLocationId, folder) }
-    Version(names.other, conflict.target) { onFolder(conflict.targetLocationId, folder) }
-    if (conflict.skippingUnreadable) Note(stringResource(R.string.waiting_skipping))
-    // A folder is never replaced by a file, or the other way: only both can stay.
-    if (!conflict.isFolder) {
-        Choice(stringResource(R.string.conflict_keep, names.first), enabled) { onChoose(ConflictChoice.KEEP_HUB) }
-        Choice(stringResource(R.string.conflict_keep, names.other), enabled) { onChoose(ConflictChoice.KEEP_TARGET) }
+    val context = LocalContext.current
+    ConflictHead(conflict, names)
+    if (skipping) SkippingNote()
+    TwoVersions { side, modifier ->
+        val version = conflict.version(side)
+        val place = names.of(side)
+        VersionTile(conflict, side, place, conflict.newer() == side, modifier) {
+            if ((version.size ?: 0u) > 0u) OpenVersion(place) { onOpen(conflict.location(side)) }
+        }
     }
-    Choice(stringResource(R.string.conflict_both), enabled) { onChoose(ConflictChoice.KEEP_BOTH) }
+    Row(
+        title =
+            stringResource(
+                if (conflict.isComparableText()) R.string.conflict_compare else R.string.conflict_look,
+            ),
+        icon = R.drawable.ic_compare_arrows,
+        onClick = onLook,
+    )
+    if (!skipping) {
+        conflict.choices().forEach { choice ->
+            TextButton({ onChoose(choice) }, Modifier.padding(horizontal = 8.dp), enabled) { Text(choice.words(names)) }
+        }
+        Note(conflict.consequence(context, names, sync))
+    }
     HorizontalDivider()
 }
 
+/** Which file it is, and why Ferry asks. */
 @Composable
-private fun Choice(
-    words: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) = TextButton(onClick, Modifier.padding(horizontal = 8.dp), enabled) { Text(words) }
+internal fun ConflictHead(
+    conflict: ConflictRecord,
+    names: SideNames,
+) = Row(
+    title = conflict.path,
+    icon = R.drawable.ic_warning,
+    tint = MaterialTheme.colorScheme.tertiary,
+    detail = stringResource(conflict.kind.title()) + "\n" + conflict.kind.explanation(LocalContext.current, names),
+    lines = 4,
+)
 
 @Composable
-private fun Version(
-    place: String,
-    version: ConflictVersion,
-    onFolder: () -> Unit,
-) {
-    val context = LocalContext.current
-    val size = version.size
-    Row(
-        title = place,
-        icon = R.drawable.ic_draft,
-        detail =
-            if (size == null) {
-                stringResource(R.string.conflict_no_file)
-            } else {
-                listOfNotNull(
-                    if (size == 0uL) stringResource(R.string.conflict_empty) else bytes(context, size),
-                    version.modifiedMs?.let { "${date(context, it)}, ${time(context, it)}" },
-                ).joinToString(" · ")
-            },
-        onClick = onFolder,
-    )
+internal fun SkippingNote() {
+    Note(stringResource(R.string.conflict_skipping), color = MaterialTheme.colorScheme.onSurface)
+    Note(stringResource(R.string.conflict_skipping_why))
 }
 
-@StringRes
-private fun ConflictKind.words(): Int =
-    when (this) {
-        ConflictKind.BOTH_CHANGED -> R.string.conflict_both_changed
-        ConflictKind.UNKNOWN_IN_MIRROR -> R.string.conflict_unknown
-        ConflictKind.EMPTY_REPLACEMENT -> R.string.conflict_emptied
-        ConflictKind.TYPE_CHANGED -> R.string.conflict_type
-    }
+@Composable
+internal fun OpenVersion(
+    place: String,
+    onClick: () -> Unit,
+) {
+    val spoken = stringResource(R.string.conflict_open, place)
+    TextButton(onClick, Modifier.semantics { contentDescription = spoken }) { Text(stringResource(R.string.open)) }
+}
 
-private const val SHOWN = 500u
+@Composable
+private fun Resolved(
+    conflict: ConflictRecord,
+    names: SideNames,
+) {
+    val context = LocalContext.current
+    val how = conflict.resolution.words(context, names)
+    Row(
+        title = conflict.path,
+        icon = R.drawable.ic_check,
+        detail =
+            listOfNotNull(
+                conflict.resolvedMs?.let { stringResource(R.string.home_state, how, ago(context, it)) } ?: how,
+                conflict.keptCopy?.let { stringResource(R.string.conflict_copy, it) },
+            ).joinToString("\n"),
+    )
+}

@@ -120,7 +120,7 @@ internal fun InfoSheet(
 }
 
 @Composable
-private fun kind(item: BrowseItem): String =
+internal fun kind(item: BrowseItem): String =
     when {
         item.isShare -> {
             stringResource(R.string.folder_share)

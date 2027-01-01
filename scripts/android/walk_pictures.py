@@ -274,7 +274,7 @@ def picture_in_vault():
     walk.tab("Browse")
     walk.button_of(vault, "More")
     walk.tap("Remove Location…")
-    walk.tap("Remove")
+    walk.tap("Remove Location")
     walk.shell(f"rm -rf {walk.PHONE}-seen")
 
 

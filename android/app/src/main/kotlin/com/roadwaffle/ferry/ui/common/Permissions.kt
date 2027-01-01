@@ -132,3 +132,8 @@ fun Context.openNotificationSettings() =
 fun needsAsking(context: Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
         context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+
+/** Android's own page for cards and drives: only there can one be taken out safely. */
+fun Context.openStorageSettings() {
+    runCatching { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }
+}

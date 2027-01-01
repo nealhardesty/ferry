@@ -194,11 +194,6 @@
     <string name="git_phase_connecting">Connecting</string>
     <string name="git_phase_receiving">Receiving</string>
     <string name="git_phase_files">Writing the files</string>
-    <string name="git_certificate_title">Check the certificate</string>
-    <string name="git_certificate_body">No certificate authority has signed the certificate of %1$s. That is normal for a server at home. It is also what an impostor on the network would look like.\n\nCompare the fingerprint with the one the server itself shows. If they match, trust it: Ferry will then connect only while the server presents exactly this certificate.</string>
-    <string name="git_certificate_fingerprint">SHA-256 fingerprint</string>
-    <string name="git_certificate_trust">Trust This Certificate</string>
-    <string name="git_certificate_dont">Don’t Trust</string>
     <string name="error_git_certificate">The server’s certificate was not accepted.</string>
     <string name="error_git_certificate_advice">Nothing was sent to it. Compare the fingerprint with the one the server shows, then try again.</string>
     <string name="git_last_synced">Last synced %1$s</string>

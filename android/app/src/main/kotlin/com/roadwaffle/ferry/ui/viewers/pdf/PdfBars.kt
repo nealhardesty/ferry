@@ -60,6 +60,8 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Sheet
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.viewers.pdf.words.PdfSpeech
+import com.roadwaffle.ferry.ui.viewers.pdf.words.TextOptions
 import uniffi.ferry_ffi.ReadingLayout
 
 private val ReadingLayout.words
@@ -95,6 +97,18 @@ internal fun PdfMenu(
             leadingIcon = { Symbol(R.drawable.ic_search) },
         )
     }
+    if (reader.source?.reads == true) {
+        DropdownMenuItem(
+            { Text(stringResource(R.string.speech)) },
+            {
+                onDone()
+                reader.speech.start(reader.page)
+            },
+            enabled = reader.speech.state == PdfSpeech.State.OFF,
+            leadingIcon = { Symbol(R.drawable.ic_sound_on) },
+        )
+        TextOptions(reader.ferry, reader.asText, reader::showAsText)
+    }
     if (reader.canBookmark) {
         val here = reader.bookmarkHere != null
         DropdownMenuItem(
@@ -104,6 +118,16 @@ internal fun PdfMenu(
                 reader.bookmark(!here)
             },
             leadingIcon = { Symbol(if (here) R.drawable.ic_star_filled else R.drawable.ic_star) },
+        )
+    }
+    if (reader.inside != null) {
+        DropdownMenuItem(
+            { Text(stringResource(R.string.pdf_take)) },
+            {
+                onDone()
+                reader.taking = true
+            },
+            leadingIcon = { Symbol(R.drawable.ic_draft) },
         )
     }
     Choice(R.string.pdf_dark, reader.dark) {

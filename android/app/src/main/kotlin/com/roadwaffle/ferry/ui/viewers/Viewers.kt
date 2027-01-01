@@ -20,6 +20,8 @@ data class Viewed(
     val archive: ItemPlace? = null,
     /** The bars round it, for the file that is on screen; none for one that is only made ready beside it. */
     val chrome: ViewerChrome? = null,
+    /** The slideshow it is shown in, for the file that is on screen. */
+    val slides: Slides? = null,
     val onOther: () -> Unit = {},
     val onProblem: (Problem) -> Unit,
 )

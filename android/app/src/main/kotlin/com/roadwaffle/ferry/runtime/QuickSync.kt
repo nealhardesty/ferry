@@ -66,6 +66,9 @@ sealed interface QuickOffer {
 
     data object FerrysOwn : QuickOffer
 
+    /** On a card or a drive, which Ferry does not sync. */
+    data object OnCard : QuickOffer
+
     data class HoldsASync(
         val name: String,
     ) : QuickOffer
@@ -86,6 +89,7 @@ object QuickSync {
     ): QuickOffer {
         val here = tidy(path)
         val location = places.location(locationId) ?: return QuickOffer.Choose
+        if (places.isOnCard(locationId)) return QuickOffer.OnCard
         locked(places, locationId)?.let { return QuickOffer.Locked(it) }
         if (TRASH in here.split('/')) return QuickOffer.FerrysOwn
 
