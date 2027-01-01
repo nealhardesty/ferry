@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -265,7 +264,7 @@ private fun BookLine(
     val knob by animateDpAsState(if (wanted == null) 14.dp else 22.dp, label = "knob")
     // From left to right in every language: it follows the pages.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BoxWithConstraints(
+        Box(
             modifier
                 .height(40.dp)
                 // At the edges of the screen a finger on it does not mean Back.

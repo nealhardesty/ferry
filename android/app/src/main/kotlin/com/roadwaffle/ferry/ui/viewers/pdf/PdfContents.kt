@@ -57,7 +57,6 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Sheet
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
-import java.util.Locale
 import com.roadwaffle.ferry.ui.common.Row as ListRow
 
 private enum class ContentsPart(
@@ -184,7 +183,7 @@ private const val DEEPEST = 5
 /** "1 hr, 20 min", as the phone's language writes it. */
 @Composable
 private fun timeWords(minutes: Int): String {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val parts =
         listOfNotNull(
             Measure(minutes / HOUR, MeasureUnit.HOUR).takeIf { minutes >= HOUR },
