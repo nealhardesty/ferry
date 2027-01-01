@@ -428,7 +428,7 @@ internal class PdfReader(
             peek = null
             closeInside()
             isInside = null
-            before.forEach { it.close() }
+            before.forEach { quietly { it.close() } }
             load(null)
         }
 
@@ -492,7 +492,7 @@ internal class PdfReader(
         val all = listOfNotNull(source, beside)
         file.ferry.launch {
             leaving?.await()
-            all.forEach { it.close() }
+            all.forEach { quietly { it.close() } }
         }
     }
 
