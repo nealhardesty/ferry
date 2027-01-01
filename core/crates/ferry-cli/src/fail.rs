@@ -9,6 +9,8 @@ use ferry_ffi::{ErrorKind, FerryError};
 
 /// The command was not understood: a missing argument, an unknown flag.
 pub(crate) const EXIT_USAGE: u8 = 2;
+/// Another ferry has the data folder open.
+pub(crate) const EXIT_BUSY: u8 = 12;
 /// A sync run finished, and something needs a look: a conflict, a
 /// skipped or failed file.
 pub(crate) const EXIT_SYNC_ISSUES: u8 = 20;
@@ -28,6 +30,9 @@ pub(crate) enum Failure {
     Usage(String),
     /// The core, a store or this machine refused.
     Core(FerryError),
+    /// Another ferry has the data folder open, and it was waited for long
+    /// enough. Nothing was done; who it is, in words.
+    Busy(String),
     /// The command already printed what happened as its result (a failed
     /// connection test's report); only the exit status is left to give.
     Quiet(u8),
@@ -60,6 +65,7 @@ impl Failure {
         match self {
             Self::Usage(_) => EXIT_USAGE,
             Self::Core(error) => exit_for(error.kind()),
+            Self::Busy(_) => EXIT_BUSY,
             Self::Quiet(status) => *status,
         }
     }
@@ -69,6 +75,7 @@ impl Failure {
         match self {
             Self::Usage(_) => "cli.usage".to_owned(),
             Self::Core(error) => error.detail().code,
+            Self::Busy(_) => "cli.busy".to_owned(),
             Self::Quiet(_) => String::new(),
         }
     }
@@ -76,7 +83,7 @@ impl Failure {
     /// What to tell a person, without the `ferry:` in front.
     pub(crate) fn text(&self) -> String {
         match self {
-            Self::Usage(text) => text.clone(),
+            Self::Usage(text) | Self::Busy(text) => text.clone(),
             Self::Quiet(_) => String::new(),
             Self::Core(error) => {
                 let detail = error.detail();
@@ -107,6 +114,7 @@ impl Failure {
         let code = self.code();
         Some(match code.as_str() {
             "cli.usage" => "Try 'ferry help'.",
+            "cli.busy" => "--wait SECONDS waits longer.",
             "vault.locked" | "vault.password.needed" => {
                 "Give the password at the prompt, in FERRY_VAULT_PASSWORD, or on standard input \
                  with --password-stdin. 'ferry vault unlock NAME --keep' stores it so later \
@@ -174,6 +182,10 @@ pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
     (10, "out of space or over quota"),
     (11, "locked: a vault that needs its password"),
     (
+        EXIT_BUSY,
+        "busy: another ferry has the data folder open; nothing was done",
+    ),
+    (
         EXIT_SYNC_ISSUES,
         "a sync ran and had problems: a conflict, a skipped or failed file",
     ),
@@ -235,7 +247,7 @@ mod tests {
             assert!(seen.insert(status), "{kind:?} shares {status}");
             assert!(EXIT_TABLE.iter().any(|(listed, _)| *listed == status));
         }
-        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2 + 5);
+        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2 + 6);
     }
 
     #[test]

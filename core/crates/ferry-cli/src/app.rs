@@ -2,11 +2,13 @@
 //! name a location, a connection or a vault on a command line.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
+use ferry_daemon::lock::{self, DataLock, Holder, Tried};
 use ferry_ffi::{
-    ConnectionRecord, Core, CoreConfig, ErrorKind, Event, EventListener, FerryError, FileJob,
-    FileReport, LocationKind, LocationRecord, Services, VaultStatus,
+    BuildInfo, ConnectionRecord, Core, CoreConfig, ErrorKind, Event, EventListener, FerryError,
+    FileJob, FileReport, LocationKind, LocationRecord, Services, VaultStatus,
 };
 
 use crate::args::Args;
@@ -39,7 +41,31 @@ pub(crate) struct App {
     /// `--skip-unreadable` was given to a command that reads
     /// ([`App::skip_unreadable`]).
     skip_unreadable: std::sync::atomic::AtomicBool,
+    /// What this is, for another ferry that finds the data folder open:
+    /// `ferry sync run`.
+    what: String,
+    /// How long another ferry is waited for.
+    wait: Duration,
+    /// Held from before the core starts until after it has stopped.
+    lock: Mutex<Option<DataLock>>,
     core: OnceLock<Arc<Core>>,
+}
+
+/// How long another ferry is waited for when nothing is said.
+const WAIT: Duration = Duration::from_secs(10);
+
+/// How often a data folder that is open elsewhere is asked for again.
+const ASK_AGAIN: Duration = Duration::from_millis(25);
+
+/// After how long it is worth saying what is waited for.
+const SAY_SO: Duration = Duration::from_secs(1);
+
+/// The holder of the lock, in words.
+pub(crate) fn named(holder: Option<&Holder>) -> String {
+    holder.map_or_else(
+        || "another ferry".to_owned(),
+        |holder| format!("'{}' (process {})", holder.what, holder.pid),
+    )
 }
 
 /// The flag of the commands that read out of a vault (`ls`, `cat`, `get`)
@@ -95,7 +121,8 @@ fn utc_offset_minutes() -> Option<i32> {
 
 impl App {
     /// Reads the global flags and the environment.
-    pub(crate) fn new(args: &Args) -> Result<Self, Failure> {
+    /// `what` is the command's name.
+    pub(crate) fn new(what: &str, args: &Args) -> Result<Self, Failure> {
         let data_dir = match args.value("data-dir").map(PathBuf::from).or_else(|| {
             std::env::var_os(ENV_DATA_DIR)
                 .filter(|d| !d.is_empty())
@@ -113,8 +140,37 @@ impl App {
             secrets,
             password_stdin: args.has("password-stdin"),
             skip_unreadable: std::sync::atomic::AtomicBool::new(false),
+            what: format!("ferry {what}"),
+            wait: args.number("wait")?.map_or(WAIT, Duration::from_secs),
+            lock: Mutex::new(None),
             core: OnceLock::new(),
         })
+    }
+
+    /// Takes the lock on the data folder, waiting for whoever has it
+    /// (SPEC §28.2).
+    async fn take_lock(&self, dir: &Path) -> Result<DataLock, Failure> {
+        let started = Instant::now();
+        let mut said = false;
+        loop {
+            let tried = lock::try_lock(dir, &self.what, &BuildInfo::current().summary());
+            let holder = match tried {
+                Ok(Tried::Ours(lock)) => return Ok(lock),
+                Ok(Tried::Theirs(holder)) => holder,
+                Err(error) => return Err(Failure::io("cli.lock", dir, &error)),
+            };
+            let name = named(holder.as_ref());
+            if started.elapsed() >= self.wait {
+                return Err(Failure::Busy(format!(
+                    "{name} has the data folder open, and one ferry at a time can. Nothing was done"
+                )));
+            }
+            if !said && started.elapsed() >= SAY_SO {
+                said = true;
+                self.out.note(&format!("waiting for {name}"));
+            }
+            tokio::time::sleep(ASK_AGAIN).await;
+        }
     }
 
     /// The core, started on first use: a command that needs none (help,
@@ -126,6 +182,8 @@ impl App {
         make_private_dir(&self.data_dir)?;
         let dir = std::fs::canonicalize(&self.data_dir)
             .map_err(|error| Failure::io("cli.data-dir", &self.data_dir, &error))?;
+        let lock = self.take_lock(&dir).await?;
+        *self.lock.lock().unwrap_or_else(PoisonError::into_inner) = Some(lock);
         let text = |path: PathBuf| path.to_string_lossy().into_owned();
         let config = CoreConfig {
             documents_dir: text(dir.join("documents")),
@@ -150,6 +208,11 @@ impl App {
         if let Some(core) = self.core.get() {
             core.stop().await;
         }
+        // Only now may another ferry open the folder.
+        self.lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
     }
 
     /// The location called `text`: its name, or its number.

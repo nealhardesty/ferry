@@ -99,6 +99,10 @@ impl Out {
                     "kind": "usage", "code": "cli.usage", "retryable": false,
                     "waiting": false, "path": null, "message": text,
                 }),
+                Failure::Busy(text) => serde_json::json!({
+                    "kind": "busy", "code": "cli.busy", "retryable": true,
+                    "waiting": true, "path": null, "message": text,
+                }),
                 Failure::Core(error) => serde_json::to_value(error).unwrap_or_default(),
                 Failure::Quiet(_) => serde_json::Value::Null,
             };

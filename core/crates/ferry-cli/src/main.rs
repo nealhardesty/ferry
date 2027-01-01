@@ -205,8 +205,8 @@ fn find_command(name: &str) -> Result<&'static Command, Failure> {
 enum Asked {
     /// Text to print, and nothing else to do.
     Text(String),
-    /// An action to run.
-    Run(&'static Action, Args),
+    /// An action to run, and its name: `sync run`.
+    Run(String, &'static Action, Args),
 }
 
 /// Reads a command line as far as knowing what to run.
@@ -302,7 +302,8 @@ fn read(raw: &[String]) -> Result<Asked, Failure> {
     if args.has("help") {
         return Ok(Asked::Text(help_for(command)));
     }
-    Ok(Asked::Run(action, args))
+    let name = format!("{} {}", command.name, action.name);
+    Ok(Asked::Run(name.trim_end().to_owned(), action, args))
 }
 
 fn action_names(command: &Command) -> String {
@@ -329,14 +330,14 @@ fn run(raw: &[String]) -> u8 {
             return failure.exit();
         }
     };
-    let (action, args) = match asked {
+    let (what, action, args) = match asked {
         Asked::Text(text) => {
             Out::new(json).text(&text);
             return 0;
         }
-        Asked::Run(action, args) => (action, args),
+        Asked::Run(what, action, args) => (what, action, args),
     };
-    let app = match App::new(&args) {
+    let app = match App::new(&what, &args) {
         Ok(app) => Arc::new(app),
         Err(failure) => {
             Out::new(json).failure(&failure);
@@ -472,7 +473,7 @@ mod tests {
             &["vault", "--json", "list", "--data-dir", "/d"],
             &["vault", "list", "--data-dir=/d", "--json"],
         ] {
-            let Ok(Asked::Run(action, args)) = read(&words(line)) else {
+            let Ok(Asked::Run(_, action, args)) = read(&words(line)) else {
                 panic!("{line:?} was not read as a command");
             };
             assert_eq!(action.name, "list");

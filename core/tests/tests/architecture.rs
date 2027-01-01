@@ -35,7 +35,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "ferry-mosh",
         ],
     ),
-    ("ferry-cli", &["ferry-ffi"]),
+    ("ferry-daemon", &[]),
+    ("ferry-cli", &["ferry-ffi", "ferry-daemon"]),
 ];
 
 fn crates_dir() -> PathBuf {

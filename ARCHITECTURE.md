@@ -117,7 +117,8 @@ flowchart BT
     serve --> db
     mosh[ferry-mosh]
     ffi[ferry-ffi] --> vault & engine & ops & git & serve & mosh
-    cli[ferry-cli] --> ffi
+    daemon[ferry-daemon]
+    cli[ferry-cli] --> ffi & daemon
     apps([iOS and Android apps]) -.-> ffi
 ```
 
@@ -132,7 +133,8 @@ flowchart BT
 | `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
 | `ferry-mosh` | A mosh client of Ferry's own, for a terminal that lives through sleep and changes of network. Knows nothing of SSH or files | (nothing in the workspace) | SSH |
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
-| `ferry-cli` | Command-line build over the same API | `ferry-ffi` | 1 |
+| `ferry-daemon` | The lock on the data folder (§15) | (nothing in the workspace) | Computer |
+| `ferry-cli` | Command-line build over the same API | `ferry-ffi`, `ferry-daemon` | 1 |
 
 **This table is enforced.** `core/tests/tests/architecture.rs` reads every crate's manifest and fails when a dependency appears that the table does not allow. Changing the table is a design change: update this section and the test in one commit.
 

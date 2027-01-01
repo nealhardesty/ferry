@@ -67,6 +67,11 @@ pub(crate) const GLOBAL: &[Flag] = &[
         "password-stdin",
         "read the vault password, or a connection's secret, from standard input",
     ),
+    Flag::value(
+        "wait",
+        "SECONDS",
+        "how long to wait for another ferry that has the data folder open (10)",
+    ),
     Flag::switch("help", "show help for the command").short('h'),
 ];
 

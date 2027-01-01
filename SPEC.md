@@ -2911,8 +2911,8 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | 2 | The command line was wrong | 9 | Corrupt data |
 | 3 | Sign-in or password refused | 10 | Out of space or quota |
 | 4 | The server could not be reached | 11 | Locked: a vault needs its password |
-| 5 | Not found | 130 | Canceled |
-| 6 | Permission refused | | |
+| 5 | Not found | 12 | Busy: another ferry has the data folder open (§28.2). Nothing was done |
+| 6 | Permission refused | 130 | Canceled |
 
 `ferry sync run`, `approve` and `due --run` say how the run ended, so that a script can tell "nothing to look at" from "look at this" without reading the output:
 
@@ -3295,7 +3295,7 @@ Five rules settle what the rest leaves open:
 | `ferry <command>` | Runs the command (§24.6) |
 | `ferry daemon …` | Manages the daemon (§28.3) |
 
-**Who does the work.** One process at a time has the data folder open, held by a lock on a file in it. Today nothing prevents two `ferry sync run` from working on one sync at the same moment; the lock ends that.
+**Who does the work.** One process at a time has the data folder open, held by a lock on `ferry.lock` in it. The system lets go of the lock when a process ends, however it ends. (Before there was one, a second command took the first one's run for one left behind by a process that had been killed, ended it as interrupted, and the first command failed.)
 
 - **A daemon runs:** every command is carried out *by the daemon*, with its output, its questions and its exit status passed through to the terminal that asked. The commands, their flags, their JSON and their statuses do not change.
 - **No daemon runs:** the command takes the lock and does the work itself, as today. Nothing is started behind anyone's back.
