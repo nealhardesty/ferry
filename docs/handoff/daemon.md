@@ -82,3 +82,10 @@ repositories and history are not in it yet, and `browse` is not built: both belo
   the file would not say `~/`.
 - **`update_sync` refuses a new first folder that is still one of the others.** Swapping two goes:
   take out, change, add.
+- **On Linux, looking at a file is told like a change.** `notify` reports every opening, so the daemon
+  read the setup file, was told of that, and read it again, with almost two processors busy. No test
+  saw it; measuring an idle daemon did. `matters` in `ferry-config/src/watch.rs` leaves those out.
+  Since then, in a container: no processor time in 20 seconds, 34 MB. Step 3 watches whole folders and
+  will meet the same.
+- **The first start of a newly built program can take a Mac a minute**, while it checks it and the disk
+  is busy. `start_daemon` in the tests waits for that before it starts to count.

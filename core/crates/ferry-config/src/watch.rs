@@ -1,12 +1,14 @@
 //! Being told that the setup file changed.
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::{AccessKind, AccessMode};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tokio::sync::Notify;
 
 use crate::file::behind_links;
@@ -38,13 +40,23 @@ impl Watch {
         let _ = std::thread::Builder::new()
             .name("setup-watch".to_owned())
             .spawn(move || {
-                let hint = Arc::clone(&tell);
-                let Ok(mut watcher) = notify::recommended_watcher(move |_| hint.notify_one())
-                else {
+                let names = Arc::new(Mutex::new(BTreeSet::new()));
+                let (hint, wanted) = (Arc::clone(&tell), Arc::clone(&names));
+                let Ok(mut watcher) = notify::recommended_watcher(move |event| {
+                    let wanted = wanted.lock().unwrap_or_else(PoisonError::into_inner);
+                    if matters(&event, &wanted) {
+                        hint.notify_one();
+                    }
+                }) else {
                     return;
                 };
                 let mut watched = BTreeSet::new();
                 while looks.recv().is_ok() {
+                    *names.lock().unwrap_or_else(PoisonError::into_inner) =
+                        [&file, &behind_links(&file)]
+                            .iter()
+                            .filter_map(|file| file.file_name().map(OsString::from))
+                            .collect();
                     if look_around(&mut watcher, &file, &mut watched) {
                         // It may have changed before it was watched.
                         tell.notify_one();
@@ -59,6 +71,20 @@ impl Watch {
         let _ = self.look.send(());
         let _ = tokio::time::timeout(LOOK, self.told.notified()).await;
     }
+}
+
+/// Whether an event may mean that the file changed. Linux tells of a file
+/// that was only opened, too: whoever looked at the file because of that
+/// would be told again, without an end. And other files may be beside it, a
+/// whole data folder of them.
+fn matters(event: &notify::Result<Event>, names: &BTreeSet<OsString>) -> bool {
+    let Ok(event) = event else {
+        return true;
+    };
+    let only_read = matches!(event.kind, EventKind::Access(access)
+        if access != AccessKind::Close(AccessMode::Write));
+    let ours = |path: &PathBuf| path.file_name().is_some_and(|name| names.contains(name));
+    !only_read && (event.need_rescan() || event.paths.is_empty() || event.paths.iter().any(ours))
 }
 
 /// Watches the folders that matter now: they can come and go, and a link can

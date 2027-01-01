@@ -7,8 +7,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
-use ferry_config::{Did, Error, Home, Keeper, Kind, Problem, Report, Standing, Where};
+use ferry_config::{Did, Error, Home, Keeper, Kind, Problem, Report, Standing, Watch, Where};
 use ferry_ffi::{
     Core, CoreConfig, FerryError, MemorySecretStore, RunResult, RunTrigger, Services, SyncOverview,
 };
@@ -545,5 +546,45 @@ fn no_damage_to_the_file_loses_anything() {
             assert_eq!(bench.keeper.used().unwrap().names(Kind::Sync).len(), 3);
         }
         bench.core.stop().await;
+    });
+}
+
+/// A change is told at once. Looking at the file is no change, or a daemon
+/// would look for ever; nor is what happens to the files beside it.
+#[test]
+fn a_change_is_told_and_a_look_is_not() {
+    on_core(async {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("dotfiles/mine.toml");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(dir.path().join("ferry")).unwrap();
+        std::fs::write(&real, "version = 1\n").unwrap();
+        let file = dir.path().join("ferry/ferry.toml");
+        std::os::unix::fs::symlink(&real, &file).unwrap();
+        let mut watch = Watch::new(&file);
+        let second = Duration::from_secs(1);
+        let told = async |watch: &mut Watch, most: u32| {
+            tokio::time::timeout(second * most, watch.changed())
+                .await
+                .is_ok()
+        };
+        // What beginning to watch tells, and what was there just before.
+        for _ in 0..30 {
+            if !told(&mut watch, 1).await {
+                break;
+            }
+        }
+        for beside in ["ferry/ferry.db", "dotfiles/other"] {
+            std::fs::write(dir.path().join(beside), "x").unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "version = 1\n");
+        assert!(!told(&mut watch, 2).await, "told of a look");
+        std::fs::write(&real, "version = 1 # written over\n").unwrap();
+        assert!(told(&mut watch, 30).await, "written over");
+        while told(&mut watch, 1).await {}
+        let new = dir.path().join("ferry/new");
+        std::fs::write(&new, "version = 1 # moved into place\n").unwrap();
+        std::fs::rename(&new, &file).unwrap();
+        assert!(told(&mut watch, 30).await, "moved into place");
     });
 }
