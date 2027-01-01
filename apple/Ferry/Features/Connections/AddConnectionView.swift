@@ -15,14 +15,14 @@ struct AddConnectionView: View {
     /// Called when a location has been added, with it.
     var onAdded: (LocationRecord) -> Void = { _ in }
 
-    private static let kinds: [ConnectionKind] = [.smb, .s3, .webDav, .googleDrive]
+    private static let kinds: [ConnectionKind] = [.smb, .ssh, .s3, .webDav, .googleDrive]
 
     var body: some View {
         NavigationStack {
             List {
                 if let finder {
                     Section {
-                        FoundServers(model: finder, prefix: "connection.add") { server in
+                        FoundServers(model: finder, prefix: "connection.add", saysKind: true) { server in
                             found = server
                         }
                     } header: {
@@ -198,9 +198,9 @@ struct AddConnectionView: View {
         }
     }
 
-    /// The SMB form with a found server's name and address filled in.
+    /// The form of its kind with a found server's name and address filled in.
     private func formModel(for server: DiscoveredServer) -> ConnectionFormModel {
-        let model = ConnectionFormModel(session: setup, kind: .smb)
+        let model = ConnectionFormModel(session: setup, kind: server.kind)
         model.use(server)
         model.begin()
         return model
@@ -212,6 +212,7 @@ struct AddConnectionView: View {
         case .s3: .orange
         case .webDav: .teal
         case .googleDrive: .green
+        case .ssh: .gray
         }
     }
 
@@ -221,6 +222,7 @@ struct AddConnectionView: View {
         case .s3: "s3"
         case .webDav: "webdav"
         case .googleDrive: "drive"
+        case .ssh: "ssh"
         }
     }
 }

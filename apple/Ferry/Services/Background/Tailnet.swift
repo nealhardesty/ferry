@@ -137,6 +137,14 @@ enum TailnetUse: Equatable, Sendable {
             } else {
                 self = .none
             }
+        case .ssh(let ssh):
+            if Tailnet.isTailnet(host: ssh.host) {
+                self = .only
+            } else if let away = ssh.awayHost, Tailnet.isTailnet(host: away) {
+                self = .away
+            } else {
+                self = .none
+            }
         case .webDav(let dav):
             self = Tailnet.isTailnet(host: dav.url) ? .only : .none
         case .s3(let s3):

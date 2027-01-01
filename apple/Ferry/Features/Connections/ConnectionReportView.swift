@@ -75,6 +75,7 @@ struct ConnectionReportView: View {
 
     private var title: LocalizedStringResource {
         if report.ok { return "It works" }
+        if let failure = report.failure, failure.detail().code.hasPrefix("store.ssh.") { return failure.headline }
         if report.failure?.wantsOneShare == true { return "The server does not list its shares" }
         switch report.state {
         case .needsSignIn: return "The sign-in was not accepted"
@@ -94,6 +95,8 @@ struct ConnectionReportView: View {
     private func advice(for failure: FerryError) -> LocalizedStringResource {
         if failure.wantsOneShare { return failure.advice }
         if failure.isNotBuilt { return "This kind of connection is not available yet." }
+        // What a computer over SSH refuses for has words of its own.
+        if failure.detail().code.hasPrefix("store.ssh.") { return failure.advice }
         switch failure.kind() {
         case .auth: return "Check the name and the password or key, then test again."
         case .unreachable:

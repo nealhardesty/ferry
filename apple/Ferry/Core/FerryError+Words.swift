@@ -62,6 +62,16 @@ extension FerryError {
         case "drive.readonly", "drive.readonly.scope": return "Ferry may only read this Google Drive."
         case "vault.password.wrong": return "That password does not open this vault."
         case "vault.unattended.needs-password": return "This vault needs its password."
+        // A computer over SSH (SPEC §8.12).
+        case SshCode.hostKeyUnknown: return "Ferry has not been told which computer this is."
+        case SshCode.hostKeyChanged: return "This computer shows another fingerprint than before."
+        case SshCode.encryption: return "The computer only offers encryption that is too old."
+        case SshCode.keyPassphrase: return "This key has a passphrase."
+        case SshCode.keyWrongPassphrase: return "That passphrase does not open the key."
+        case SshCode.keyUnreadable: return "That is not a key Ferry can use."
+        case SshCode.folderInUse: return "A sync or a vault uses this connection, and where it begins cannot change."
+        case SshCode.noTerminal: return "There is no terminal on this connection."
+        case SshCode.ended: return "The terminal has ended."
         default: break
         }
         if detail().code.hasPrefix("db.") { return "Ferry could not read its own records." }
@@ -140,6 +150,17 @@ extension FerryError {
             return "Sign in to Google again and allow Ferry to change files."
         case "vault.password.wrong": return "Check the keyboard and try again."
         case "vault.unattended.needs-password": return "Unlock it once with its password."
+        case SshCode.hostKeyUnknown: return "Look at its fingerprint once, then Ferry connects."
+        case SshCode.hostKeyChanged:
+            return "Nothing was sent to it. Compare both fingerprints before you connect."
+        case SshCode.encryption: return "Update the SSH server on the computer, then try again."
+        case SshCode.keyPassphrase: return "Type the passphrase to open it."
+        case SshCode.keyWrongPassphrase: return "Check the keyboard and try again."
+        case SshCode.keyUnreadable:
+            return "Choose the private key, often called id_ed25519 or id_rsa, in the folder .ssh."
+        case SshCode.folderInUse: return "To begin elsewhere, add another connection."
+        case SshCode.noTerminal: return "Only a computer over SSH has one."
+        case SshCode.ended: return "Connect again to go on."
         default: break
         }
         if detail().code.hasPrefix("db.") {

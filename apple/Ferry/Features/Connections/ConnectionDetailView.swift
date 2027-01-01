@@ -50,7 +50,7 @@ struct ConnectionDetailView: View {
                 // It can need signing in without Test ever being pressed:
                 // the way to do it is beside the words (SPEC §8.10).
                 if record.state == .needsSignIn, record.accountId == nil {
-                    Button("Sign In…") { edits = true }
+                    Button(record.needsFingerprint ? "Compare Fingerprints…" : "Sign In…") { edits = true }
                         .accessibilityIdentifier("connection.detail.sign-in")
                 }
                 if let last = record.lastSuccessMs {
@@ -105,14 +105,26 @@ struct ConnectionDetailView: View {
                     LabeledContent("Folder") {
                         Text(drive.rootFolderId == nil ? "My Drive" : "A folder in the Drive")
                     }
+                case .ssh(let ssh):
+                    SSHDetailRows(ssh: ssh, hasSecret: record.hasSecret)
                 }
-                if record.kind != .googleDrive {
+                if record.kind != .googleDrive, record.kind != .ssh {
                     LabeledContent(record.kind == .s3 ? "Secret key" : "Password") {
                         Text(record.hasSecret ? "In the Keychain" : "None")
                     }
                 }
                 Button("Edit…") { edits = true }
                     .accessibilityIdentifier("connection.detail.edit")
+            }
+
+            if case .ssh(let ssh) = record.settings, ssh.signIn == .key, let publicKey = ssh.publicKey {
+                Section {
+                    PublicKeyRows(publicKey: publicKey)
+                } header: {
+                    Text("Key")
+                } footer: {
+                    Text("The public half is no secret. The private half stays in this device's Keychain.")
+                }
             }
 
             if record.kind == .googleDrive {
@@ -202,7 +214,8 @@ struct ConnectionDetailView: View {
             }
         }
         .sheet(isPresented: $edits, onDismiss: { editsToOneShare = false }) {
-            ConnectionEditSheet(connectionId: connectionId, oneShare: editsToOneShare)
+            ConnectionEditSheet(connectionId: connectionId, oneShare: editsToOneShare,
+                checksComputer: setup.connection(connectionId)?.needsFingerprint == true)
         }
     }
 
@@ -223,6 +236,42 @@ struct ConnectionDetailView: View {
             shares = try await setup.core.connectionShares(id: connectionId)
         } catch {
             problem = Problem(FerryError.from(error))
+        }
+    }
+}
+
+/// The settings of a computer over SSH, in the detail's list.
+private struct SSHDetailRows: View {
+    let ssh: SshSettings
+    let hasSecret: Bool
+
+    var body: some View {
+        LabeledContent(ssh.awayHost == nil ? "Address" : "Home address") { Text(verbatim: ssh.host) }
+        if let away = ssh.awayHost { LabeledContent("Away address") { Text(verbatim: away) } }
+        if ssh.port != 22 { LabeledContent("Port") { Text(verbatim: String(ssh.port)) } }
+        LabeledContent("User name") { Text(verbatim: ssh.user) }
+        switch ssh.signIn {
+        case .password: LabeledContent("Password") { Text(hasSecret ? "In the Keychain" : "None") }
+        case .key: LabeledContent("Private key") { Text(hasSecret ? "In the Keychain" : "None") }
+        }
+        LabeledContent("Begins at") {
+            switch ssh.folder ?? "" {
+            case "": Text("The home folder")
+            case "/": Text("The whole computer")
+            case let folder: Text(verbatim: folder)
+            }
+        }
+        LabeledContent("Terminal") { Text(ssh.mosh ? "Over mosh where the computer has it" : "Over SSH") }
+        if let line = ssh.hostKey, let shown = HostKeyShown(line: line) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Fingerprint")
+                Text(verbatim: shown.fingerprint)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .accessibilityLabel(Text(verbatim: shown.pieces.joined(separator: ", ")))
+            }
+            .accessibilityIdentifier("connection.detail.fingerprint")
         }
     }
 }

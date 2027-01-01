@@ -195,6 +195,16 @@
             send(.folderChanged(locationId: location, path: ""))
         }
 
+        /// The two computers of the ssh scenario.
+        func seedComputers() {
+            state.withLock { state in
+                PreviewSeed.fillOneShare(&state, location: 11)
+                PreviewSeed.fillOneShare(&state, location: 12)
+                state.remote.formUnion([11, 12])
+                state.faults[ItemPlace(locationId: 12, path: "")] = PreviewSetup.error(.auth, SshCode.hostKeyChanged)
+            }
+        }
+
         func isVault(_ location: Int64) -> Bool {
             state.withLock { $0.vaults.contains(location) }
         }

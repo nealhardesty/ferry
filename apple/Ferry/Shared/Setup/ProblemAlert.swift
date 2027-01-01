@@ -6,6 +6,9 @@ import SwiftUI
 enum ProblemStep: Equatable, Sendable {
     case unlock(vaultId: Int64, name: String)
     case signIn(connectionId: Int64)
+    /// A computer over SSH shows another fingerprint, or was never looked
+    /// at: signing in again is not the answer (SPEC §8.12).
+    case checkComputer(connectionId: Int64)
     /// The Settings app: iCloud, permissions.
     case openSettings
     case tryAgain
@@ -14,6 +17,7 @@ enum ProblemStep: Equatable, Sendable {
         switch self {
         case .unlock(_, let name): String(localized: "Unlock “\(name)”…")
         case .signIn: String(localized: "Sign In…")
+        case .checkComputer: String(localized: "Compare Fingerprints…")
         case .openSettings: String(localized: "Open Settings")
         case .tryAgain: String(localized: "Try Again")
         }
@@ -45,6 +49,9 @@ enum ProblemStep: Equatable, Sendable {
         guard let error else { return scene.canRetry ? .tryAgain : nil }
         if error.kind() == .locked, let vault = scene.lockedVault {
             return .unlock(vaultId: vault.id, name: vault.name)
+        }
+        if SshCode.isHostKey(error.code), let connectionId = scene.connectionId {
+            return .checkComputer(connectionId: connectionId)
         }
         if error.kind() == .auth, let connectionId = scene.connectionId { return .signIn(connectionId: connectionId) }
         if error.code == CloudCode.unavailable { return .openSettings }
@@ -137,7 +144,7 @@ private struct ProblemAlert: ViewModifier {
             if let retry = problem.retry { Task { await retry.run() } }
         case .openSettings:
             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-        case .unlock:
+        case .unlock, .checkComputer:
             doing = Doing(step: step, retry: problem.retry)
         case .signIn(let connectionId):
             guard let setup, let connection = setup.connection(connectionId) else { return }
@@ -166,6 +173,10 @@ private struct ProblemAlert: ViewModifier {
             ConnectionSignInSheet(connectionId: connectionId) {
                 if let retry = doing.retry { Task { await retry.run() } }
             }
+        case .checkComputer(let connectionId):
+            ConnectionEditSheet(
+                connectionId: connectionId, checksComputer: true,
+                onSaved: { if let retry = doing.retry { Task { await retry.run() } } })
         case .openSettings, .tryAgain:
             EmptyView()
         }
@@ -206,7 +217,8 @@ enum ConnectionSignIn {
 }
 
 /// The password of a connection, asked again: the connection's own form,
-/// which tests as it saves.
+/// which tests as it saves. A computer with another fingerprint is asked
+/// for that first.
 struct ConnectionSignInSheet: View {
     @Environment(SetupSession.self) private var setup
     @Environment(\.dismiss) private var dismiss
@@ -216,10 +228,12 @@ struct ConnectionSignInSheet: View {
     var body: some View {
         NavigationStack {
             if let record = setup.connection(connectionId) {
-                ConnectionFormView(model: ConnectionFormModel(session: setup, editing: record)) { _, _ in
-                    dismiss()
-                    done()
-                }
+                ConnectionFormView(model: ConnectionFormModel(session: setup, editing: record),
+                    onSaved: { _, _ in
+                        dismiss()
+                        done()
+                    }, checksComputer: record.needsFingerprint
+                )
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
@@ -256,7 +270,11 @@ struct SignInButton: View {
                     asks = true
                 }
             } label: {
-                Label("Sign In…", systemImage: "person.crop.circle.badge.checkmark")
+                if connection.needsFingerprint {
+                    Label("Compare Fingerprints…", systemImage: "checkmark.shield")
+                } else {
+                    Label("Sign In…", systemImage: "person.crop.circle.badge.checkmark")
+                }
             }
             .disabled(working)
             .accessibilityIdentifier("connection.sign-in.\(connection.name)")

@@ -1,0 +1,164 @@
+import XCTest
+
+/// A computer over SSH and its terminal (SPEC §16.2), over the stand-in core
+/// and its stand-in shell: what the screens do, not what a computer does.
+final class TerminalFlowTests: FlowTestCase {
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    private func start(_ more: [String] = []) -> XCUIApplication {
+        launch(["-FerryPreviewCore", "YES", "-FerryPreviewScenario", "ssh", "-FerryWelcome", "skip"] + more)
+    }
+
+    /// Opens the terminal of a location from its menu in Browse.
+    private func openTerminal(_ app: XCUIApplication, _ location: String = "Mac mini") {
+        let row = reach(app, "home.location.\(location)", "the location \(location)")
+        let item = app.buttons["Open Terminal"].firstMatch
+        for _ in 0..<3 where !item.exists {
+            tapStill(row, for: 1.0)
+            if item.appears(within: 8) { break }
+        }
+        button(app, "Open Terminal").tap()
+        wait(app, "terminal.screen", "the terminal")
+    }
+
+    private func screen(_ app: XCUIApplication, _ holds: String, _ what: String, line: UInt = #line) {
+        waitFor(
+            element(app, "terminal.screen"), "value CONTAINS '\(holds)'", "\(what) is not on the screen", line: line)
+    }
+
+    private func enter(_ app: XCUIApplication, _ command: String) {
+        element(app, "terminal.screen").typeText(command + "\n")
+    }
+
+    private func choose(_ app: XCUIApplication, _ item: String) {
+        tap(app, "terminal.menu", "the terminal's menu")
+        button(app, item).tap()
+    }
+
+    /// Address, password, the fingerprint once, and the location is there.
+    func testAComputerIsAddedOnceItsFingerprintIsAccepted() {
+        let app = start(["-FerrySheet", "add-connection"])
+        reach(app, "connection.kind.ssh", "Computer over SSH, among the kinds").tap()
+        type(app, "connection.ssh.host", "sam@mac-mini.local\n", "the address")
+        waitFor(
+            reach(app, "connection.ssh.user", "the user name"), "value == 'sam'",
+            "the user name was not taken from the address")
+        type(app, "connection.ssh.password", "sample", "the password")
+        attach(app, "ssh-form")
+        reach(app, "connection.form.save", "Add").tap()
+
+        let print = wait(app, "host-key.fingerprint", "the fingerprint")
+        XCTAssertTrue(print.label.contains("SHA") || print.label.count > 20, print.label)
+        attach(app, "ssh-fingerprint")
+        tap(app, "host-key.trust", "Connect")
+        waitGone(element(app, "host-key.trust"), "the fingerprint's sheet")
+        waitGone(element(app, "connection.ssh.host"), "the form, once the location is added")
+    }
+
+    /// A changed fingerprint: both are shown, and Connect is not offered
+    /// before the person says that they know why.
+    func testAChangedFingerprintStopsTheTerminal() {
+        let app = start()
+        openTerminal(app, "Rebuilt")
+        tap(app, "terminal.ended.compare", "Compare Fingerprints")
+        wait(app, "host-key.known", "the fingerprint of before")
+        wait(app, "host-key.fingerprint", "the fingerprint of now")
+        attach(app, "ssh-fingerprint-changed")
+        XCTAssertFalse(element(app, "host-key.trust").isEnabled, "offered before it was compared")
+        set(app.switches["host-key.compared"].firstMatch, on: true, "I know why it changed")
+        tap(app, "host-key.trust", "Connect")
+        waitGone(element(app, "host-key.trust"), "the fingerprint's sheet")
+    }
+
+    func testAKeyIsMadeAndItsPublicHalfCanBeCopied() {
+        let app = start(["-FerrySheet", "add-connection"])
+        reach(app, "connection.kind.ssh", "Computer over SSH").tap()
+        type(app, "connection.ssh.host", "sam@mac-mini.local\n", "the address")
+        let way = reach(app, "connection.ssh.sign-in", "how to sign in")
+        let key = way.buttons["Key"].firstMatch
+        (key.exists ? key : app.buttons["Key"].firstMatch).tap()
+        reach(app, "connection.ssh.key.make", "Make a New Key").tap()
+        _ = reach(app, "ssh.public-key", "the public half")
+        _ = reach(app, "ssh.public-key.line", "the line that adds it")
+        attach(app, "ssh-key-made")
+        XCTAssertFalse(app.debugDescription.contains("PRIVATE KEY"), "the private half is on the screen")
+    }
+
+    /// Typed, answered, control, a paste looked at first, and the end.
+    func testATerminalIsUsedAndEnds() {
+        let app = start()
+        openTerminal(app)
+        screen(app, "sam@mac-mini", "the prompt")
+        enter(app, "echo hello")
+        screen(app, "\nhello", "the answer")
+        attach(app, "terminal")
+
+        tap(app, "terminal.key.control", "ctrl")
+        waitFor(element(app, "terminal.key.control"), "value == 'For the next key'", "ctrl is not held")
+        element(app, "terminal.screen").typeText("a")
+        screen(app, "^A", "Control-A")
+        waitFor(element(app, "terminal.key.control"), "value == 'Off'", "ctrl is still held")
+        tap(app, "terminal.key.esc", "esc")
+        screen(app, "^[", "Escape")
+        element(app, "terminal.screen").typeText("\n")
+
+        enter(app, "link")
+        enter(app, "drop")
+        wait(app, "terminal.ended", "why it ended")
+        attach(app, "terminal-ended")
+        screen(app, "hello", "what was there before")
+        tap(app, "terminal.ended.again", "Connect Again")
+        waitGone(element(app, "terminal.ended"), "the line that says it ended")
+        enter(app, "echo again")
+        screen(app, "\nagain", "the answer after connecting again")
+    }
+
+    func testGoingBackLeavesTheTerminalRunningAndCloseEndsIt() {
+        let app = start()
+        openTerminal(app)
+        screen(app, "sam@mac-mini", "the prompt")
+        enter(app, "echo kept")
+        screen(app, "\nkept", "the answer")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        waitGone(element(app, "terminal.screen"), "the terminal")
+        openTerminal(app)
+        screen(app, "\nkept", "what was there")
+        choose(app, "Close Terminal")
+        button(app, "Close Terminal").tap()
+        waitGone(element(app, "terminal.screen"), "the terminal")
+    }
+
+    /// No word from the computer: one line, and the session goes on.
+    func testSilenceIsALineAndNotTheEnd() {
+        let app = start()
+        openTerminal(app)
+        screen(app, "sam@mac-mini", "the prompt")
+        enter(app, "quiet")
+        wait(app, "terminal.waiting", "the line that says nothing is heard")
+        attach(app, "terminal-waiting")
+        XCTAssertFalse(element(app, "terminal.ended").exists)
+        enter(app, "echo back")
+        screen(app, "\nback", "the answer")
+        waitGone(element(app, "terminal.waiting"), "the line, once the computer is heard")
+    }
+
+    /// From a folder's menu, in the same pane, with the way back to it.
+    func testOpenTerminalHereFromAFolder() {
+        let app = start(["-FerryBrowse", "11:"])
+        tap(app, "folder.menu", "the folder's menu", timeout: 120)
+        button(app, "Open Terminal Here").tap()
+        wait(app, "terminal.screen", "the terminal")
+        screen(app, "sam@mac-mini", "the prompt")
+        attach(app, "terminal-here")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        wait(app, "folder.menu", "the folder again")
+    }
+
+    /// Only a computer over SSH has one.
+    func testAFileServerOffersNoTerminal() {
+        let app = start(["-FerryBrowse", "1:"])
+        tap(app, "folder.menu", "the folder's menu", timeout: 120)
+        button(app, "Select")
+        XCTAssertFalse(app.buttons["Open Terminal Here"].exists)
+    }
+}
