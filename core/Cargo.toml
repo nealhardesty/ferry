@@ -94,7 +94,15 @@ hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"
 git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
 # What git2 is made of, named for one option git2 does not offer.
 libgit2-sys = { version = "0.19.0", default-features = false }
+# ferry-mosh (docs/handoff/ssh-mosh.md): the cipher of RFC 7253 from
+# RustCrypto over the `aes` above, a parser for a terminal's control
+# sequences, and the widths of characters.
+ocb3 = { version = "0.2.0", default-features = false, features = ["alloc"] }
+unicode-width = "0.2.3"
+vte = "0.15.0"
 # Tests only.
+# ferry-mosh: a second terminal, to check its own model of a screen against.
+vt100 = "0.18.1"
 # ferry-engine's benchmark (SPEC §23): an allocator that counts, so that the
 # memory of a run is read as bytes the engine holds and not as pages the
 # system has not taken back. Only the benchmark binary links it.
