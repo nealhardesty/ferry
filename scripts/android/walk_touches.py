@@ -312,8 +312,9 @@ def crossing() -> None:
     picture("crossing-1")
     picture("crossing-2")
     see("Up to date", part=True)
+    time.sleep(1)
     felt = shell("dumpsys vibrator_manager")
-    print(f"        a touch at the end: {'yes' if re.search('CONFIRM|effectId=1[67]', felt) else 'not in the list of vibrations'}", flush=True)
+    print(f"        a touch at the end: {'yes' if re.search(r'ferry.*constant=16\b', felt) else 'not in the list of vibrations'}", flush=True)
 
 
 def drawings() -> None:

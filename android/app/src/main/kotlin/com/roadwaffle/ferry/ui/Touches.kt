@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.RunResult
+import uniffi.ferry_ffi.RunTrigger
 import uniffi.ferry_ffi.TransferRecord
 import uniffi.ferry_ffi.TransferState
 
@@ -79,6 +80,30 @@ internal enum class Felt(
                 TransferState.FAILED -> BADLY
                 else -> null
             }
+    }
+}
+
+/**
+ * Which runs that ended are news. What was asked for always is. A sync that tries again by itself and fails as it
+ * did before is not: it would buzz every few seconds until somebody mends it, and its row says it all along.
+ */
+internal class RunNews {
+    private val byHand = mutableSetOf<Long>()
+    private val before = mutableMapOf<Long, RunResult>()
+
+    fun began(
+        sync: Long,
+        trigger: RunTrigger,
+    ) {
+        if (trigger == RunTrigger.MANUAL) byHand += sync else byHand -= sync
+    }
+
+    fun ended(
+        sync: Long,
+        result: RunResult,
+    ): Boolean {
+        val again = before.put(sync, result) == result && result != RunResult.DONE
+        return byHand.remove(sync) || !again
     }
 }
 
@@ -127,9 +152,11 @@ internal fun Endings(ferry: Ferry) {
 
     LaunchedEffect(ferry) {
         val begins = mutableMapOf<Long, Job>()
+        val runs = RunNews()
         ferry.events.collect { event ->
             when (event) {
                 is Event.SyncRunStarted -> {
+                    runs.began(event.syncId, event.trigger)
                     begins.remove(event.syncId)?.cancel()
                     begins[event.syncId] =
                         launch {
@@ -140,6 +167,7 @@ internal fun Endings(ferry: Ferry) {
 
                 is Event.SyncRunFinished -> {
                     begins.remove(event.syncId)?.cancel()
+                    if (!runs.ended(event.syncId, event.result)) return@collect
                     feel(Felt.of(event.result))
                     quietly {
                         val sync = ferry.core.syncs().firstOrNull { it.sync.id == event.syncId } ?: return@quietly

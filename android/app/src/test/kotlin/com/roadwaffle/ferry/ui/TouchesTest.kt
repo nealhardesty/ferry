@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import uniffi.ferry_ffi.ClashPolicy
 import uniffi.ferry_ffi.RunResult
+import uniffi.ferry_ffi.RunTrigger
 import uniffi.ferry_ffi.TransferKind
 import uniffi.ferry_ffi.TransferPhase
 import uniffi.ferry_ffi.TransferRecord
@@ -39,6 +40,27 @@ class TouchesTest {
         null,
         false,
     )
+
+    @Test
+    fun `a sync that fails again by itself is news once, and always when it was asked for`() {
+        val runs = RunNews()
+
+        fun run(
+            trigger: RunTrigger,
+            result: RunResult,
+        ): Boolean {
+            runs.began(1, trigger)
+            return runs.ended(1, result)
+        }
+        val itself = RunTrigger.entries.first { it != RunTrigger.MANUAL }
+        assertEquals(true, run(itself, RunResult.FAILED))
+        assertEquals(false, run(itself, RunResult.FAILED))
+        assertEquals(true, run(RunTrigger.MANUAL, RunResult.FAILED))
+        assertEquals(false, run(itself, RunResult.FAILED))
+        assertEquals(true, run(itself, RunResult.DONE))
+        assertEquals(true, run(itself, RunResult.DONE))
+        assertEquals(true, run(itself, RunResult.FAILED))
+    }
 
     @Test
     fun `a transfer is news when it begins and once when it ends`() {
