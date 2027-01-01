@@ -1920,6 +1920,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **The fingerprint comes first.** Before a name or a password is sent, Ferry shows which computer answered, in words for somebody who never saw a fingerprint, with the line to type on that computer to compare. Connect goes on with what was asked for: after Add, the location is added with no second tap.
 - **Another fingerprint than before** stops everything. The sheet shows both, names the harmless reasons (its system was installed anew; the address now belongs to another computer) and the other one, and Connect stays unavailable until *I know why it changed* is switched on. Wherever it is met (a folder, a terminal, the connection's screen) the way there is **Compare Fingerprints…**, never Sign In.
 - **Keys.** Make a New Key; Choose a Key File; Paste, with the system's own button, which reads the clipboard only when it is tapped. A passphrase is asked for when there is one, and not kept. The public half can be copied and shared at any time, and **Copy the Line That Adds It** gives one line to paste into a terminal on a Mac or a Linux computer. The private half is never shown. The public half of a key given by mistake is named as that.
+- **A terminal and no files.** When the computer takes the sign-in and gives no files, the form says so, with what to switch on, and offers **Add It for the Terminal**. Its folder then says the same and leads on with **Open Terminal**.
 
 **The terminal, on iPhone and iPad (§8.12).**
 

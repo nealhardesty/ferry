@@ -127,6 +127,34 @@ final class StoresFlowTests: FlowTestCase {
         wait(app, "folder.menu", "the folder again")
     }
 
+    /// A computer that gives a terminal and no files: said on the form,
+    /// added in one tap, and its folder's screen leads to the terminal.
+    func testAComputerWithoutFilesIsAddedForItsTerminal() throws {
+        try XCTSkipUnless(listening(on: 11028), "SKIPPED: no SSH server on 127.0.0.1:11028. Run make stores-up.")
+        let app = addLocation(kind: "ssh")
+        type(app, "connection.ssh.host", "ferry@127.0.0.1:11028\n", "the address")
+        type(app, "connection.ssh.password", Self.secret, "the password")
+        type(app, "connection.form.name", "Test Router", "the name")
+        tap(app, "connection.form.save", "Add")
+        wait(app, "host-key.fingerprint", "the computer's fingerprint")
+        tap(app, "host-key.trust", "Connect")
+        let add = reach(app, "connection.form.save-later", "Add It for the Terminal")
+        attach(app, "ssh-no-files-form")
+        tapStill(add)
+        waitGone(element(app, "connection.form.save"), "the form")
+        if !element(app, "list.terminal").appears(within: 5) {
+            goToBrowseHome(app)
+            tap(app, "home.location.Test Router", "the new location")
+        }
+        wait(app, "list.terminal", "Open Terminal")
+        attach(app, "ssh-no-files")
+        tap(app, "list.terminal", "Open Terminal")
+        let terminal = wait(app, "terminal.screen", "the terminal")
+        eventually("the terminal has no prompt") {
+            ((try? terminal.snapshot())?.value as? String)?.contains("$") == true
+        }
+    }
+
     func testAnS3BucketIsAddedAndBrowsed() throws {
         try XCTSkipUnless(listening(on: 19000), "SKIPPED: no S3 server on 127.0.0.1:19000. Run make stores-up.")
         let app = addLocation(kind: "s3")

@@ -31,6 +31,8 @@ struct ErrorState: View {
     let error: FerryError
     /// Where it happened, for a next step on the location's connection.
     var locationId: Int64?
+    /// Opens a terminal there, for a computer that gives no files.
+    var openTerminal: (() -> Void)?
     var retry: (() -> Void)?
     @State private var choosesOneShare = false
     @State private var comparesComputer = false
@@ -53,9 +55,9 @@ struct ErrorState: View {
         let unlisted = unlisted
         ContentUnavailableView {
             Label {
-                Text(title)
+                Text(givesTerminalOnly ? "No Files Here" : title)
             } icon: {
-                Image(systemName: symbol)
+                Image(systemName: givesTerminalOnly ? "terminal" : symbol)
             }
         } description: {
             Text(error.headline)
@@ -71,12 +73,22 @@ struct ErrorState: View {
                 Button("Compare Fingerprints…") { comparesComputer = true }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("list.compare")
+            } else if let openTerminal, givesTerminalOnly {
+                Button("Open Terminal", action: openTerminal)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("list.terminal")
+                if let retry {
+                    Button("Try Again", action: retry)
+                        .accessibilityIdentifier("list.retry")
+                }
             } else if let retry {
                 Button("Try Again", action: retry)
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("list.retry")
             }
         }
+        // Without this the name below is also the name of every button.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("list.error")
         .comparesFingerprints($comparesComputer, connectionId: unproven) { retry?() }
         .sheet(isPresented: $choosesOneShare, onDismiss: retry) {
@@ -86,6 +98,9 @@ struct ErrorState: View {
             }
         }
     }
+
+    /// Nothing went wrong: a computer that was added for its terminal.
+    private var givesTerminalOnly: Bool { openTerminal != nil && error.code == SshCode.noFiles }
 
     private var symbol: String {
         switch error.kind() {

@@ -373,7 +373,7 @@ struct ConnectionFormView: View {
                 }
             }
             if model.canSaveForLater {
-                Button("Save It Anyway, for Later") {
+                Button(model.hasTerminalOnly ? "Add It for the Terminal" : "Save It Anyway, for Later") {
                     Task { await model.save(forLater: true) }
                 }
                 .accessibilityIdentifier("connection.form.save-later")
@@ -388,7 +388,7 @@ struct ConnectionFormView: View {
                 } else {
                     Text("Type the share's name below, or test to see the shares the server offers.")
                 }
-            } else if !model.isEditing, !model.testedAndUnchanged {
+            } else if !model.isEditing, !model.testedAndUnchanged, !model.hasTerminalOnly {
                 Text("A connection is added once its test passes.")
             }
         }

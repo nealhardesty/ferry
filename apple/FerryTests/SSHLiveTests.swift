@@ -11,6 +11,8 @@ extension SetupStores {
     /// Its UDP ports are not open, which is a firewall to mosh.
     static let sshNoUDP: UInt16 = 11023
     static let sshFilesOnly: UInt16 = 11024
+    /// Dropbear without an `sftp-server`.
+    static let sshNoFiles: UInt16 = 11028
     static let sshUp = listening(on: ssh) && listening(on: sshFilesOnly)
 }
 
@@ -216,6 +218,44 @@ struct SSHLiveTests {
                 TerminalEndWords(ending).headline.key == "This computer allows files only, and no terminal.",
                 "\(ending)")
         }
+    }
+
+    /// Nothing to browse, and still worth adding: the form says so at once
+    /// and offers it, and the terminal works.
+    @Test(.enabled(if: SetupStores.listening(on: SetupStores.sshNoFiles), "no Dropbear at 127.0.0.1:11028"))
+    func aComputerWithoutFilesIsAddedForItsTerminal() async throws {
+        let session = try await started()
+        let model = form(session, port: SetupStores.sshNoFiles)
+        await model.add()
+        await model.trustComputer(try #require(model.ssh.question, "no fingerprint was shown"))
+        #expect(model.saved == nil, "a computer without files was added without a word")
+        #expect(
+            model.report?.failure?.headline.key == "This computer allows a terminal only, and no files.",
+            "\(String(describing: model.report))")
+        #expect(model.hasTerminalOnly && model.canSaveForLater)
+        await model.save(forLater: true)
+        let saved = try #require(model.saved, "\(String(describing: model.problem))")
+        do {
+            let location = try #require(model.location)
+            let shell = terminal(session, saved, location)
+            try await until("open") { shell.phase == .open }
+            try await run("echo in-$((40 + 2))", in: shell)
+            #expect(shell.surface.visibleText.contains("in-42"))
+            shell.end()
+            // That it has no files says nothing bad about the sign-in.
+            let state = try await session.core.connections().first { $0.id == saved.id }?.state
+            #expect(state != .needsSignIn, "\(String(describing: state))")
+            do {
+                _ = try await session.core.createFolder(locationId: location.id, path: "ios")
+                Issue.record("a folder was made on a computer without files")
+            } catch {
+                #expect(FerryError.from(error).detail().code == SshCode.noFiles)
+            }
+        } catch {
+            await forget(session, saved.id)
+            throw error
+        }
+        await forget(session, saved.id)
     }
 
     /// 20 MB of lines: all of it arrives, in order, and memory stays bounded.

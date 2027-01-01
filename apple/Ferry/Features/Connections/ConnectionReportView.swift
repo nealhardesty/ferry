@@ -15,10 +15,14 @@ struct ConnectionReportView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.body.weight(.semibold))
-                    Text(verbatim: report.summary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // The title says it all; the core's sentence for it
+                    // speaks of a build that lacks something.
+                    if !isTerminalOnly {
+                        Text(verbatim: report.summary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .accessibilityElement(children: .combine)
@@ -84,8 +88,11 @@ struct ConnectionReportView: View {
         }
     }
 
+    private var isTerminalOnly: Bool { report.failure?.detail().code == SshCode.noFiles }
+
     private var symbol: String {
-        report.ok ? "checkmark.circle.fill" : report.state.symbol
+        if isTerminalOnly { return "terminal" }
+        return report.ok ? "checkmark.circle.fill" : report.state.symbol
     }
 
     private var tint: Color {

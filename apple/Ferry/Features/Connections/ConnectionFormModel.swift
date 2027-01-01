@@ -273,8 +273,12 @@ final class ConnectionFormModel {
     /// still be saved for later: the server may simply be elsewhere today.
     var canSaveForLater: Bool {
         guard !isEditing, missing == nil, !isTesting, !isSaving, !needsShare, let report else { return false }
-        return !report.ok && report.state == .unreachable && testedDraft == draft()
+        return !report.ok && (report.state == .unreachable || hasTerminalOnly) && testedDraft == draft()
     }
+
+    /// The computer took the sign-in and gives no files. Its terminal works,
+    /// so it can be added for that.
+    var hasTerminalOnly: Bool { report?.failure?.detail().code == SshCode.noFiles }
 
     // MARK: The draft
 

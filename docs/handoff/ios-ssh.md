@@ -23,6 +23,7 @@ Begun 2027-01-01 on branch `ssh-ios`. What the screens do: SPEC §16.2. The desi
   `ONLY=FerryUITests/TerminalFlowTests`.
 - Against OpenSSH and `mosh-server` in the containers (`make stores-up`): `ONLY=FerryTests/SSHLiveTests`, and
   `FerryUITests/StoresFlowTests/testAComputerOverSSHIsAddedBrowsedAndItsTerminalUsed`. They skip, saying so, without them.
+  Port 11028 (Dropbear, no files) has `testAComputerWithoutFilesIsAddedForItsTerminal`.
 
 ## Rules that are easy to break
 
@@ -45,12 +46,14 @@ Begun 2027-01-01 on branch `ssh-ios`. What the screens do: SPEC §16.2. The desi
 - `CSI ?1049l` and `CSI r` move the cursor; Connect Again therefore puts it below the last line itself. mosh clears the screen when it begins, so
   what stood there is moved up into the history first.
 - A terminal throws away what is typed right behind a Control-C. Tests have to wait.
+- The name given to `ErrorState` covered the names of the buttons in it. It is a container now (`children: .contain`).
 - XCUITest is given the first 512 letters of an accessibility value, no more.
 
 ## Open
 
 - **Not tried on a device:** a hardware keyboard (in the simulator Control, Option, Tab and the arrows arrive; Escape sent by XCUITest does not reach any
   view, so it is unproven), VoiceOver by ear, the time iOS gives after Ferry is left, and mosh through a real sleep or change of network.
+- For a computer without files the core's summary says "this build cannot use it", which is not so. The form leaves the sentence out.
 - A computer found by Bonjour is taken to listen on port 22.
 - `scripts/ios/release-check.sh` should also ask for `Acknowledgements-SwiftTerm.txt` in the bundle, and SPEC §19.2 should name the Bonjour types
   `_ssh._tcp` and `_sftp-ssh._tcp`. Both are outside what this branch may change.

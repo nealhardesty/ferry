@@ -224,7 +224,14 @@ private struct FolderBody: View {
             case .locked:
                 EmptyView()
             case .failed(let error):
-                ErrorState(title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId) {
+                ErrorState(
+                    title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId,
+                    openTerminal: {
+                        if let location = services.location(ref.locationId) {
+                            services.terminals.open(location, in: pane)
+                        }
+                    }
+                ) {
                     Task { await model.load(.refresh) }
                 }
             }
