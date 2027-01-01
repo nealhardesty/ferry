@@ -63,7 +63,7 @@ stand for several there; keep the two in agreement.
 | Android: Help | SPEC §22.5, `ui/help/` | 2027-01-01, with this row |
 | Android: the path bar, the banner over contents from last time with Try Again, what a folder adds up to, and an empty folder that says why and offers Add Files | SPEC §16.2, §16.4, `ui/browse/FolderHead.kt` | 2027-01-01, with this row |
 | Android: the divider between two panes is where the finger is. It trailed by 8 dp in a slow drag and ran 48 dp ahead in a quick one | SPEC §16.1, §27, `ui/wide/Panes.kt` | 2027-01-01, with this row |
-| Android: what stands at the foot of a lower pane is clear of the bottom bar. Seen on the longest form and a PDF; there is no slideshow yet to look at | SPEC §16.1 | 2027-01-01, with this row |
+| Android: what stands at the foot of a lower pane is clear of the bottom bar. Seen on the longest form, a PDF and, 2027-01-01, the slideshow; `walk_views.py` checks it | SPEC §16.1 | 2027-01-01, with this row |
 | Android sorts a folder by name, date, size or kind | SPEC §17.4 | 2026-12-29, 6fa2143 |
 | Sorting, or another view, leaves the switch for hidden files as it is, at the top of a location and in a vault. Mended in the core (`set_folder_view`), so Android no longer has to send the switch along | SPEC §17.4 | 2026-12-29, with this row |
 | iPhone and iPad: Delete says how many files a folder holds, and how much | SPEC §9.1 | 2026-12-30, with this row |
