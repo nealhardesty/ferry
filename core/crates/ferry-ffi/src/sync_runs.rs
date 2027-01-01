@@ -2300,7 +2300,8 @@ impl Core {
             {
                 make_folders(&*store, &parent).await?;
             }
-            store.rename(&from, &to).await?;
+            let cancel = ferry_store::CancelToken::new();
+            ferry_engine::move_file(&store, &from, &to, &cancel).await?;
             shared.db.forget_trash(&[entry.id])?;
             let folder = to.parent().unwrap_or_default();
             shared.folder_written(location.0, folder.as_str(), false);

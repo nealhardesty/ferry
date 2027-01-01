@@ -120,7 +120,11 @@ fn every_status_maps_to_the_kind_the_engine_needs() {
         (status::NOT_IMPLEMENTED, K::Unsupported, None),
         (status::INVALID_DEVICE_REQUEST, K::Unsupported, None),
         (status::INVALID_PARAMETER, K::Unsupported, None),
-        (status::NOT_SAME_DEVICE, K::Unsupported, None),
+        (
+            status::NOT_SAME_DEVICE,
+            K::Unsupported,
+            Some(Reason::AnotherDisk),
+        ),
         (status::FILE_SYSTEM_LIMITATION, K::Unsupported, None),
         (status::PATH_NOT_COVERED, K::Unsupported, None),
         (status::CANCELLED, K::Cancelled, None),

@@ -103,6 +103,8 @@ struct State {
     /// Whether [`Store::direct_request`] answers
     /// ([`SimStore::set_direct`]).
     direct: bool,
+    /// A folder that is another disk ([`SimStore::set_other_disk`]).
+    other_disk: Option<RelPath>,
 }
 
 /// Counts a call (or a stream it returned) as in flight until dropped.
@@ -173,6 +175,7 @@ impl SimStore {
             feed_page: 1_000,
             thumbnails: BTreeMap::new(),
             direct: false,
+            other_disk: None,
         })
     }
 
@@ -216,6 +219,7 @@ impl SimStore {
             feed_page: state.feed_page,
             thumbnails: state.thumbnails.clone(),
             direct: state.direct,
+            other_disk: state.other_disk.clone(),
         });
         state.tree.feed.clear();
         state.tree.feed_base = 0;
@@ -285,6 +289,12 @@ impl SimStore {
     /// transfers to the system does. Off by default.
     pub fn set_direct(&self, on: bool) {
         self.with(|state| state.direct = on);
+    }
+
+    /// Makes a folder another disk, as a mounted one is: a rename into it
+    /// or out of it fails with [`Reason::AnotherDisk`], and inside it works.
+    pub fn set_other_disk(&self, folder: Option<&RelPath>) {
+        self.with(|state| state.other_disk = folder.cloned());
     }
 
     /// Sets how many changes one page of the change feed holds. Default
@@ -880,7 +890,16 @@ impl Store for SimStore {
         let mut call = self.begin(Op::Rename, from, Some(to)).await?;
         let one_step = self.abilities().has(Ability::AtomicRename);
         let (_, delay, error) = take_mid(&mut call.verdict);
-        let renamed = if one_step {
+        let apart = self.with(|state| {
+            let disk = state.other_disk.as_ref();
+            disk.is_some_and(|disk| from.starts_with(disk) != to.starts_with(disk))
+                && state.tree.can_go(from, to)
+        });
+        let renamed = if apart {
+            Err(Error::unsupported("the place is on another disk")
+                .with_reason(Reason::AnotherDisk)
+                .with_path(to))
+        } else if one_step {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }

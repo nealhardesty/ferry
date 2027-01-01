@@ -133,6 +133,11 @@ pub(crate) const CODES: &[Code] = &[
         Family::Reason,
         "Links are not followed or copied.",
     ),
+    row(
+        "another_disk",
+        Family::Reason,
+        "That is on another disk. Move it instead.",
+    ),
     row("timeout", Family::Reason, "The server stopped answering."),
     row(
         "not_restartable",
@@ -929,7 +934,7 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 31] = [
+    const REASONS: [Reason; 32] = [
         Reason::HostKeyUnknown,
         Reason::HostKeyChanged,
         Reason::SignInMethod,
@@ -949,6 +954,7 @@ mod tests {
         Reason::InvalidPath,
         Reason::MissingAbility,
         Reason::IsALink,
+        Reason::AnotherDisk,
         Reason::Timeout,
         Reason::NotRestartable,
         Reason::Injected,

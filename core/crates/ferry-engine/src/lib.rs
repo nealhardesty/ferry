@@ -33,7 +33,7 @@ pub use engine::{
     Approval, BeforeFinished, Clock, ConflictChoice, CopiesReport, CreatedSync, Engine,
     EngineConfig, ExcludeReport, Handoff, HandoffClaim, MergedEntry, Overlap, PairOutcome,
     PairPreview, PairReport, Presence, Resumed, RunHandle, RunOptions, RunReport,
-    SKIPPING_UNREADABLE, Settled, SkipRow, Stores, SyncWithSkips, SystemClock,
+    SKIPPING_UNREADABLE, Settled, SkipRow, Stores, SyncWithSkips, SystemClock, move_file,
 };
 pub use error::{Error, Result};
 pub use event::{Event, FOLDERS_PER_EVENT};

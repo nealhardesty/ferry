@@ -166,11 +166,11 @@ pub(super) fn for_status(code: u32) -> Option<Verdict> {
         ),
         s::NAME_TOO_LONG => because(K::Unsupported, Reason::Name(NameViolation::NameTooLong)),
         s::OBJECT_PATH_SYNTAX_BAD => because(K::Unsupported, Reason::InvalidPath),
+        s::NOT_SAME_DEVICE => because(K::Unsupported, Reason::AnotherDisk),
         s::NOT_SUPPORTED
         | s::NOT_IMPLEMENTED
         | s::INVALID_DEVICE_REQUEST
         | s::INVALID_PARAMETER
-        | s::NOT_SAME_DEVICE
         | s::FILE_SYSTEM_LIMITATION
         | s::PATH_NOT_COVERED => verdict(K::Unsupported),
 

@@ -757,6 +757,20 @@ impl Tree {
     /// The first half of a rename: every check, and the appearance of the
     /// new name. On a store that renames in one step both halves run with
     /// nothing in between.
+    /// Whether nothing but the disk it is on stands in a rename's way.
+    pub(super) fn can_go(&self, from: &RelPath, to: &RelPath) -> bool {
+        let inside = {
+            let (from, to) = (self.keys(from), self.keys(to));
+            to.len() > from.len() && to[..from.len()] == from[..]
+        };
+        self.writable().is_ok()
+            && self.need(Ability::Rename, "rename").is_ok()
+            && !from.is_root()
+            && !inside
+            && self.node(from).is_some()
+            && matches!(self.check_destination(from, to), Ok(false))
+    }
+
     pub(super) fn rename_arrive(&mut self, from: &RelPath, to: &RelPath) -> Result<()> {
         self.writable()?;
         self.need(Ability::Rename, "rename")?;

@@ -22,6 +22,7 @@ use super::config::SshConfig;
 use super::session::{Facts, Link, Tie, answered};
 use crate::body::ByteStream;
 use crate::error::{Error, Reason, Result};
+use crate::layer::still_moving;
 use crate::path::RelPath;
 
 /// The extension that copies inside the computer. The library has no name
@@ -39,7 +40,7 @@ const UNDER_WAY: usize = 4 * 1024 * 1024;
 /// be silent.
 const FLUSH_EVERY: u64 = 64 * 1024 * 1024;
 /// How much the computer copies for one request, for the same reason.
-const COPY_PIECE: u64 = 32 * 1024 * 1024;
+const COPY_PIECE: u64 = 8 * 1024 * 1024;
 
 /// Why a request did not do what was asked.
 #[derive(Debug)]
@@ -440,6 +441,10 @@ impl Files {
                 _ => return self.hear(Err(SftpError::UnexpectedPacket)),
             }
             at += length;
+            if self.flushes && at % FLUSH_EVERY == 0 {
+                self.hear(self.raw.fsync(write.handle()).await)?;
+            }
+            still_moving();
         }
         let attrs = FileAttributes {
             permissions: mode,

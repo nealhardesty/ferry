@@ -135,6 +135,11 @@ pub enum Reason {
     MissingAbility,
     /// `Unsupported`: links are reported, never followed (SPEC §6.3).
     IsALink,
+    /// `Unsupported`: a rename to a place on another disk of the same
+    /// device or computer. Nothing was moved. The way there is a copy and
+    /// then a delete, which is for the caller: it takes as long as the
+    /// files are large, and can be cut off half-way.
+    AnotherDisk,
     /// `Unreachable`: no progress within the allowed time.
     Timeout,
     /// `Unsupported`: a write could not be repeated because its bytes can
@@ -201,6 +206,7 @@ impl Reason {
             Self::InvalidPath => "invalid_path",
             Self::MissingAbility => "missing_ability",
             Self::IsALink => "is_a_link",
+            Self::AnotherDisk => "another_disk",
             Self::Damaged => "damaged",
             Self::Timeout => "timeout",
             Self::NotRestartable => "not_restartable",
@@ -440,6 +446,13 @@ impl Error {
         &self.message
     }
 
+    /// Whether a rename failed because the place is on another disk
+    /// ([`Reason::AnotherDisk`]).
+    #[must_use]
+    pub fn is_another_disk(&self) -> bool {
+        self.reason == Some(Reason::AnotherDisk)
+    }
+
     /// Whether this is a missing path.
     #[must_use]
     pub fn is_not_found(&self) -> bool {
@@ -466,9 +479,8 @@ impl Error {
                 ErrorKind::Unsupported,
                 Some(Reason::Name(NameViolation::NameTooLong)),
             ),
-            Io::InvalidInput | Io::Unsupported | Io::CrossesDevices => {
-                (ErrorKind::Unsupported, None)
-            }
+            Io::CrossesDevices => (ErrorKind::Unsupported, Some(Reason::AnotherDisk)),
+            Io::InvalidInput | Io::Unsupported => (ErrorKind::Unsupported, None),
             Io::TimedOut => (ErrorKind::Unreachable, Some(Reason::Timeout)),
             Io::ConnectionRefused
             | Io::ConnectionReset
@@ -691,6 +703,7 @@ mod tests {
             Reason::InvalidPath,
             Reason::MissingAbility,
             Reason::IsALink,
+            Reason::AnotherDisk,
             Reason::Timeout,
             Reason::NotRestartable,
             Reason::Injected,
