@@ -190,6 +190,7 @@
     <string name="kind_s3">S3 Bucket</string>
     <string name="kind_s3_body">Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO.</string>
     <string name="kind_drive">Google Drive</string>
+    <string name="kind_ssh">Computer over SSH</string>
     <string name="kind_drive_body">Your Google Drive, signed in with your own client ID.</string>
     <string name="form_smb">SMB</string>
     <string name="form_webdav">WebDAV</string>

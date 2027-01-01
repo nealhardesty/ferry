@@ -72,10 +72,12 @@
 	<!-- Finding SMB servers on the local network (SPEC §8.3). The built-in
 	     server's own service types join this list in phase 6. -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Ferry looks for file servers on your network and connects to the ones you add.</string>
+	<string>Ferry looks for file servers and computers on your network and connects to the ones you add.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_smb._tcp</string>
+		<string>_ssh._tcp</string>
+		<string>_sftp-ssh._tcp</string>
 	</array>
 
 	<!-- The app lock, and unlocking a vault whose password is kept

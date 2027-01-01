@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 23882812361bebc5dfdab60c6ac3c0c0745174fa5594b6e26b74556e7cbbf1a6 # shrinks to a = "\u{1b}[2;4r\u{1b}[H\u{1b}[5;1H\u{1b}[4Aa"

@@ -15,6 +15,10 @@ Test stores are up (loopback only, throwaway credentials):
                                    ferry-locked (listed, and closed to this account)
   SMB 2   127.0.0.1:11446          share ferry         the same folder from a server held to SMB 2.1
   SMB     127.0.0.1:11447          share ferry         a server that opens its share and cannot list it
+  SSH     127.0.0.1:11022          user ferry          password ferry-test-secret
+                                   11023 without OpenSSH's additions to SFTP, 11024 files only,
+                                   11025 a disk of 8 MB, 11026 asks for the password in its own words,
+                                   11027 Dropbear in place of OpenSSH, 11028 the same with no file server
 
   eval "$(scripts/stores/env.sh)"   exports these as FERRY_TEST_* variables
   make stores-down                  stops them and deletes their data

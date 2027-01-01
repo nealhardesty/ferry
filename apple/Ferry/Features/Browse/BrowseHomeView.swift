@@ -343,6 +343,9 @@ struct BrowseHomeView: View {
                 }
                 .accessibilityIdentifier("home.menu.repository"))
         }
+        if services.terminals.hasTerminal(location.id) {
+            return AnyView(OpenTerminalButton(keeper: services.terminals, location: location, pane: pane))
+        }
         return nil
     }
 
@@ -366,6 +369,7 @@ struct BrowseHomeView: View {
             let up = Tailnet.isUp(app?.environment)
             let use = connection.map { TailnetUse($0.settings) } ?? .none
             if use == .only, up == false { return String(localized: "\(name) · Tailscale is off") }
+            if connection?.needsFingerprint == true { return String(localized: "\(name) · Check its fingerprint") }
             if connection?.state == .needsSignIn { return String(localized: "\(name) · Needs sign-in") }
             if model.isUnreachable(location) { return String(localized: "\(name) · Can't reach it") }
             return use.mark(up: up).map { "\(name) · \($0)" } ?? name

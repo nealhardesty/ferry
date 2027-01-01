@@ -160,6 +160,13 @@ fn start_move_within(w: &World) -> Job {
         .unwrap()
 }
 
+/// The same, where the folder it goes to is another disk.
+fn start_move_to_another_disk(w: &World) -> Job {
+    w.sa.mkdir(&RelPath::new("inside").unwrap()).unwrap();
+    w.sa.set_other_disk(Some(&RelPath::new("inside").unwrap()));
+    start_move_within(w)
+}
+
 /// Runs `start` with one fault on each call in turn. `replaces` names the
 /// contents the operation is *asked* to destroy (Replace): those may be
 /// gone at the end, and only at the end of a finished run.
@@ -331,6 +338,17 @@ async fn a_move_within_one_store_interrupted_at_any_call_loses_nothing() {
     )
     .await;
     println!("move within one store: {runs} interrupted runs");
+}
+
+#[tokio::test]
+async fn a_move_to_another_disk_interrupted_at_any_call_loses_nothing() {
+    let runs = every_step(
+        "move to another disk of one store",
+        start_move_to_another_disk,
+        &["the old one inside"],
+    )
+    .await;
+    println!("move to another disk of one store: {runs} interrupted runs");
 }
 
 /// A store that, at every delete, records whether another store already

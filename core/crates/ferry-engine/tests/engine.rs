@@ -3142,3 +3142,96 @@ async fn spec_6_20_a_folder_making_way_for_a_file_survives_a_kill_at_every_call(
         }
     }
 }
+
+// ---- SPEC §6.7, §6.8: a folder of a side that is another disk --------------------
+
+/// A folder in a sync may be another disk, as a mounted one is: what goes
+/// from there to the trash, or from there to another folder, cannot be
+/// renamed. Killed at any store call and run again it ends the same way.
+#[tokio::test]
+async fn spec_6_8_trash_and_renames_reach_over_another_disk_and_survive_a_kill_at_every_call() {
+    for side in [
+        Abilities::all(),
+        Abilities::all()
+            .without(Ability::Copy)
+            .without(Ability::AtomicWrites),
+    ] {
+        let build = || async {
+            let w = Setup::new(SyncMode::TwoWay).target(side).build();
+            w.target().mkdir(&p("usb")).unwrap();
+            w.target().set_other_disk(Some(&p("usb")));
+            put(&w.hub, "usb/gone.txt", "deleted here, to trash there");
+            put(&w.hub, "usb/edited.txt", "the old text");
+            put(&w.hub, "usb/moved.txt", "goes to the other disk");
+            put(&w.hub, "here/tree/a.txt", "a folder that moves over, a");
+            put(
+                &w.hub,
+                "here/tree/deep/b.txt",
+                "a folder that moves over, b",
+            );
+            put(&w.hub, "other.txt", "beside");
+            w.first_run().await;
+            w.hub.advance_clock(600_000);
+            w.hub.remove(&p("usb/gone.txt"));
+            put(&w.hub, "usb/edited.txt", "the new text");
+            for (from, to) in [
+                ("usb/moved.txt", "here/moved.txt"),
+                ("here/tree", "usb/tree"),
+            ] {
+                ferry_store::Store::rename(&w.hub, &p(from), &p(to))
+                    .await
+                    .unwrap();
+            }
+            w
+        };
+        let (calls, expected) = {
+            let w = build().await;
+            let before = w.gate.calls();
+            let report = w.run_yes().await;
+            assert!(done(&report), "{report:?}");
+            assert!(w.open_conflicts().is_empty());
+            (w.gate.calls() - before, user_files(&w.hub))
+        };
+        assert_eq!(expected.len(), 5);
+        assert!(calls > 20, "{calls}");
+        for cut in 0..=calls {
+            for after in [false, true] {
+                let mut w = build().await;
+                w.gate.arm(cut, after);
+                {
+                    let run = w
+                        .engine
+                        .run(w.sync, RunOptions::manual().approve_everything());
+                    tokio::pin!(run);
+                    tokio::select! {
+                        biased;
+                        _ = &mut run => {}
+                        () = w.gate.tripped() => {}
+                    }
+                }
+                w.restart();
+                let what = format!("target {side:?}, killed at call {cut}, after it: {after}");
+                let mut quiet = false;
+                for _ in 0..4 {
+                    let report = w.run_yes().await;
+                    assert!(done(&report), "{what}: {report:?}");
+                    if report.pairs[0].summary.changes == 0 {
+                        quiet = true;
+                        break;
+                    }
+                }
+                assert!(quiet, "{what}: the sync never settled");
+                assert_eq!(user_files(&w.hub), expected, "{what}");
+                assert_eq!(user_files(w.target()), expected, "{what}");
+                assert!(w.open_conflicts().is_empty(), "{what}");
+                let trashed: Vec<String> = trash_files(w.target())
+                    .values()
+                    .map(|b| String::from_utf8_lossy(b).into_owned())
+                    .collect();
+                for content in ["deleted here, to trash there", "the old text"] {
+                    assert!(trashed.iter().any(|t| t == content), "{what}: {trashed:?}");
+                }
+            }
+        }
+    }
+}

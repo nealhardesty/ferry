@@ -50,6 +50,10 @@ pub(crate) fn built() -> Vec<BackendInfo> {
             kind: ConnectionKind::WebDav,
             built: cfg!(feature = "webdav"),
         },
+        BackendInfo {
+            kind: ConnectionKind::Ssh,
+            built: cfg!(feature = "ssh"),
+        },
     ]
 }
 
@@ -68,7 +72,10 @@ pub(crate) fn not_built(what: &str) -> FerryError {
 
 /// The error for a connection that needs a secret the secret store no
 /// longer has.
-#[cfg_attr(not(any(feature = "smb", feature = "s3")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "smb", feature = "s3", feature = "ssh")),
+    allow(dead_code)
+)]
 pub(crate) fn secret_missing(what: &str) -> FerryError {
     FerryError::new(ErrorKind::Auth, "connection.secret.missing")
         .with_message(format!("the {what} is not in the secret store"))
@@ -100,6 +107,9 @@ pub(crate) fn settings_of(
         DbKind::GoogleDrive => ConnectionSettings::GoogleDrive {
             drive: serde_json::from_value(json).map_err(unreadable)?,
         },
+        DbKind::Ssh => ConnectionSettings::Ssh {
+            ssh: serde_json::from_value(json).map_err(unreadable)?,
+        },
     })
 }
 
@@ -112,6 +122,7 @@ pub(crate) fn settings_json(settings: &ConnectionSettings) -> (DbKind, serde_jso
         ConnectionSettings::GoogleDrive { drive } => {
             (DbKind::GoogleDrive, serde_json::to_value(drive))
         }
+        ConnectionSettings::Ssh { ssh } => (DbKind::Ssh, serde_json::to_value(ssh)),
     };
     (kind, json.unwrap_or(serde_json::Value::Null))
 }
@@ -172,6 +183,10 @@ pub(crate) fn tailnet_of(connection: &ferry_db::Connection) -> Tailnet {
             .chain(smb.away_host)
             .filter(|host| !host.trim().is_empty())
             .collect(),
+        Ok(ConnectionSettings::Ssh { ssh }) => std::iter::once(ssh.host)
+            .chain(ssh.away_host)
+            .filter(|host| !host.trim().is_empty())
+            .collect(),
         Ok(ConnectionSettings::WebDav { webdav }) => vec![host_of_url(&webdav.url).to_owned()],
         Ok(ConnectionSettings::S3 { s3 }) => s3
             .endpoint
@@ -213,6 +228,9 @@ pub(crate) fn layer_config(connection: &ferry_db::Connection) -> LayerConfig {
         Ok(ConnectionSettings::Smb { smb }) if is_tailnet_host(&smb.host) => {
             LayerConfig::tailscale()
         }
+        Ok(ConnectionSettings::Ssh { ssh }) if is_tailnet_host(&ssh.host) => {
+            LayerConfig::tailscale()
+        }
         _ => LayerConfig::default(),
     }
 }
@@ -242,6 +260,7 @@ pub(crate) async fn open(
             "connection.drive.unexpected",
             "a Google Drive is opened through its account",
         )),
+        ConnectionSettings::Ssh { ssh } => open_ssh(ssh, secret, root, probed),
     }
 }
 
@@ -383,6 +402,87 @@ fn open_smb(
     _: Option<Abilities>,
 ) -> Result<Arc<dyn Store>, FerryError> {
     Err(not_built("SMB"))
+}
+
+// ------------------------------------------------------------------- SSH
+
+/// The computer of an SSH connection: one connection to it, which every
+/// location and every terminal shares (`registry.rs` keeps it). Nothing is
+/// contacted yet.
+#[cfg(feature = "ssh")]
+pub(crate) fn ssh_server(
+    ssh: &crate::ssh::SshSettings,
+    secret: Option<Zeroizing<String>>,
+) -> Result<ferry_store::backend::ssh::SshServer, FerryError> {
+    use crate::ssh::SshSignIn;
+    use ferry_store::backend::ssh::{SshConfig, SshCredentials, SshServer};
+
+    let credentials = match (ssh.sign_in, secret) {
+        (SshSignIn::Password, Some(password)) => SshCredentials::password(password.as_str()),
+        (SshSignIn::Key, Some(key)) => SshCredentials::key(key.as_str()),
+        (SshSignIn::Password, None) => return Err(secret_missing("SSH password")),
+        (SshSignIn::Key, None) => return Err(secret_missing("SSH key")),
+    };
+    // Each address with its own patience: the slower start is Tailscale's,
+    // whichever of the two it is (SPEC §8.8).
+    let patience = |host: &str| {
+        if is_tailnet_host(host) {
+            SshConfig::CONNECT_TIMEOUT_TAILNET
+        } else {
+            SshConfig::CONNECT_TIMEOUT
+        }
+    };
+    let away = ssh.away_host.as_deref().unwrap_or_default();
+    let response = if is_tailnet_host(&ssh.host) || is_tailnet_host(away) {
+        SshConfig::RESPONSE_TIMEOUT_TAILNET
+    } else {
+        SshConfig::RESPONSE_TIMEOUT
+    };
+    let mut config = SshConfig::new(ssh.host.as_str(), ssh.user.trim(), credentials)
+        .with_port(ssh.port)
+        .with_away_host(away)
+        .with_timeouts(patience(&ssh.host), patience(away), response);
+    if let Some(key) = ssh.host_key.as_deref().filter(|key| !key.trim().is_empty()) {
+        config = config.with_host_key(key);
+    }
+    if let Some(folder) = &ssh.folder {
+        config = config.with_folder(folder.as_str());
+    }
+    Ok(SshServer::new(config)?)
+}
+
+/// What a location at `root` on a computer opens as.
+#[cfg(feature = "ssh")]
+pub(crate) fn ssh_on_server(
+    server: &ferry_store::backend::ssh::SshServer,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Arc<dyn Store> {
+    let store = server.store_at(root.clone());
+    Arc::new(match probed {
+        Some(abilities) => store.with_abilities(&abilities),
+        None => store,
+    })
+}
+
+#[cfg(feature = "ssh")]
+fn open_ssh(
+    ssh: &crate::ssh::SshSettings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Ok(ssh_on_server(&ssh_server(ssh, secret)?, root, probed))
+}
+
+#[cfg(not(feature = "ssh"))]
+fn open_ssh(
+    _: &crate::ssh::SshSettings,
+    _: Option<Zeroizing<String>>,
+    _: &RelPath,
+    _: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Err(not_built(crate::ssh::WHAT))
 }
 
 // -------------------------------------------------------------------- S3
@@ -678,7 +778,7 @@ mod tests {
     #[test]
     fn the_list_of_backends_names_every_kind_once() {
         let kinds: Vec<_> = built().into_iter().map(|b| b.kind).collect();
-        assert_eq!(kinds.len(), 4);
+        assert_eq!(kinds.len(), 5);
         assert!(is_built(ConnectionKind::Smb) == cfg!(feature = "smb"));
     }
 

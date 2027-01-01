@@ -61,6 +61,8 @@ pub use names::Names;
 pub use retry::{Retry, RetryPolicy};
 pub use subtree::Subtree;
 pub use timeout::Timeout;
+#[cfg(feature = "ssh")]
+pub(crate) use timeout::still_moving;
 pub use watch::{Watch, Watcher};
 
 /// How the four layers are set for one connection (ARCHITECTURE §6.4).

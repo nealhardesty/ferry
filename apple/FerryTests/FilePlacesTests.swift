@@ -246,4 +246,48 @@ struct FilePlacesTests {
         #expect(folder.marked == nil)
         #expect(folder.notThere == nil)
     }
+
+    // MARK: A computer over SSH
+
+    @Test("A computer over SSH is like any other location in Recents and Favorites, and its terminal is in neither")
+    func overSSH() async throws {
+        let core = PreviewCore(setup: PreviewSetup(scenario: .ssh, delay: .zero))
+        core.world.pace = .zero
+        _ = try core.world.write(
+            BrowseFixture.place(11, "Drawings/Mast.pdf"), content: Data("%PDF".utf8), replace: false)
+        let services = await services(core)
+        let pane = services.deck.main
+        let hull = BrowseFixture.place(11, "Drawings/Hull.pdf")
+        pane.show(services.ref(BrowseFixture.place(11, "Drawings")))
+        let folder = FolderModel(ref: services.ref(BrowseFixture.place(11, "Drawings")), core: core)
+        await folder.appear()
+        _ = core.world.takeAsked()
+
+        try await services.open(hull, in: pane)
+        #expect(names(pane) == ["Hull.pdf", "Mast.pdf"])
+        #expect(core.world.takeAsked().allSatisfy { $0 == .cacheOnly }, "the computer was asked for the list")
+        _ = try await core.addFavourite(locationId: 11, path: hull.path)
+        #expect(try await core.favourites().contains { $0.locationId == 11 && $0.path == hull.path })
+        #expect(services.canShowInFolder(hull))
+
+        func recents() async throws -> [String] {
+            try await core.recents(folders: nil, limit: 50).filter { $0.locationId == 11 }.map(\.path)
+        }
+        for _ in 0..<200 where try await recents().count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        let before = try await recents()
+        #expect(Set(before) == ["Drawings", hull.path])
+
+        pane.viewer = nil
+        services.terminals.open(try #require(services.location(11)), in: pane)
+        let terminal = try #require(services.terminals.terminals.first)
+        #expect(pane.path.last == .terminal(terminal.id))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await recents() == before, "a terminal is no file and no folder")
+
+        // From a terminal to a file's folder: it goes on running.
+        services.showInFolder(hull, in: pane)
+        #expect(pane.path == [.folder(services.ref(BrowseFixture.place(11, "Drawings")))])
+        #expect(services.terminals.terminals.count == 1)
+        services.terminals.close(terminal)
+    }
 }

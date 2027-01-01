@@ -51,12 +51,23 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 | Reading a repository first finishes a branch switch that was cut off | Its screen shows the unfinished state until the next Sync | **Done in the core, 2026-12-30**, for every platform: `repo_status` finishes it first, but not while another git is at work there (SPEC §11.2). Nothing to do in the apps. Tested on a Mac with a note of a move and half of its files, and on Android with Ferry ended in the middle: `git_killed` passes whole, 2026-12-30 |
 | The reference model in `ferry-engine/tests/model.rs` knows what a version tag says | The Nightly of 2026-12-31 failed (issue 16; `make test-scenarios ONLY=1798717051 CONFIG=release`, and it fails the same way on the PC). **The engine kept its rule, the model does not know it; nothing was lost.** Add-only, the target's version wins: on the target `d1/a.txt` was moved away, Ferry copied it there again, that copy was moved away too, and the first one was moved back. Its bytes, size and time are those of the snapshot, its version tag is not. SPEC §6.20, 1 lets the tag decide, so the engine takes the file for changed, and with the hub's changed too it is a conflict and the target's stays. The model compares bytes only and expects the hub's file there | **Done, 2026-12-31**, with this row: the model knows a file by its identity too, that seed is a test of its own, and 21,000 histories pass. SPEC §6.1 now says what §6.20 says. The engine is unchanged |
 
+**For the Windows machine, 2027-01-01: connections over SSH are in `master` with 0.13.0,** with your cases for `ConnectionKind.SSH` merged as you
+wrote them. What Android owes, with the calls, is in `parity.md`; the design is `ssh.md`, and what the iPhone app does is `ios-ssh.md`.
+- Run `make stores-up` again: the SSH tests need new containers, on ports 11022 to 11028.
+- The terminal view has to be in application cursor mode for mosh (`ssh-mosh.md`).
+- A program for a computer's terminal (ROADMAP §4.4, a daemon and a text screen) is being built on the branch `daemon`. It
+  needs nothing from Android. Later somebody has to try it in WSL2 on the Windows machine.
+
 **Seen in CI by the Windows machine, 2026-12-31:** on `157f555` the second iOS test group failed in two unit tests,
 `PDFReaderTests/restless(act:layout:)` and `PDFReaderTests/forgotten`. Everything else passed. Not looked into here. On `ccfcf33` (run 52997097538) the first group
 failed in one: `AllSharesFlowTests/testAFileIsCopiedIntoAShareAndNotBesideThem`, "Application 'com.roadwaffle.ferry' does not
 have a process ID". It took 181 minutes, and the second group was cancelled, so nothing is known of that one.
 
 **The linked-folder fix in Git is on `master`** since 2026-12-29 (0e72177). On `/sdcard` of the arm64 emulator (Android 17) the race with kills passed on it: 400 rounds, 300 ended in the middle of a switch, nothing lost.
+
+**Answer, the Windows machine, 2027-01-01:** the cases are on the branch `ssh-android` (`ssh` at 9e5c2c5 with `master` merged in). It builds and
+its unit tests pass. It is not on `master`, since `apple/` has no case for SSH there yet: **the Mac merges `ssh-android` together with its own.**
+Android offers SSH nowhere until the form and the terminal are built. They come after the ranks of `android-parity.md`, as soon as the core connects.
 
 **For the Mac, 2027-01-01, mended the same day:** the core tests of `master` failed at d0492a7, found by the Windows machine.
 `histories_that_once_failed_still_hold` wanted a compared end state for every history, and the one added that day has several

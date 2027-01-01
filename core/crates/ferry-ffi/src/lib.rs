@@ -84,6 +84,7 @@ mod save;
 pub mod services;
 mod settings;
 mod skips;
+mod ssh;
 #[cfg(test)]
 mod stress;
 mod sync_runs;
@@ -158,6 +159,10 @@ pub use crate::save::SaveStream;
 pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
 pub use crate::settings::SettingRecord;
 pub use crate::skips::{CopiesRemoved, SkippedFolder, SyncCreatedSkipping, UnskipOutcome};
+pub use crate::ssh::{
+    SshHostKey, SshKey, SshSettings, SshSignIn, TerminalSession, TerminalSize, TerminalState,
+    TerminalSupport, ssh_fingerprint, ssh_host_key, ssh_make_key, ssh_read_key,
+};
 pub use crate::sync_runs::{
     ConflictChoice, ConflictKind, ConflictPage, ConflictRecord, ConflictResolution,
     ConflictVersion, DueSync, ExcludeOutcome, ExclusionRecord, IssuePage, MergedListing, MergedRow,

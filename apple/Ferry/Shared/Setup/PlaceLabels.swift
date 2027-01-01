@@ -8,6 +8,7 @@ extension ConnectionKind {
         case .s3: "S3 Bucket"
         case .googleDrive: "Google Drive"
         case .webDav: "WebDAV or Nextcloud"
+        case .ssh: "Computer over SSH"
         }
     }
 
@@ -18,6 +19,7 @@ extension ConnectionKind {
         case .s3: "Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO."
         case .googleDrive: "Your Google Drive, signed in with your own client ID."
         case .webDav: "Nextcloud, ownCloud, or any WebDAV server."
+        case .ssh: "A Linux computer, a Mac or a server: its files, and a terminal."
         }
     }
 
@@ -27,6 +29,7 @@ extension ConnectionKind {
         case .s3: "S3"
         case .googleDrive: "Google Drive"
         case .webDav: "WebDAV"
+        case .ssh: "Computer over SSH"
         }
     }
 
@@ -36,6 +39,7 @@ extension ConnectionKind {
         case .s3: "shippingbox"
         case .googleDrive: "triangle"
         case .webDav: "globe"
+        case .ssh: "terminal"
         }
     }
 }
@@ -84,6 +88,8 @@ struct ConnectionStateLabel: View {
         if state == .unreachable, code == "store.unreachable.tailscale_off" {
             return String(localized: "Tailscale is off")
         }
+        // The password is not what is wrong, and must not be typed again.
+        if state == .needsSignIn, SshCode.isHostKey(code) { return String(localized: "Check its fingerprint") }
         let title = String(localized: state.title)
         guard state == .ok, let lastSuccessMs else { return title }
         let then = Date(timeIntervalSince1970: TimeInterval(lastSuccessMs) / 1000)
@@ -131,6 +137,10 @@ extension LocationRecord {
 }
 
 extension ConnectionRecord {
+    /// The computer shows a key that was not accepted: to be compared, not
+    /// signed in to (SPEC §8.12).
+    var needsFingerprint: Bool { state == .needsSignIn && SshCode.isHostKey(stateCode) }
+
     /// The server or bucket in a few words: `nas.local · home`.
     var summary: String {
         switch settings {
@@ -146,6 +156,8 @@ extension ConnectionRecord {
             URL(string: dav.url)?.host() ?? dav.url
         case .googleDrive:
             "Google Drive"
+        case .ssh(let ssh):
+            "\(ssh.user)@\(ssh.host)"
         }
     }
 }

@@ -148,4 +148,18 @@ final class FilePlacesFlowTests: FlowTestCase {
         )
         XCTAssertTrue(element(app, "item.Ideas.txt").exists, "the other pane went along")
     }
+
+    /// A file on a computer over SSH is in Recents like any other, and leads
+    /// to its folder there.
+    func testOverSSH() {
+        let app = launch([
+            "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "ssh", "-FerryWelcome", "skip", "-FerryBrowse",
+            "11:Drawings",
+        ])
+        tap(app, "item.Hull.pdf", "the file")
+        tap(app, "viewer.done", "Done")
+        go(app, to: "Recents")
+        wait(app, "recents.item.Drawings", "the folder in Recents")
+        showInFolder(app, wait(app, "recents.item.Hull.pdf", "the file in Recents"), "Hull.pdf", "recents-ssh")
+    }
 }

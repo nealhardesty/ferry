@@ -156,6 +156,7 @@ extension View {
                     FolderScreen(ref: ref).id(ref)
                         .navigationBarBackButtonHidden(isBeside && ref == pane.root)
                 case .archive(let ref): ArchiveScreen(ref: ref).id(ref)
+                case .terminal(let id): TerminalScreen(id: id).id(id)
                 }
             }
             .environment(pane)
