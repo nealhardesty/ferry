@@ -68,6 +68,10 @@ def nameless() -> list[str]:
     for node in root.iter("node"):
         if node.get("package") != walk.PACKAGE or node.get("clickable") != "true":
             continue
+        top, bottom = (int(number) for number in re.findall(r"\d+", node.get("bounds", ""))[1::2])
+        # Of a row that is cut by the edge of the screen, the words can be outside of it.
+        if bottom - top < 100:
+            continue
         if not any(words(n) or n.get("hint") for n in node.iter("node")):
             found.append(f"{node.get('class')} at {node.get('bounds')}")
     return found

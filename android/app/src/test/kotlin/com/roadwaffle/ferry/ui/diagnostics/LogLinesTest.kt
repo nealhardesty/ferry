@@ -6,7 +6,7 @@ import org.junit.Test
 class LogLinesTest {
     private val log =
         """
-        2027-01-15T08:00:00.123Z info sync: run 14 began
+        2027-01-15T08:00:00.123Z info  sync: run 14 began
         2027-01-15T08:00:01.000Z warn net: retry 2, timed out
         2027-01-15T08:00:02.000Z error sync: run 14 failed
         not a line of the log

@@ -23,7 +23,7 @@ data class LogPage(
 
         private fun line(text: String): LogLine? {
             val (time, level, rest) = text.split(' ', limit = 3).takeIf { it.size == 3 } ?: return null
-            return if (level in LEVELS && time.endsWith("Z")) LogLine(time, level, rest) else null
+            return if (level in LEVELS && time.endsWith("Z")) LogLine(time, level, rest.trimStart()) else null
         }
 
         /** Reads a log oldest first and gives it newest first. */
