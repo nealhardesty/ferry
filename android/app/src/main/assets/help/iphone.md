@@ -19,13 +19,12 @@ Syncs, vaults, git, two panes and Google Drive work the same on both. A vault or
 ## What is not there
 
 - iCloud Drive is an Apple service. Android cannot reach it. Put what both phones need on a server, or in Google Drive.
-- Shortcuts are Apple's too. Other apps cannot start a sync on Android yet.
+- Shortcuts are Apple's too. On Android, apps such as Tasker can start a sync: see **Automation** in Settings.
 
 ## Not available yet
 
 - Editing text. Ferry shows a text file, and another app can change it.
-- SD cards and USB drives.
-- Trusting the certificate that a WebDAV server made for itself.
+- Syncing a folder on an SD card or a USB drive. Ferry opens them, and copies to and from them.
+- Trusting the certificate that an S3 server made for itself.
 - Ferry's log and a diagnostic report.
-- Tree and slideshow views of a folder.
 - Sharing a folder on your network, and handing the setup to another phone. These are not on the iPhone yet either.

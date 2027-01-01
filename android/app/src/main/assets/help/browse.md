@@ -21,7 +21,10 @@ The menu at the top of the folder has **Add Files**, which brings files in from 
 
 ### How a folder looks
 
-In the same menu, **View** has **List** and **Icons**, and the size of the icons. **Sort By** sets the order. Ferry remembers both for each folder. **Show Hidden Files** shows names that start with a dot.
+In the same menu, **View** has **List**, **Icons**, **Tree** and **Slideshow**, and the size of the icons. **Sort By** sets the order. Ferry remembers both for each folder. **Show Hidden Files** shows names that start with a dot.
+
+- **Tree** opens folders in place, one under the other.
+- **Slideshow** shows the pictures and films of a folder, one by one. **Play** goes on by itself, and **Slideshow Options** says how long each picture stays.
 
 ### Zip files
 

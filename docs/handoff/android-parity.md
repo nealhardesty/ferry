@@ -247,7 +247,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | SMB, WebDAV, S3: add, test, save only when it works | `Features/Connections/` | `ui/connections/` | – | Same |
-| Save anyway, for a server that is off now | Yes | None | S | 3 |
+| Save anyway, for a server that is off now | Yes | Save It Anyway, for Later | – | Same |
 | Edit a connection, change its password | `ConnectionEditSheet.swift` | Yes: Settings, or a location's menu. `ui/connections/ConnectionScreen.kt`. | – | Same |
 | Connection details: test, shares, locations on it, last answered | `ConnectionDetailView.swift` | `ui/connections/ConnectionScreen.kt` | – | Same |
 | Test, line by line | `ConnectionReportView.swift` | `ui/connections/ReportRows.kt` | – | Same |
