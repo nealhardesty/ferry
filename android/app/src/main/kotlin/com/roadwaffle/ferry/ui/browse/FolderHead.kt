@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.browse
 
 import android.content.ClipData
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -88,10 +90,12 @@ private fun PlacesState.fullPath(
 private fun rememberCopier(): (String) -> Unit {
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     return { words ->
         scope.launch {
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", words)))
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 Toast.makeText(context, R.string.path_copied, Toast.LENGTH_SHORT).show()
             }

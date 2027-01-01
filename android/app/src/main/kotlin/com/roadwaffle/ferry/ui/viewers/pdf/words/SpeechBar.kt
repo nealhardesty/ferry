@@ -40,6 +40,7 @@ import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.common.switched
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -245,6 +246,7 @@ internal fun TextOptions(
         title = stringResource(R.string.pdf_as_text),
         icon = R.drawable.ic_description,
         detail = if (isAsText) stringResource(R.string.pdf_as_text_note) else null,
+        modifier = Modifier.switched(isAsText),
         onClick = { onAsText(!isAsText) },
         trailing = { Switch(isAsText, null, Modifier.testTag("pdf-as-text")) },
     )

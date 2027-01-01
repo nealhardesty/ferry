@@ -135,13 +135,13 @@ def press(node: ET.Element) -> None:
 def reach(text: str) -> None:
     """Scrolls down until the words are on the screen, then taps them."""
     end = time.time() + WAIT
-    before, still, place = None, 0, None
+    before, still, place, again = None, 0, None, False
     while time.time() < end:
         shown = nodes()
         match = [n for n in shown if words(n) == text]
         if match:
             # A tap on a list that still moves only stops it.
-            if before is None or match[0].get("bounds") == place:
+            if (before is None and not again) or match[0].get("bounds") == place:
                 press(match[0])
                 return
             place = match[0].get("bounds")
@@ -149,8 +149,15 @@ def reach(text: str) -> None:
         # At the end nothing moves any more. A few looks more, since a screen may still be opening.
         now = [(words(n), n.get("bounds")) for n in shown]
         still = still + 1 if now == before else 0
-        if still > 5:
+        if still > 5 and again:
             break
+        if still > 5:
+            # Once more from the top: the first look may have been at a screen still opening, and the row passed by.
+            again, before, still = True, None, 0
+            for _ in range(4):
+                shell("input swipe 540 900 540 1700 150")
+            time.sleep(1)
+            continue
         before = now
         shell("input swipe 540 1700 540 900 400")
         time.sleep(1)
@@ -189,7 +196,8 @@ def launch() -> None:
     print(f"        opened in {took.group(1) if took else '?'} ms{' and more' if 'timeout' in out else ''}", flush=True)
 
 
-def fresh_install() -> None:
+def fresh_install(welcome: bool = False) -> None:
+    """Ferry as it is the first time, past Welcome unless that is what is looked at."""
     # A tap on something that is still sliding in goes nowhere.
     for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {scale} 0")
@@ -198,7 +206,9 @@ def fresh_install() -> None:
     if "Success" not in out:
         raise Stopped(f"it does not install: {out.strip()}")
     launch()
-    see("Browse")
+    if not welcome:
+        tap("Skip")
+        see("Use this phone’s files")  # a narrow window and a wide one both have it
 
 
 def allow_files() -> None:

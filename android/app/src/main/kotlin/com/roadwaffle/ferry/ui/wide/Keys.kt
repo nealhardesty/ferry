@@ -41,6 +41,11 @@ enum class Key(
         KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON,
         R.string.key_tree_close_all,
     ),
+    NEW_FILE(KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON, R.string.key_new_file),
+    SELECT_ALL(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON, R.string.select_all),
+    INFO(KeyEvent.KEYCODE_I, KeyEvent.META_CTRL_ON, R.string.info),
+    PREVIEW(KeyEvent.KEYCODE_SPACE, 0, R.string.key_preview),
+    DELETE(KeyEvent.KEYCODE_FORWARD_DEL, 0, R.string.delete),
     ;
 
     companion object {
@@ -75,18 +80,44 @@ enum class Key(
             event: KeyEvent,
         ): Boolean {
             if (held) return false
-            val key = entries.firstOrNull { it.code == code && event.hasModifiers(it.modifiers) } ?: return false
+            val key = of(code, event) ?: return false
             val work = doing.getValue(key).lastOrNull { it.area == null || it.area == pane } ?: return false
             work.run()
             return true
         }
 
+        private fun of(
+            code: Int,
+            event: KeyEvent,
+        ): Key? {
+            // Command Delete of the iPad: with Ctrl, either of a keyboard's two keys.
+            val deletes = code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL
+            if (deletes && event.hasModifiers(KeyEvent.META_CTRL_ON)) return DELETE
+            return entries.firstOrNull { it.code == code && event.hasModifiers(it.modifiers) }
+        }
+
+        private val WINDOW = setOf(SIDEBAR, BROWSE, SYNCS, RECENTS, TWO_PANES, OTHER_PANE, ENLARGE)
+
         /** For the system's own list of keys, Meta and the slash. */
-        fun group(context: Context) =
-            KeyboardShortcutGroup(
-                context.getString(R.string.app_name),
-                entries.map { KeyboardShortcutInfo(context.getString(it.words), it.code, it.modifiers) },
+        fun groups(context: Context): List<KeyboardShortcutGroup> {
+            val info = { words: Int, code: Int, modifiers: Int ->
+                KeyboardShortcutInfo(context.getString(words), code, modifiers)
+            }
+            val (window, folder) = entries.partition { it in WINDOW }
+            return listOf(
+                KeyboardShortcutGroup(
+                    context.getString(R.string.key_folder),
+                    listOf(info(R.string.key_open, KeyEvent.KEYCODE_ENTER, 0)) +
+                        folder.map { info(it.words, it.code, it.modifiers) } +
+                        info(R.string.key_menu, KeyEvent.KEYCODE_F10, KeyEvent.META_SHIFT_ON),
+                ),
+                KeyboardShortcutGroup(
+                    context.getString(R.string.key_window),
+                    listOf(info(R.string.key_back, KeyEvent.KEYCODE_ESCAPE, 0)) +
+                        window.map { info(it.words, it.code, it.modifiers) },
+                ),
             )
+        }
     }
 }
 

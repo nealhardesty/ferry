@@ -45,6 +45,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
@@ -353,6 +354,7 @@ private fun Toggle(
     title = stringResource(title),
     icon = icon,
     detail = stringResource(detail),
+    modifier = Modifier.switched(on),
     onClick = { onChange(!on) },
     trailing = { Switch(on, onCheckedChange = null) },
 )

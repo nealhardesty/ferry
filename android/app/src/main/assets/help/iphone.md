@@ -26,5 +26,4 @@ Syncs, vaults, git, two panes and Google Drive work the same on both. A vault or
 - Editing text. Ferry shows a text file, and another app can change it.
 - Syncing a folder on an SD card or a USB drive. Ferry opens them, and copies to and from them.
 - Trusting the certificate that an S3 server made for itself.
-- Ferry's log and a diagnostic report.
 - Sharing a folder on your network, and handing the setup to another phone. These are not on the iPhone yet either.

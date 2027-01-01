@@ -39,6 +39,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
+import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.connections.PasswordField
 import com.roadwaffle.ferry.ui.help.HelpLink
 import com.roadwaffle.ferry.ui.help.HelpTopic
@@ -241,16 +242,18 @@ internal fun KeepPassword(
         title = stringResource(R.string.vault_keep),
         icon = if (finger) R.drawable.ic_fingerprint else R.drawable.ic_lock,
         detail = stringResource(if (finger) R.string.vault_keep_note else R.string.vault_keep_no_finger),
+        modifier = Modifier.switched(keep),
         onClick = { onKeep(!keep) },
-        trailing = { Switch(keep, onKeep, Modifier.testTag("vault-keep")) },
+        trailing = { Switch(keep, null, Modifier.testTag("vault-keep")) },
     )
     if (keep) {
         Row(
             title = stringResource(R.string.vault_unattended),
             icon = R.drawable.ic_sync,
             detail = stringResource(R.string.vault_unattended_note),
+            modifier = Modifier.switched(unattended),
             onClick = { onUnattended(!unattended) },
-            trailing = { Switch(unattended, onUnattended, Modifier.testTag("vault-unattended")) },
+            trailing = { Switch(unattended, null, Modifier.testTag("vault-unattended")) },
         )
     }
 }

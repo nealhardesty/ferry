@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Keys
+import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SymbolButton
@@ -79,6 +80,7 @@ fun RecentsScreen(
         }
         if (list.isEmpty()) {
             return@Scaffold EmptyState(
+                Drawing.WAKE,
                 R.drawable.ic_history,
                 stringResource(R.string.recents_none),
                 stringResource(R.string.recents_none_advice),

@@ -38,6 +38,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.isActive
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
@@ -78,6 +79,7 @@ fun TransfersScreen(
     }) { padding ->
         if (state.jobs.isEmpty()) {
             return@Scaffold EmptyState(
+                Drawing.MOORED,
                 R.drawable.ic_check,
                 stringResource(R.string.transfers_none),
                 stringResource(R.string.transfers_none_body),

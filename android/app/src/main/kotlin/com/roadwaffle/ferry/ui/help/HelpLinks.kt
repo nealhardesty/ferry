@@ -21,6 +21,8 @@ import com.roadwaffle.ferry.ui.QuickSyncRoute
 import com.roadwaffle.ferry.ui.SecurityRoute
 import com.roadwaffle.ferry.ui.SyncsRoute
 import com.roadwaffle.ferry.ui.common.Symbol
+import com.roadwaffle.ferry.ui.diagnostics.DiagnosticsRoute
+import com.roadwaffle.ferry.ui.diagnostics.WakesRoute
 import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
 import com.roadwaffle.ferry.ui.git.GitSettingsRoute
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
@@ -47,6 +49,8 @@ object HelpLinks {
     internal val screens: Map<String, Any> =
         mapOf(
             "add-location" to AddLocationRoute,
+            "background-activity" to WakesRoute,
+            "diagnostics" to DiagnosticsRoute,
             "add-repository" to AddRepositoryRoute,
             "git" to GitSettingsRoute,
             "new-sync" to NewSyncRoute(),

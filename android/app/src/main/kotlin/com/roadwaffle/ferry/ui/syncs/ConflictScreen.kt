@@ -251,7 +251,10 @@ private fun Look(
                         if (glance?.item != null && (conflict.version(side).size ?: 0u) > 0u) {
                             OpenVersion(place) { onOpen(conflict.location(side), conflict.path) }
                         }
-                        TextButton({ onFolder(conflict.location(side), parentPath(conflict.path)) }) {
+                        TextButton(
+                            { onFolder(conflict.location(side), parentPath(conflict.path)) },
+                            Modifier.inLine(),
+                        ) {
                             Text(stringResource(R.string.show_in_folder))
                         }
                     }

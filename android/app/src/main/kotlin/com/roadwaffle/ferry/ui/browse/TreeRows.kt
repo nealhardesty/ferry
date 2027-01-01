@@ -198,6 +198,7 @@ internal fun TreeRow(
     val out = selecting && shown.ticked == null
     Row(
         modifier
+            .worked(shown, works = !out) { menu = true }
             .carried(item.isCarried && shown.onPage == null && !out) { shown.onCarry()?.also { menu = false } }
             .combinedClickable(
                 enabled = !out,
@@ -298,7 +299,7 @@ private fun Values(shown: Shown) {
         textAlign = align,
         style = MaterialTheme.typography.bodyMedium,
     )
-    Value(if (item.isDamaged) stringResource(R.string.folder_damaged) else kind(item), KIND)
+    Value(if (item.isDamaged) stringResource(R.string.folder_damaged) else kindWords(context, item), KIND)
     Value(
         item.modifiedMs
             ?.takeIf { it > 0 && !item.isShare }

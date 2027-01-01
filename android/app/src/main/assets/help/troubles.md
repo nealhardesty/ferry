@@ -28,6 +28,8 @@ Every problem in Ferry says what happened and what to do next. Under it is a sho
 3. In Settings, **Run while the phone sleeps** should say **Allowed**.
 4. Open Ferry once if it was stopped in Android's settings.
 
+[Background Activity](ferry:background-activity), in Settings under Diagnostics, lists each time Android let Ferry work, and why one stopped or waited.
+
 [Syncing while Ferry is closed](help:background) has more.
 
 ## A home server works at home and not away
@@ -55,3 +57,11 @@ What a sync removed or replaced is in its **Trash**. See [Conflicts and trash](h
 ## A vault does not open
 
 If Ferry says that the password does not open it, only the password is wrong. Any other message is about its encrypted files, or the server they are on. See [Vaults](help:vaults#opening-a-vault-you-have).
+
+## It keeps going wrong
+
+[Diagnostics](ferry:diagnostics), in Settings, has what helps whoever is helping you.
+
+- **Diagnostic Report** is a page of text about the state Ferry is in. Read it before you share it: it holds no names, paths, addresses or file contents.
+- **Read the Log** shows what Ferry did and when, by number. Set **Log Detail** to **Detailed** only to follow one file, because it then holds names and paths.
+- **Run Self-Test** and **Check the Database** say whether Ferry itself is well.
