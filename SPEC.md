@@ -1854,7 +1854,8 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
 | Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first, then this device's places, the servers and accounts, and a Git repository last |
-| Connection detail | Addresses, sign-in, test, shares on the server, remove |
+| Connection detail | Addresses, sign-in, test, shares on the server, remove. A computer over SSH (§8.12) also shows its fingerprint, where it begins, and the public half of its key with Copy and Share |
+| Terminal | A computer over SSH, in the pane it was opened in. See below |
 | Syncs | Each sync with its last result, next run and Sync Now. Conflicts and Problems at the top when there are any |
 | New Sync | One screen: both folders, each chosen by one tap from a list that is already open, and **Start Syncing**. Everything else has an answer already and is behind Options or on the sync's screen afterwards. See below |
 | Sync detail | Status, Sync Now, Preview Changes, History, Problems, Trash, Not Synced, Reset, Edit, Remove Sync |
@@ -1913,6 +1914,31 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **What it did is said at the foot of the screen**: *Syncing Photos to NAS › Photos*, with **Options** (the sync's settings) and **Cancel**, for eight seconds. Cancel stops the run and removes the sync it just made; what was already copied stays where it is, and the notice says so.
 - Command R runs the sync that carries the folder on screen (§22.8).
 - Taps from "this folder" to "it is syncing": nine in 0.4.0 (five screens, ending at a plan to approve), three in New Sync, two from a folder's menu with nothing known, **one** with a destination known.
+
+**A computer over SSH, on iPhone and iPad (§8.12).** *Add Location › Computer over SSH* asks for three things: address, user name, and a password or a key. What is typed after `ssh` works as the address too (`sam@nas.local:2222`, `ssh://…`, `ssh -p 2222 sam@nas.local`): what it says besides the host goes into the fields it belongs in when the field is left, and a password in it is refused. Under **Options**: port, away address, where it begins (the home folder, the whole computer, another folder), and mosh. Computers that announce SSH on the network are offered like file servers; one that offers both has a row for each, saying which it is.
+
+- **The fingerprint comes first.** Before a name or a password is sent, Ferry shows which computer answered, in words for somebody who never saw a fingerprint, with the line to type on that computer to compare. Connect goes on with what was asked for: after Add, the location is added with no second tap.
+- **Another fingerprint than before** stops everything. The sheet shows both, names the harmless reasons (its system was installed anew; the address now belongs to another computer) and the other one, and Connect stays unavailable until *I know why it changed* is switched on. Wherever it is met (a folder, a terminal, the connection's screen) the way there is **Compare Fingerprints…**, never Sign In.
+- **Keys.** Make a New Key; Choose a Key File; Paste, with the system's own button, which reads the clipboard only when it is tapped. A passphrase is asked for when there is one, and not kept. The public half can be copied and shared at any time, and **Copy the Line That Adds It** gives one line to paste into a terminal on a Mac or a Linux computer. The private half is never shown. The public half of a key given by mistake is named as that.
+- **A terminal and no files.** When the computer takes the sign-in and gives no files, the form says so, with what to switch on, and offers **Add It for the Terminal**. Its folder then says the same and leads on with **Open Terminal**.
+
+**The terminal, on iPhone and iPad (§8.12).**
+
+| Thing | What it does |
+|---|---|
+| Opening | **Open Terminal** in a location's menu, **Open Terminal Here** in a folder's "…" menu: only on a computer over SSH. It opens in the pane the person is in, over the folder, so a folder and a terminal, or two terminals, stand side by side |
+| Going back | Leaves it running. Open Terminal leads back to it; New Terminal, in its menu, begins another, and the menu lists the others that run. Close Terminal asks once while it is connected, for what runs in it ends |
+| Keys | A row under the terminal, in each pane its own: esc, tab, ctrl, the arrows, and <code>&#124;</code> `~` `/` `-`. Ctrl is for the next key; two taps lock it. An arrow repeats while it is held. Show Keys in the menu hides the row, for a hardware keyboard, which has Control, Option as Meta and the arrows itself |
+| Text | As large as the system's footnotes until it is pinched or changed in the menu, 7 to 32 points, one size for all terminals. Two sets of colors, for light and dark, each readable on its background |
+| Pasting | Several lines are shown before they are sent, unless the program asked to be told of pasted text. One line is sent without its line end, so that nothing runs by itself |
+| Links | Opened after asking, with the whole address: `http`, `https` and `mailto`, and nothing else |
+| The clipboard | A program on the computer can neither read it nor change it: a wish to change it (OSC 52) is asked about, and a refusal holds for that terminal |
+| Title | The one the program sets, cut to one plain line of 80 letters; until then the location's name |
+| The end | The screen stays and can be read and copied. Under it stands why, in words, and **Connect Again**, which goes on below what was there |
+| Leaving Ferry | iOS stops an app, and with it its SSH connections, soon after it is left. Ferry asks for the short time iOS gives. Ended by that, the terminal says so, and the first time names tmux |
+| mosh | When nothing is heard from the computer: one quiet line, "No word from the computer for 12 seconds", and the session goes on. When the connection asks for mosh and the computer does not answer it, or UDP does not get through, also after it began, the terminal uses SSH and says so in a line a tap takes away. Off until it is switched on, in the form or by **Use mosh**: that is offered once for a connection, in a quiet line, when a terminal was opened on a computer that has mosh, and counts from the next terminal on. Where it is switched on it says that mosh sends the screen and not what went before it, and that tmux keeps the history: there is no scrolling back |
+| Privacy | Nothing typed or shown is logged, kept, or part of what a window remembers. App Lock covers it like everything else, in the app switcher too, and behind the lock no key reaches the computer |
+| VoiceOver | The screen is one element whose value is its text; what a command prints is spoken once it is quiet |
 
 ### 16.3 Sync status as shown
 
@@ -2001,6 +2027,7 @@ Actions appear in three places with the same names: a long-press menu, the selec
 | Delete | Any selection | Confirms with the count |
 | New Folder, New File | A folder | New File offers text, Markdown and HTML |
 | Compress, Extract | Selection; zip files | |
+| Open Terminal · Open Terminal Here | A location, and a folder, on a computer over SSH | A terminal on that computer, in the same pane (§16.2). Not offered anywhere else, nor in a vault |
 | Get Info | One item | Size, dates, kind, full path with copy, sync state, and a checksum on request |
 | Add to Favorites | Folders and files | |
 | Mirror to On My iPhone… (or iPad) | Remote folders | Creates a mirror sync to the device with default triggers and conditions, and asks one question: where to put it |
@@ -2119,6 +2146,7 @@ Every setting lives in the core's database and travels in a configuration export
 | Reading | The paper of PDFs: White, Sepia, Gray, Black, Automatic (`reading.paper`: `white`, `sepia`, `gray`, `black`, `auto`), chosen in the reader | White |
 | Reading | Tap the Edges to Turn (`reading.tap_edges`); Text Size of Show as Text in percent (`reading.text_size`, 60 to 300); the speed of Scroll by Itself, in thousandths of the pane's height a second (`reading.scroll_speed`, 5 to 200); the speed of Read Aloud in percent (`reading.speech_rate`, 50 to 200). All chosen in the reader | On; 100; 30; 100 |
 | Files and transfers | Continue Reading (`reading.continue`), under Keep recents and only with it | On |
+| Terminal | Text size; Show Keys. Both chosen in the terminal, and kept on the device alone: they are not in a configuration export | The system's; on |
 | Thumbnails | Remote thumbnails | On Wi-Fi only |
 | Thumbnails | Cache size | 500 MB |
 | Sharing | Port; HTTPS; plain HTTP | 8443; on; off |

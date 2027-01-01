@@ -78,6 +78,7 @@ private struct FolderBody: View {
     @State private var prompts = FolderPrompts()
     @State private var photos: [PhotosPickerItem] = []
     @State private var dropTargeted = false
+    @State private var comparesComputer = false
     /// Whether this screen has shown the vault's files, or already asked
     /// for it to be unlocked: it asks once, by itself, when it is opened on
     /// a locked vault, and never when a vault locks under it.
@@ -223,7 +224,14 @@ private struct FolderBody: View {
             case .locked:
                 EmptyView()
             case .failed(let error):
-                ErrorState(title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId) {
+                ErrorState(
+                    title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId,
+                    openTerminal: {
+                        if let location = services.location(ref.locationId) {
+                            services.terminals.open(location, in: pane)
+                        }
+                    }
+                ) {
                     Task { await model.load(.refresh) }
                 }
             }
@@ -292,10 +300,15 @@ private struct FolderBody: View {
                 VaultHereCard(ref: ref, finding: finding)
             }
             if let reason = model.staleBecause, model.phase == .loaded {
+                let unproven = SshCode.isHostKey(reason.code)
                 ListBanner(
-                    symbol: "wifi.slash", text: reason.offlineReason, actionTitle: "Try Again",
-                    action: { Task { await model.refresh() } }
+                    symbol: unproven ? "exclamationmark.shield" : "wifi.slash", text: reason.offlineReason,
+                    actionTitle: unproven ? "Compare…" : "Try Again",
+                    action: { if unproven { comparesComputer = true } else { Task { await model.refresh() } } }
                 )
+                .comparesFingerprints(
+                    $comparesComputer, connectionId: services.location(ref.locationId)?.connectionId
+                ) { Task { await model.refresh() } }
                 .padding(.horizontal, 12)
                 .accessibilityIdentifier("folder.offline")
             }
@@ -508,6 +521,10 @@ private struct FolderMenu: View {
                 .disabled(!model.canWrite)
             }
             Section {
+                if let location = services.location(model.ref.locationId) {
+                    OpenTerminalButton(
+                        keeper: services.terminals, location: location, pane: pane, folder: model.ref.path)
+                }
                 // The ring in the toolbar shows only while something runs
                 // or has failed; what has finished is reached from here.
                 Button {

@@ -43,6 +43,12 @@ packages:
   TreeSitterLanguages:
     url: https://github.com/simonbs/TreeSitterLanguages
     exactVersion: 0.1.10
+  # The terminal (ARCHITECTURE §14): MIT, pinned to an exact version. It runs a
+  # build plug-in of its own, which reads the package's git state and writes
+  # one Swift file; scripts/ios/common.sh allows plug-ins for the command line.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.99.8
 
 targets:
   # The app, for iPhone and iPad. The only target that links the core
@@ -63,6 +69,7 @@ targets:
       - target: FerryWidgets
       - package: FerryCore
       - package: Runestone
+      - package: SwiftTerm
       # One product for each language the editor colours
       # (Features/Editor/EditorLanguages.swift). A grammar not listed here
       # is not linked, which is what keeps the app's size down.

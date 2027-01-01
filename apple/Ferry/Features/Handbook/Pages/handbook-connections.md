@@ -63,6 +63,18 @@ Ferry speaks SMB 2 and 3 with its own client. SMB 1 is not supported. Signing is
 
 With Tailscale installed, a server with both addresses works at home and away without touching anything. Ferry relies on the Tailscale app and gives tailnet addresses a little more patience, since relayed connections start slowly.
 
+## A computer over SSH
+
+For a Linux computer, a server, or a Mac with **Remote Login** switched on (System Settings, General, Sharing). You get its files, and a terminal on it. Three things are needed: the address, your user name there, and a password or a key. Port, away address and where its folders begin are under **Options**.
+
+**The fingerprint.** The first time, Ferry shows the computer's fingerprint and sends nothing until you choose **Connect**. To be sure it is yours, type the line Ferry shows on the computer itself, and compare. If Ferry later says that the computer shows **another fingerprint**, and you did not install its system anew or give its address to another computer, do not connect.
+
+**A key instead of a password.** Choose **Key**, then **Make a New Key**. Choose **Copy the Line That Adds It**, paste it into a terminal on the computer and press Return there. From then on the key opens it. The private half stays in this device's Keychain and is never shown.
+
+**The terminal.** Long-press the location and choose **Open Terminal**, or **Open Terminal Here** in a folder's menu. Going back leaves it running; **Close Terminal**, in its menu, ends it. With two panes, a folder and a terminal stand side by side.
+
+> **Note:** iOS stops an app's connections soon after you leave it, and a terminal ends with them. To keep a program running, start `tmux` on the computer and run it inside: after **Connect Again**, `tmux attach` leads back to it. Or install mosh on the computer and switch on **Use mosh in the terminal**.
+
 ## S3 and compatible services
 
 Endpoint, region, bucket, an optional prefix, an access key and a secret key. The bucket's name goes in the path unless you switch on **Bucket name in the host name**, where a service requires it. A custom endpoint covers MinIO, Backblaze B2, Wasabi and Cloudflare R2.
