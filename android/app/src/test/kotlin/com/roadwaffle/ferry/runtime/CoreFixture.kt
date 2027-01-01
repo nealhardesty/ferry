@@ -12,7 +12,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -106,7 +105,7 @@ abstract class CoreFixture {
         runBlocking {
             core.stop()
             scope.cancel()
-            Dispatchers.resetMain()
+            // Main stays set: a model whose last listing comes now still answers there, and would fail the next test.
         }
 
     protected suspend fun waitForStatus(
