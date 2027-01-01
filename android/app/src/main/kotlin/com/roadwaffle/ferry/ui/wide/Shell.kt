@@ -381,9 +381,9 @@ class Shell(
 
     private fun isBrowsing(main: NavHostController) = fact(main.currentBackStackEntry)?.place is Place.Folder
 
-    /** Settings is a place on a phone and a card beside the sidebar. */
+    /** Settings is a place on a phone and a card beside the sidebar. A page opened from it stays when the phone is unfolded. */
     fun openSettings() {
-        if (tasks.currentBackStackEntry?.on<SettingsRoute>() != true) tasks.navigate(SettingsRoute)
+        if (tasks.currentBackStackEntry?.on<NoTaskRoute>() == true) tasks.navigate(SettingsRoute)
     }
 
     fun closeTasks() {
