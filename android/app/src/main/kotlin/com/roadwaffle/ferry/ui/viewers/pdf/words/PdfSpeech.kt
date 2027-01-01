@@ -11,7 +11,10 @@ import kotlinx.coroutines.launch
 
 /** Who speaks: the phone's own voices, or a stand-in in a test. Called on the main thread, and answers there. */
 internal interface Voice {
-    /** False when the phone has nothing that speaks. */
+    /** Whether the phone has anything that speaks. */
+    val isInstalled: Boolean
+
+    /** False when it does not start. */
     suspend fun begin(): Boolean
 
     /**
@@ -276,7 +279,9 @@ internal class PdfSpeech(
         index: Int,
     ) {
         if (!hasBegun) {
-            if (!voice.begin()) return fail(SpeechTrouble.NoEngine)
+            if (!voice.begin()) {
+                return fail(if (voice.isInstalled) SpeechTrouble.Failed else SpeechTrouble.NoEngine)
+            }
             hasBegun = true
         }
         val told = Language.of(said.joinToString(" ") { it.text })

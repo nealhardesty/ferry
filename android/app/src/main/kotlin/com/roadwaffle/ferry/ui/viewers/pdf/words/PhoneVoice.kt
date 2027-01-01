@@ -1,11 +1,13 @@
 package com.roadwaffle.ferry.ui.viewers.pdf.words
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
@@ -21,7 +23,25 @@ internal class PhoneVoice(
     private var number = 0
     private var onEnd: (Boolean) -> Unit = {}
 
+    override val isInstalled
+        get() =
+            context.packageManager
+                .queryIntentServices(
+                    Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE),
+                    0,
+                ).isNotEmpty()
+
+    /** An engine that is only just starting says that it failed (SPEC §27, 2027-01-01): it is asked again. */
     override suspend fun begin(): Boolean {
+        for (wait in WAITS_MS) {
+            delay(wait)
+            if (beginsNow()) return true
+            if (!isInstalled) return false
+        }
+        return false
+    }
+
+    private suspend fun beginsNow(): Boolean {
         if (speaker != null) return true
         var made: TextToSpeech? = null
         // An engine that never answers must not leave the person waiting.
@@ -135,6 +155,7 @@ internal class PhoneVoice(
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
+        private val WAITS_MS = longArrayOf(0, 500, 2_000)
         private const val PATIENCE_MS = 10_000L
     }
 }

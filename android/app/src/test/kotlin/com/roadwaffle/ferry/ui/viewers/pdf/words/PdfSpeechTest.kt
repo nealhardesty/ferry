@@ -15,14 +15,15 @@ class PdfSpeechTest {
     /** Says nothing, and is told when a sentence has ended. */
     private class SilentVoice(
         private val languages: Set<String?> = setOf(null, "en"),
-        private val isThere: Boolean = true,
+        override val isInstalled: Boolean = true,
+        var begins: Boolean = isInstalled,
     ) : Voice {
         val said = mutableListOf<String>()
         val chosen = mutableListOf<String?>()
         var hasEnded = false
         private var onEnd: ((Boolean) -> Unit)? = null
 
-        override suspend fun begin() = isThere
+        override suspend fun begin() = begins
 
         override fun choose(language: String?) = (language in languages).also { if (it) chosen += language }
 
@@ -224,7 +225,7 @@ class PdfSpeechTest {
             empty.dismissTrouble()
             assertEquals(State.OFF, empty.state)
 
-            val mute = speech(voice = SilentVoice(isThere = false))
+            val mute = speech(voice = SilentVoice(isInstalled = false))
             mute.start(0)
             assertEquals(SpeechTrouble.NoEngine, mute.trouble)
 
@@ -236,6 +237,19 @@ class PdfSpeechTest {
             foreign.readAnyway()
             assertEquals(1, voice.said.size)
             assertEquals(listOf<String?>(null), voice.chosen)
+        }
+
+    @Test
+    fun `an engine that does not start is not called missing, and can be tried again`() =
+        runTest {
+            val slow = SilentVoice(begins = false)
+            val speech = speech(voice = slow)
+            speech.start(0)
+            assertEquals(SpeechTrouble.Failed, speech.trouble)
+            slow.begins = true
+            speech.resume()
+            assertEquals(State.SPEAKING, speech.state)
+            assertEquals("One is the first of them.", slow.said.single())
         }
 
     @Test

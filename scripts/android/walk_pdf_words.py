@@ -120,6 +120,19 @@ def on_page(page: int, x: float, y: float) -> tuple[int, int]:
     return round(left + x * scale), round(top + (800 - y) * scale)
 
 
+def has_no_voice() -> bool:
+    """Where the phone has nothing that speaks Ferry says so. Said of a phone that has an engine it is a fault."""
+    time.sleep(2)
+    if not shown("This Phone Has No Voice"):
+        return False
+    picture("09-no-voice")
+    if "No services" not in shell("cmd package query-services --brief -a android.intent.action.TTS_SERVICE"):
+        raise Stopped("Ferry says that there is no voice, and there is an engine for it")
+    print("        skipped: this phone has no voice, and Ferry says so")
+    tap("Cancel")
+    return True
+
+
 def media() -> str:
     """What the lock screen and headphones are told."""
     found = re.search(rf"Ferry {re.escape(walk.PACKAGE)}.*?(?=\n    \S+ \S+/|\Z)", shell("dumpsys media_session"), re.S)
@@ -225,6 +238,14 @@ def options(entry: str) -> None:
     """One that leaves the menu open, since there is more to choose."""
     bars_back()
     press(walk.top_button("More"))
+    see("Page Layout")
+    wide, high = size()
+    for _ in range(6):
+        if any(words(n) == entry for n in nodes()):
+            break
+        # On its side the menu is longer than the screen.
+        shell(f"input swipe {wide - 300} {high * 3 // 4} {wide - 300} {high // 2} 300")
+        time.sleep(0.5)
     press(see(entry))
 
 
@@ -273,11 +294,7 @@ def aloud() -> None:
         walk_pdf.swipe("down")
     shell("logcat -c")
     menu("Read Aloud")
-    time.sleep(3)
-    if shown("This Phone Has No Voice"):
-        picture("09-no-voice")
-        print("        skipped: this phone has no voice, and Ferry says so")
-        tap("Cancel")
+    if has_no_voice():
         return
     see("Pause")
     wait("the media session", is_playing)
@@ -329,8 +346,7 @@ def looks() -> None:
         shell("cmd uimode night yes; settings put system font_scale 2.0")
         opened()
         menu("Read Aloud")
-        if shown("This Phone Has No Voice"):
-            tap("Cancel")
+        if has_no_voice():
             return
         for button in ("Speed", "Pause", "Sleep Timer", "Stop Reading Aloud"):
             see(button)
@@ -356,8 +372,7 @@ def looks() -> None:
 def leaving() -> None:
     """Home leaves Ferry and not the document; going back ends it."""
     menu("Read Aloud")
-    if shown("This Phone Has No Voice"):
-        tap("Cancel")
+    if has_no_voice():
         return
     wait("it to speak", is_playing)
     shell("input keyevent HOME")
@@ -392,8 +407,7 @@ def in_a_vault() -> None:
     walk.reach("story.pdf")
     wait("the document", lambda: shown("Page 1"))
     menu("Read Aloud")
-    if shown("This Phone Has No Voice"):
-        tap("Cancel")
+    if has_no_voice():
         return
     wait("it to speak", is_playing)
     if "story" in media():
