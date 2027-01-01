@@ -4,6 +4,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod dav;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -11,7 +13,8 @@ use std::time::Duration;
 
 use ferry_config::{Did, Error, Home, Keeper, Kind, Problem, Report, Standing, Watch, Where};
 use ferry_ffi::{
-    Core, CoreConfig, FerryError, MemorySecretStore, RunResult, RunTrigger, Services, SyncOverview,
+    Core, CoreConfig, DueRequest, FerryError, MemorySecretStore, RunOutcome, RunResult, RunTrigger,
+    Services, SyncOverview, WakeKind,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestRunner};
@@ -103,20 +106,27 @@ impl Bench {
     }
 
     async fn run(&self, name: &str) {
+        let outcome = self.run_approved(name).await;
+        assert_eq!(outcome.run.result, Some(RunResult::Done), "{outcome:?}");
+    }
+
+    async fn run_approved(&self, name: &str) -> RunOutcome {
         let id = self.syncs().await[name].sync.id;
         let run = self
             .core
             .start_sync_approved(id, RunTrigger::Manual)
             .unwrap();
-        let outcome = run.wait().await.unwrap();
-        assert_eq!(outcome.run.result, Some(RunResult::Done), "{outcome:?}");
+        run.wait().await.unwrap()
     }
 
     /// Every file of the folders, with what is in it.
     fn files(&self) -> BTreeMap<String, String> {
         let mut files = BTreeMap::new();
-        for folder in ["a", "b", "c", "d", "e", "f"] {
-            for entry in std::fs::read_dir(self.dir.path().join(folder)).unwrap() {
+        for folder in ["a", "b", "c", "d", "e", "f", "new", "dav/old", "dav/new"] {
+            let Ok(entries) = std::fs::read_dir(self.dir.path().join(folder)) else {
+                continue;
+            };
+            for entry in entries {
                 let path = entry.unwrap().path();
                 if path.is_file() {
                     files.insert(text(&path), std::fs::read_to_string(&path).unwrap());
@@ -586,5 +596,173 @@ fn a_change_is_told_and_a_look_is_not() {
         std::fs::write(&new, "version = 1 # moved into place\n").unwrap();
         std::fs::rename(&new, &file).unwrap();
         assert!(told(&mut watch, 30).await, "moved into place");
+    });
+}
+
+/// Every way in which a run starts with nobody there to approve it, more
+/// than once.
+async fn runs_by_themselves(core: &Arc<Core>, id: i64) {
+    for _ in 0..3 {
+        for trigger in [
+            RunTrigger::Manual,
+            RunTrigger::OnChange,
+            RunTrigger::Scheduled,
+        ] {
+            let run = core.start_sync(id, trigger).unwrap();
+            let _ = run.wait().await;
+        }
+        for sync_id in [None, Some(id)] {
+            let wake = core
+                .run_due_until(DueRequest {
+                    wake: WakeKind::Timer,
+                    deadline_ms: None,
+                    sync_id,
+                    in_background: false,
+                })
+                .unwrap();
+            wake.wait().await.unwrap();
+        }
+    }
+}
+
+/// What a sync remembers belongs to the folders it was learned from. One of
+/// them changed in the file, for a folder that is empty or has an older copy:
+/// what is missing there was never deleted (SPEC §6.18, §7 P1 and P8).
+#[test]
+fn another_folder_is_never_taken_for_deletions() {
+    on_core(async {
+        for mode in ["two-way", "mirror", "add-only"] {
+            for (which, folders) in [
+                ("the first", "[\"~/new\", \"~/b\"]"),
+                ("the second", "[\"~/a\", \"~/new\"]"),
+                ("the other way round", "[\"~/b\", \"~/a\"]"),
+                ("through its name, the first", "[\"First:\", \"~/b\"]"),
+                ("through its name, the second", "[\"~/a\", \"Second:\"]"),
+            ] {
+                for older in [false, true] {
+                    let what = format!("{mode}, {which}, older: {older}");
+                    let bench = Bench::new().await;
+                    let home = bench.dir.path();
+                    for index in 0..40 {
+                        let name = format!("a/{index}.txt");
+                        std::fs::write(home.join(name), index.to_string()).unwrap();
+                    }
+                    let named = which.contains("name");
+                    let named = |first: &str, second: &str| {
+                        if named {
+                            format!(
+                                "[location.First]\nfolder = \"~/{first}\"\n[location.Second]\n\
+                                 folder = \"~/{second}\"\n"
+                            )
+                        } else {
+                            String::new()
+                        }
+                    };
+                    let begin = if which.contains("name") {
+                        folders.replace("~/b", "Second:").replace("~/a", "First:")
+                    } else {
+                        "[\"~/a\", \"~/b\"]".to_owned()
+                    };
+                    let sync = |folders: &str| {
+                        format!("[sync.S]\nfolders = {folders}\nmode = \"{mode}\"\n")
+                    };
+                    bench.apply(&(named("a", "b") + &sync(&begin))).await;
+                    bench.run("S").await;
+                    bench.run("S").await;
+                    std::fs::create_dir(home.join("new")).unwrap();
+                    if older {
+                        // Nearly the same: under every limit on deletions.
+                        for index in 0..38 {
+                            let name = format!("new/{index}.txt");
+                            std::fs::write(home.join(name), index.to_string()).unwrap();
+                        }
+                    }
+                    let before = bench.files();
+                    assert!(before.len() > 80, "{what}");
+
+                    let after = match which {
+                        "through its name, the first" => named("new", "b") + &sync(&begin),
+                        "through its name, the second" => named("a", "new") + &sync(&begin),
+                        _ => sync(folders),
+                    };
+                    let report = bench.follow(&after).await.unwrap().unwrap();
+                    assert!(report.held.is_empty(), "{what}: {report:?}");
+                    let id = bench.syncs().await["S"].sync.id;
+                    runs_by_themselves(&bench.core, id).await;
+                    assert_eq!(bench.files(), before, "{what}");
+                    // Nor does a yes delete anything: it is a first run.
+                    bench.run_approved("S").await;
+                    let now = bench.files();
+                    for (file, text) in &before {
+                        assert_eq!(now.get(file), Some(text), "{what}: {file}");
+                    }
+                    bench.core.stop().await;
+                }
+            }
+        }
+    });
+}
+
+/// The same when the folder stays and the connection leads elsewhere. A
+/// WebDAV server gives a folder no ID by which the change would be noticed.
+#[test]
+fn a_connection_that_leads_elsewhere_is_never_taken_for_deletions() {
+    on_core(async {
+        for mode in ["two-way", "mirror", "add-only"] {
+            for server_is_first in [false, true] {
+                let what = format!("{mode}, the server is the first: {server_is_first}");
+                let bench = Bench::new().await;
+                let home = bench.dir.path();
+                std::fs::create_dir_all(home.join("dav/old")).unwrap();
+                std::fs::create_dir_all(home.join("dav/new")).unwrap();
+                let first = if server_is_first { "dav/old" } else { "a" };
+                for index in 0..40 {
+                    let name = format!("{first}/{index}.txt");
+                    std::fs::write(home.join(name), index.to_string()).unwrap();
+                }
+                let server = dav::Dav::new(&home.join("dav"));
+                let text = |folder: &str| {
+                    let folders = if server_is_first {
+                        "[\"Dav:\", \"~/a\"]"
+                    } else {
+                        "[\"~/a\", \"Dav:\"]"
+                    };
+                    format!(
+                        "[connection.Dav]\nkind = \"webdav\"\naddress = \"{}\"\n\
+                         [sync.S]\nfolders = {folders}\nmode = \"{mode}\"\n",
+                        server.url(folder)
+                    )
+                };
+                let report = bench.apply(&text("old")).await;
+                assert!(report.held.is_empty(), "{report:?}");
+                bench.run_approved("S").await;
+                bench.run_approved("S").await;
+                // An older copy that kept its times, as a server moved with
+                // rsync has: 38 of 42 files are just the same.
+                for index in 0..38 {
+                    let (old, new) = (
+                        home.join(format!("dav/old/{index}.txt")),
+                        home.join(format!("dav/new/{index}.txt")),
+                    );
+                    let time = std::fs::metadata(&old).unwrap().modified().unwrap();
+                    std::fs::copy(&old, &new).unwrap();
+                    let new = std::fs::File::options().write(true).open(new).unwrap();
+                    new.set_modified(time).unwrap();
+                }
+                let before = bench.files();
+                assert!(before.len() > 110, "{what}: {}", before.len());
+                let report = bench.follow(&text("new")).await.unwrap().unwrap();
+                assert!(report.held.is_empty(), "{report:?}");
+                let id = bench.syncs().await["S"].sync.id;
+                runs_by_themselves(&bench.core, id).await;
+                assert_eq!(bench.files(), before, "{what}");
+                bench.run_approved("S").await;
+                let now = bench.files();
+                for file in before.keys() {
+                    assert!(now.contains_key(file), "{what}: {file}");
+                }
+                bench.core.stop().await;
+            }
+        }
     });
 }
