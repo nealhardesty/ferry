@@ -62,6 +62,14 @@ android-walk: ## Everything Ferry does, on a fresh install in an emulator, again
 android-drive-walk: ## Google Drive on a fresh install in an emulator, against a stand-in for Google (DEVICE=<serial> FORM=unfolded APK=<debug file>)
 	@DEVICE="$(DEVICE)" FORM="$(FORM)" $(ANDROID_SH)/app.sh drive-walk $(APK)
 
+.PHONY: android-walk-help
+android-walk-help: ## Help in an emulator: every page, its search, its links, dark, large and wide (DEVICE=<serial> APK=<file>; uninstalls Ferry there)
+	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh help-walk $(APK)
+
+.PHONY: android-help-changes
+android-help-changes: ## Which Help pages changed on the iPhone since Android's were written from them (READ=<page>: says that one was read)
+	@python3 $(ANDROID_SH)/help_changes.py $(ROOT) $(READ)
+
 .PHONY: android-git-storage
 android-git-storage: ## The git core's tests on an emulator's shared storage: saves and ended processes meanwhile (ONLY="race kills" ROUNDS=<n> PRIVATE=1)
 	@DEVICE="$(DEVICE)" ROUNDS="$(ROUNDS)" PRIVATE="$(PRIVATE)" $(ANDROID_SH)/git-storage.sh $(ONLY)

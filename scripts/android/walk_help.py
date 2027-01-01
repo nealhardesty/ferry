@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Help (SPEC §22.5): every page opens, the search finds words, and links lead to pages and screens and back.
+
+    walk_help.py SERIAL APK PACKAGE FAILED.png PICTURES
+
+A fresh install in an emulator, and nothing else: no files, no server, no account. What the pages say is held to the
+app by the unit tests; this looks at them as a person does, also dark, with the largest text, on its side and on a
+tablet. The helpers are walk.py's. It uninstalls PACKAGE first, and puts the emulator's screen back as it was.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import walk
+from walk import Stopped, go_back, nodes, press, reach, see, shell, tap, wait, words
+
+PICTURES = sys.argv[5]
+ROOT = Path(__file__).resolve().parents[2]
+PAGES = ROOT / "android/app/src/main/assets/help"
+
+
+def title(page: str) -> str:
+    return (PAGES / f"{page}.md").read_text(encoding="utf-8").splitlines()[0].removeprefix("# ")
+
+
+def picture(name: str) -> None:
+    time.sleep(1)
+    shot = subprocess.run(["adb", "-s", walk.SERIAL, "exec-out", "screencap", "-p"], capture_output=True)
+    with open(os.path.join(PICTURES, f"{name}.png"), "wb") as file:
+        file.write(shot.stdout)
+
+
+def plain() -> None:
+    """A phone upright, in the light, with text of the usual size."""
+    shell("wm size reset; wm density reset; cmd uimode night no; settings put system font_scale 1.0")
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 0")
+    time.sleep(3)
+
+
+def is_there(text: str) -> bool:
+    return any(words(n) == text for n in nodes())
+
+
+def gone(text: str) -> None:
+    wait(f"“{text}” to be gone", lambda: not is_there(text))
+
+
+def open_help() -> None:
+    walk.tab("Settings")
+    reach("Help")
+    see("Search Help")
+
+
+def begin() -> None:
+    plain()
+    walk.fresh_install()
+
+
+def every_page() -> None:
+    open_help()
+    picture("01-help")
+    # In the order of the list, so that it is scrolled through once.
+    for page in order():
+        reach(title(page))
+        see(summary(page))
+        go_back()
+        see("Search Help")
+
+
+def order() -> list[str]:
+    source = (ROOT / "android/app/src/main/kotlin/com/roadwaffle/ferry/ui/help/HelpBook.kt").read_text(encoding="utf-8")
+    listed = [line.split('"')[1] for line in source.splitlines() if "R.drawable.ic_" in line and '("' in line]
+    if len(listed) != len(list(PAGES.glob("*.md"))):
+        raise Stopped(f"the list of pages was not understood: {listed}")
+    return listed
+
+
+def summary(page: str) -> str:
+    return (PAGES / f"{page}.md").read_text(encoding="utf-8").splitlines()[2].strip("*")
+
+
+def search() -> None:
+    for _ in range(4):
+        shell("input swipe 540 900 540 2000 200")
+    tap("Search Help")
+    walk.typed("fingerprint")
+    see(title("app-lock"))
+    picture("02-found")
+    shell("input keyevent KEYCODE_ENTER")  # puts the keyboard away
+    tap(title("vaults"))
+    see(title("vaults"))
+    # It opens at the words and not at the top.
+    see("A fingerprint or your face")
+    picture("03-found-in-page")
+    go_back()
+    see("fingerprint")
+    tap("Clear the Search")
+    see(title("connections"))
+    tap("Search Help")
+    walk.typed("submarine")
+    see("Nothing in Help matches “submarine”")
+    shell("input keyevent KEYCODE_ENTER")
+    tap("Clear the Search")
+
+
+def links() -> None:
+    """From a page to another, to a screen of Ferry, and back to where one was."""
+    tap(title("connections"))
+    tap("Open Add Location")
+    see("Windows or NAS Share (SMB)")
+    go_back()
+    tap("Files on this phone")
+    see(title("phone"))
+    see(summary("phone"))
+    go_back()
+    see(summary("connections"))
+    go_back()
+    see("Search Help")
+
+
+def from_a_screen() -> None:
+    """A screen's own link opens its page over it, at the right part, and Back leads to it again."""
+    walk.locations()
+    tap("Add Location")
+    reach("WebDAV or Nextcloud")
+    reach("Learn More in Help")
+    see("WebDAV and Nextcloud")
+    picture("04-from-a-form")
+    reach("All Help Pages")
+    see("Search Help")
+    go_back()
+    go_back()
+    see("Test Connection")
+    go_back()
+    go_back()
+    walk.tab("Syncs")
+    tap("How a sync works")
+    see(summary("sync"))
+    go_back()
+    see("No syncs yet")
+
+
+def every_look() -> None:
+    open_help()
+    shell("cmd uimode night yes")
+    picture("05-dark")
+    reach(title("connections"))
+    shell("input swipe 540 1900 540 500 300")
+    picture("06-dark-page")
+    shell("cmd uimode night no; settings put system font_scale 2.0")
+    time.sleep(3)
+    picture("07-largest-text")
+    shell("settings put system font_scale 1.0; settings put system user_rotation 1")
+    time.sleep(3)
+    picture("08-on-its-side")
+    shell("settings put system user_rotation 0")
+    go_back()
+    plain()
+    shell("wm size 2560x1600; wm density 320")
+    time.sleep(4)
+    picture("09-tablet")
+    if not is_there("Search Help"):
+        raise Stopped("Help did not stay when the window grew")
+    tap(title("browse"))
+    see(summary("browse"))
+    shell("input swipe 1280 1200 1280 300 300")
+    picture("10-tablet-page")
+    tap("Back")
+    see("Search Help")
+
+
+def main() -> int:
+    if shell("getprop ro.boot.qemu").strip() != "1":
+        print(f"ferry: {walk.SERIAL} is not an emulator, and this walk uninstalls Ferry", file=sys.stderr)
+        return 2
+    os.makedirs(PICTURES, exist_ok=True)
+    try:
+        for step in [begin, every_page, search, links, from_a_screen, every_look]:
+            name = step.__name__.replace("_", " ")
+            print(f"    {name}", flush=True)
+            try:
+                step()
+            except (Stopped, subprocess.TimeoutExpired, ValueError) as error:
+                picture("failed")
+                crash = walk.adb("logcat", "-d", "-b", "crash", "-t", "60")
+                if walk.PACKAGE in crash:
+                    print(crash, file=sys.stderr)
+                print(f"ferry: the walk of Help stopped at {name}: {error}. The screen: {PICTURES}/failed.png", file=sys.stderr)
+                return 1
+    finally:
+        plain()
+    print(f"    walked. The pictures are in {PICTURES}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
