@@ -21,6 +21,11 @@ pub const CHUNK: usize = 1024 * 1024;
 /// (ARCHITECTURE §9.1).
 pub const SMALL_READ_LIMIT: u64 = 1024 * 1024;
 
+/// The largest new file made from bytes. More than a text begins with:
+/// pages taken out of a PDF are written like this too, so that what comes
+/// out of a vault never passes through a plain file on the way.
+pub const NEW_FILE_LIMIT: u64 = 256 * 1024 * 1024;
+
 /// How this crate is set up. Every field has the default the documents
 /// give; a caller changes what it must.
 #[derive(Clone, Debug)]

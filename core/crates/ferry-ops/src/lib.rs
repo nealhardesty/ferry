@@ -133,7 +133,7 @@ pub use env::{Clock, StoreMap, Stores, system_clock};
 pub use error::{OpsError, OpsResult};
 pub use event::{EventStream, OpsEvent};
 pub use open::{OpenTask, SaveMode, SaveOutcome, SmallFile, WorkingCopy};
-pub use ops::{CHUNK, Config, Ops, SMALL_READ_LIMIT};
+pub use ops::{CHUNK, Config, NEW_FILE_LIMIT, Ops, SMALL_READ_LIMIT};
 pub use queue::{
     ClashChoice, ClashQuestion, DEVICE_FILES, Difference, DifferenceKind, ItemFailure, Job,
     JobPhase, JobProgress, JobReport, Measure, MobileDataQuestion, NAMES_NOT_KEPT, QueueSummary,
