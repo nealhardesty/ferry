@@ -192,7 +192,7 @@ def fresh_install(welcome: bool = False) -> None:
     launch()
     if not welcome:
         tap("Skip")
-        see("Browse")
+        see("Use this phone’s files")  # a narrow window and a wide one both have it
 
 
 def allow_files() -> None:
