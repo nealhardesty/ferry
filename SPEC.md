@@ -3268,7 +3268,7 @@ Decided by the owner on 2027-01-01 (D-21). On a Mac, on Linux and in Windows thr
 
 There is no desktop app with windows. Previews, media, a PDF reader and a file manager are left to what the computer already has.
 
-**Built so far:** the lock and the daemon that carries out commands (§28.2 and §28.3, without `install`). `ferry` alone in a terminal still prints help, and nothing syncs by itself yet. Nothing else in this section is built. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
+**Built so far:** the lock and the daemon that carries out commands (§28.2 and §28.3, without `install`), and the setup file with `ferry config` and `ferry secrets` (§28.4, as far as it says). `ferry` alone in a terminal still prints help, and nothing syncs by itself yet. Nothing else in this section is built. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
 
 ### 28.1 What it is for
 
@@ -3343,7 +3343,7 @@ It never runs as root. Asked to, it refuses, and says why: files would belong to
 
 ### 28.4 The setup file
 
-`$XDG_CONFIG_HOME/ferry/ferry.toml`, by default `~/.config/ferry/ferry.toml`, on a Mac too. It is meant to be read, edited by hand and kept in Git.
+`$XDG_CONFIG_HOME/ferry/ferry.toml`, by default `~/.config/ferry/ferry.toml`, on a Mac too. `FERRY_CONFIG` names another. A data folder that is given with `--data-dir` or `FERRY_DATA_DIR` has a setup of its own, `ferry.toml` in it, so that two data folders never share one by accident. `ferry config path` says which it is. It is meant to be read, edited by hand and kept in Git.
 
 ```toml
 version = 1
@@ -3356,10 +3356,11 @@ user = "sam"
 [connection.Bucket]
 kind = "s3"
 address = "s3.example.com"
+bucket = "backups"
 key_id = "EXAMPLE"
 
 [vault.Private]
-in = "Bucket:backups/private"
+in = "Bucket:private"
 unlock = "stored"                  # or "ask", the default
 
 [sync.Photos]
@@ -3379,29 +3380,44 @@ folder = "~/notes"
 when = ["change", "every 30 minutes"]
 ```
 
-- **A folder** is a path of this computer (`~/…` or `/…`), or `name:path`, where the name is a connection, a vault or a named location. On SMB and S3 the first part of the path is the share or the bucket. The first folder in the list is the first folder of the sync (README).
+- **A folder** is a path of this computer (`~/…` or `/…`), or `name:path`, where the name is a connection, a vault or a named location; these three share their names, and no name has a colon in it. `name:` is all of it. On SMB without a `share` line the first part of the path is the share. An S3 connection names its `bucket`, and the path is inside it. The first folder in the list is the first folder of the sync (README).
 - **A missing line means the default.** `ferry config show --all` prints every setting with its value.
-- **No password, key or token is ever in it.** A word that looks like one (`password`, `secret`, `token`) is refused, with the command that stores it properly.
-- **The screen and the commands change only the lines they must.** Comments, order and blank lines stay. The file is written whole to a new file and moved into place, and the version before is kept as `ferry.toml.before`.
+- **No password, key or token is ever in it.** A word that looks like one (`password`, `secret`, `token`) is refused, with the command that stores it properly, and so is an address with a password in it. What was written there is not repeated in the message.
+- **The screen and the commands change only the lines they must.** Comments, order and blank lines stay. The file is written whole to a new file and moved into place, and the version before is kept as `ferry.toml.before`. A file that is a link stays one. What was set up before there was a file is written into it by the first command that changes the setup, or by the daemon.
+- **A command that changes the setup uses the file first**, so that it works on what the person wrote. If the file has a mistake, the command is refused and nothing is done. If the file is missing or empty, it is written again from the last good one, and the command says so.
 - **If the file changed since the screen read it**, the screen reads it again and applies its one change to the new text. If the same line changed, it shows both and asks.
 
-**What the daemon does with a change** of the file, within a second or two of it being saved:
+The tables and their lines:
 
-| The file | The daemon |
+| Table | Lines |
+|---|---|
+| `[connection.NAME]` | `kind`, `address`, and by kind: `away_address`, `port`, `share`, `sign_in`, `user`, `domain`, `region`, `bucket`, `prefix`, `key_id`, `bucket_in_address`, `certificate`, `folder_id`, `public_key`, `host_key`, `folder`, `mosh`, `account` |
+| `[location.NAME]` | `folder`: a folder with a name, for use as `NAME:path` |
+| `[vault.NAME]` | `in`, `unlock` |
+| `[sync.NAME]` | `folders`, `mode`, `when`, `skip`, `conflicts` (`"keep-both"`, `"newest"`, `"first-folder"`, `"other-folder"`), `enabled`, `guard_percent`, `trash`, `trash_days`, `review_first_run`, `include_git`, `max_file_size`, the conditions (`only_on_power`, `only_on_networks`, `only_on_wifi`, `only_with_tailscale`, `not_on_low_power`), and `computers` and `not_on`: the only computers it runs on, and those it does not |
+| `[repository.NAME]` | `folder`, `when`. Checked, not yet followed (step 6 of ROADMAP §4.4) |
+| The top | `version`, `keep_wsl_running` (checked, not yet followed: step 5) |
+
+`when` is a list of `"change"`, `"change after 30 seconds"`, `"every 15 minutes"` (or hours, days), `"02:00"`, `"cron 0 3 * * 0"`, `"open"`, `"by hand"` and `"automation"`. A computer is called by the first part of its name in the network, or by what `FERRY_COMPUTER` says; `ferry config path --json` shows it.
+
+**What Ferry does with a change** of the file: the daemon within a second or two of it being saved, and without a daemon the next command:
+
+| The file | Ferry |
 |---|---|
 | Is right | Applies it. A sync that is running finishes its run with the old setup first |
-| Has a mistake anywhere | Applies none of it, goes on with the last good setup, and reports line, column and what would be right. `ferry config check` does the same without applying |
-| Is missing, or empty, and was not before | The same: goes on, and reports it. **A lost file never counts as "remove everything"** |
+| Is right, but something in it cannot be done now: a server does not answer, a disk is not plugged in, a vault is locked, a password is missing | That entry waits and is tried again; the rest is applied. `ferry config check` and `ferry daemon status` say what waits and for what |
+| Has a mistake anywhere, or cannot be read | Applies none of it, goes on with the last good setup, and reports line, column and what would be right. `ferry config check` does the same without applying, and `ferry config restore` writes the last good file again and keeps the other as `ferry.toml.before` |
+| Is missing, or sets nothing up and did before | The same: goes on, and reports it. **A lost file never counts as "remove everything"** |
 | Changes the mode or a folder of a sync that has run | That sync shows its changes and waits for approval once (§6.9, `needs_preview`) |
-| No longer has a sync | The sync is removed from Ferry. No file is touched. Put back later, its first run is a first run, which deletes nothing (P8) |
+| No longer has an entry | It is **set aside**, not removed: a sync no longer runs, and no file is touched. Put back later, it goes on where it was. A connection or vault keeps its stored password. Only `ferry sync remove`, `connection remove` and `vault remove` forget one for good |
 | Has a sync under a new name, with the same folders and mode, and the old name is gone | A rename. Its history stays |
-| Is one this computer has never seen (a copied file, a new computer) | Nothing runs yet. `ferry status` and the screen list what would start here, and one yes starts it. Choosing only some writes the `computers` line |
+| Is one this computer has never seen (a copied file, a new computer) | Nothing runs yet. `ferry status` and the screen list what would start here, and one yes starts it: `ferry config apply --yes`. Choosing only some (`--only NAME,NAME`) writes this computer into the `not_on` line of the others. A `computers` line would switch them off everywhere else |
 
 **Kept in the database instead**, because it is not setup: what each sync remembers, history, conflicts, trash, approvals, a pause, and the files told not to sync one by one (§6.14).
 
 ### 28.5 Secrets
 
-As in §24.6, the place is chosen once and said out loud, never changed silently. `ferry` picks the first that works, **names it**, and remembers it for this computer. `ferry secrets where` shows it; `ferry secrets move <place>` moves everything to another.
+As in §24.6, the place is chosen once and said out loud, never changed silently. `ferry` picks the first that works, **names it**, and remembers it for this computer. `ferry secrets list` shows it, and which password is stored or missing; `ferry secrets ask [<name>]` asks for what is missing. `ferry secrets move <place>` moves everything to another (step 5).
 
 | Order | Place | Works when |
 |---|---|---|
@@ -3518,7 +3534,7 @@ The same without a screen: `ferry setup --yes`, and then the commands.
 
 Devices stay separate; only the setup is copied.
 
-- **Computer to computer:** copy `ferry.toml`, by hand, with Git, or `ferry config export`. Then `ferry secrets ask` goes through what is missing and asks for each. `ferry config export --with-secrets` makes one file with everything instead, and asks for a passphrase to encrypt it with (§13); `--no-passphrase` leaves it readable, says so, and makes the file with mode 0600.
+- **Computer to computer:** copy `ferry.toml`, by hand, with Git, or `ferry config export`. Then `ferry config apply --yes` starts it, `ferry secrets ask` goes through what is missing and asks for each, and a computer over SSH whose key is not in the file is accepted with `ferry connection trust`. `ferry config export --with-secrets` makes one file with everything instead, and asks for a passphrase to encrypt it with (§13); `--no-passphrase` leaves it readable, says so, and makes the file with mode 0600.
 - **Phone to computer, and back:** the export of §13. `ferry config import <file>` shows what the file has, lets each item be taken or left, and adds it to `ferry.toml`. A folder of the phone has no counterpart, so its syncs ask for a folder of this computer.
 - **Google Drive** needs a client ID for each kind of device (§8.5). Whether a sign-in made on the phone can be used here with the phone's own client ID is ⚠ V-55.
 - A sync that came from elsewhere starts as a first run. It deletes nothing (P8).

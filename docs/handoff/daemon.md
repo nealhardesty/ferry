@@ -1,6 +1,6 @@
-# Handoff: the daemon (step 1 of ROADMAP §4.4, "One owner")
+# Handoff: the daemon (steps 1 and 2 of ROADMAP §4.4, "One owner" and "The setup file")
 
-What it does is SPEC §28.2 and §28.3, how it is built ARCHITECTURE §15.1 to §15.3. This is what
+What it does is SPEC §28.2 to §28.4, how it is built ARCHITECTURE §15.1 to §15.4. This is what
 somebody who goes on with it needs besides.
 
 ## What exists
@@ -13,19 +13,26 @@ somebody who goes on with it needs besides.
 | The one difference between alone and in the daemon | `ferry-cli/src/caller.rs`, the trait `Caller` |
 | Which of the two carries a command out | `run_typed` in `ferry-cli/src/main.rs` |
 | What the commands in one daemon share (vaults, secrets, device) | `ferry-cli/src/within.rs` |
+| The setup file: reading, writing, making it true | `ferry-config/src/{read,write,made}.rs`; `Keeper` in `lib.rs` ties them |
+| The setup file in commands | `App::{follow_setup,changes_setup,record}` in `ferry-cli/src/app.rs` |
+| The daemon following the file | `follow` in `ferry-cli/src/cmd/daemon.rs` |
+| `ferry config …`, `ferry secrets …` | `ferry-cli/src/cmd/{config,secrets}.rs` |
 | `ferry daemon …` | `ferry-cli/src/cmd/daemon.rs` |
 
 ## Running and testing it
 
 ```
 ferry daemon start | status | log --follow | stop
-make daemon-test       # the three crates: units, every command both ways, the daemon as processes
+make daemon-test       # the four crates: units, every command both ways, the daemon as processes
 ```
 
 - `tests/through_daemon.rs` runs `cli.rs` and `repo.rs` a second time with a daemon. A test that
   uses `common::Bench` is run both ways by adding its file there.
 - `tests/both_ways.rs` compares the output byte for byte. A new command must be among its steps.
 - `tests/command_rules.rs` refuses what a command file may not use, and says what to use instead.
+- `ferry-config`'s tests make generated edits and random damage; `tests/setup.rs` of `ferry-cli`
+  does what a person does, with the built program.
+- With `FERRY_DATA_DIR` the setup file is in that folder, so no test reaches a real one.
 - To try a command against a data folder of your own: `FERRY_DATA_DIR=/tmp/x FERRY_SECRETS=file`.
 
 A second user cannot be had in a test. By hand, in a Linux container on 2027-01-01: with the folder
@@ -41,6 +48,11 @@ repositories and history are not in it yet, and `browse` is not built: both belo
 
 ## Unfinished, on purpose
 
+- `[repository.…]` and `keep_wsl_running` are checked and not followed (steps 6 and 5).
+- `ferry config export` and `import`, `ferry secrets move`, and the keyrings of Linux are not built.
+- `ferry status` is step 3; until then `ferry daemon status` and `ferry config check` say what is
+  wrong with the file and what waits.
+- A Google Drive connection in the file names its account, and waits until that is signed in.
 - The daemon starts nothing by itself. Schedules and watching are step 3.
 - `install` and `uninstall` fail with status 8 and name step 5.
 - `daemon stop` does not wait for a whole file, only for the piece under way: the core has no "stop
@@ -62,3 +74,11 @@ repositories and history are not in it yet, and `browse` is not built: both belo
   connection ends" ended too early until both halves were kept.
 - **A daemon can be found a moment before it is ready to be stopped.** It listens for signals
   before it writes down where it is.
+- **`toml_edit` drops a byte order mark and turns CRLF into LF.** The line ends are put back.
+  Taking a table out also takes the comment above it, which may belong to something else:
+  `keep_comments` moves it on.
+- **A folder a command is typed in is known by its real name only**, while `HOME` may be a link (on a
+  Mac, every temporary folder is behind one). `App::folder_path` goes back to the name by `HOME`, or
+  the file would not say `~/`.
+- **`update_sync` refuses a new first folder that is still one of the others.** Swapping two goes:
+  take out, change, add.
