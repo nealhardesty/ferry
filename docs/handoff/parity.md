@@ -41,7 +41,7 @@ stand for several there; keep the two in agreement.
 | PDF: how much is left in the chapter | SPEC §22.10. `readingPace` counts and decides when there is enough to go by | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
 | PDF: a chapter or a link in the other pane; Notes Beside It | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
 | Show in Folder opens the folder **with the file in sight and marked**, however far down it is, and with hidden files shown for the moment if it is one; a slideshow comes to the picture, a file it does not show is shown in the list. A file that is gone is said to be no longer in the folder. Not offered for a file in a locked vault. On Android the folder opens at its top, and it is always offered | SPEC §16.2, "Show in Folder" | iPhone and iPad, 2027-01-01, branch `ios-recents` | Open |
-| A favorite that is gone is offered for removal when it is opened, as a file in Recents is | SPEC §16.2, "The next file" | iPhone and iPad, 2027-01-01, branch `ios-recents` | Open; look whether Android does |
+| A file that is gone is offered for removal from Recents or Favorites when it is opened there. On Android `rememberPathOpener` only opens the viewer, which says that it is gone (read in the code) | SPEC §16.2, "The next file" | iPhone and iPad, 2027-01-01, branch `ios-recents` | Open |
 
 ## Wanted on both, built on neither
 
