@@ -198,7 +198,8 @@ def in_a_vault() -> None:
     tap("Copy To…")
     walk.reach("Safe")
     tap("Copy Here")
-    inside = lambda: shell("find /sdcard/Ferry/Safe/d -name '*.c9r' -type f").split()
+    # The backup of a folder's ID is no file of the person's.
+    inside = lambda: shell("find /sdcard/Ferry/Safe/d -name '*.c9r' ! -name dirid.c9r -type f").split()
     wait("the copy in the vault", lambda: len(inside()) == 1)
     walk.tab("Browse")
     walk.reach("Safe")
