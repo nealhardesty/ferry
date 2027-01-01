@@ -11,11 +11,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ferry_config::{Standing, Watch};
+use ferry_daemon::by_itself::{ByItself, Parts};
 use ferry_daemon::server::Server;
 use ferry_ffi::{BuildInfo, ErrorKind};
 use ferry_wire::{ConnectError, Connection, DaemonInfo, PROTOCOL, socket};
 use serde::Serialize;
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::Notify;
 
 use crate::app::{App, ENV_COMPUTER, ENV_CONFIG, utc_offset_minutes};
 use crate::args::{Args, Flag};
@@ -35,10 +37,6 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 /// How long a daemon may take until it answers.
 const READY: Duration = Duration::from_secs(30);
-
-/// How often the distance from UTC is looked at: it changes twice a year,
-/// and when the computer travels.
-const CLOCK: Duration = Duration::from_secs(15 * 60);
 
 /// How often what had to wait in the setup file is tried again, when
 /// nothing else happens.
@@ -275,6 +273,7 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
         Arc::clone(&core),
         app.secrets,
         Arc::clone(&app.setup),
+        info.started_ms,
     ));
     if let Some(folder) = app.setup.place().file.parent() {
         // So that there is something to watch. Not being able to is no
@@ -286,6 +285,7 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
         info,
         Arc::clone(&core),
         Arc::new(Daemon(Arc::clone(&within))),
+        &within.known,
     )
     .map_err(no_socket)?;
     app.say_where(&socket);
@@ -304,19 +304,31 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
         stop.cancel();
         std::future::pending::<()>().await;
     };
-    let clock = async {
-        loop {
-            tokio::time::sleep(CLOCK).await;
-            if let Some(minutes) = utc_offset_minutes() {
-                core.set_utc_offset_minutes(minutes);
+    let setup_read = Notify::new();
+    let by_itself = async {
+        // What the setup file no longer has does not run once more.
+        setup_read.notified().await;
+        let vaults = Arc::clone(&within);
+        let parts = Parts {
+            known: Arc::clone(&within.known),
+            stated: Arc::clone(&within.device),
+            at_rest: Box::new(move || vaults.vaults.at_rest()),
+            ..Parts::of_this_computer(utc_offset_minutes)
+        };
+        match ByItself::start(&core, parts) {
+            Ok(by_itself) => by_itself.run().await,
+            Err(error) => {
+                let why = format!("no sync runs by itself: {}", Failure::from(error).code());
+                core.log_note(NAME.to_owned(), why);
+                std::future::pending::<()>().await;
             }
         }
     };
     let all_ended = tokio::select! {
         ended = server.serve(PATIENCE) => ended,
         () = asked_to_stop => true,
-        () = clock => true,
-        () = follow(&within) => true,
+        () = by_itself => true,
+        () = follow(&within, &setup_read) => true,
     };
     if !all_ended {
         core.log_note(
@@ -330,8 +342,9 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Follows the setup file (SPEC §28.4) for as long as the daemon runs.
-async fn follow(within: &Arc<Within>) {
+/// Follows the setup file (SPEC §28.4) for as long as the daemon runs, and
+/// says when it has been read for the first time.
+async fn follow(within: &Arc<Within>, read: &Notify) {
     let (core, setup) = (&within.core, &within.setup);
     let note = |text: String| core.log_note("setup".to_owned(), text);
     if setup.look() == Standing::Nothing {
@@ -361,6 +374,7 @@ async fn follow(within: &Arc<Within>) {
             }
             Err(error) => format!("not used: {}", Failure::from(error).code()),
         };
+        read.notify_one();
         if !now.is_empty() && before.as_ref() != Some(&now) {
             note(now.clone());
             before = Some(now);

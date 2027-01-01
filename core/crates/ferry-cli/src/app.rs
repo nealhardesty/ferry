@@ -9,11 +9,13 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use ferry_config::{Change, Home, Keeper, Kind, Place, Where, name_problem};
+use ferry_daemon::by_itself::AT_ONCE;
+use ferry_daemon::folders::Known;
 use ferry_daemon::lock::{self, DataLock, Holder, Tried};
 use ferry_ffi::{
     BuildInfo, ConnectionRecord, Core, CoreConfig, DeviceEnvironment, ErrorKind, Event,
     EventListener, FerryError, FileJob, FileReport, LocationKind, LocationRecord, Services,
-    StartReport, VaultStatus,
+    StartReport, Tuning, VaultStatus,
 };
 
 use ferry_wire::{ConnectError, Connection};
@@ -346,7 +348,12 @@ impl App {
             } else {
                 format!("ferry {what}")
             },
-            wait: args.number("wait")?.map_or(WAIT, Duration::from_secs),
+            wait: match args.number("wait")? {
+                Some(seconds) => Duration::from_secs(seconds),
+                // Nobody waits for a shell prompt.
+                None if args.has(crate::cmd::status::SHORT) => Duration::ZERO,
+                None => WAIT,
+            },
             since,
             lock: Mutex::new(None),
             core: OnceLock::new(),
@@ -504,7 +511,15 @@ impl App {
             secrets: self.secrets.open(&dir),
             platform_stores: Vec::new(),
         };
-        let core = Core::start(config, services).await?;
+        let tuning = Tuning {
+            max_runs: if self.winds_down_itself() {
+                AT_ONCE
+            } else {
+                Tuning::default().max_runs
+            },
+            ..Tuning::default()
+        };
+        let core = Core::start_with(config, services, tuning).await?;
         if let Some(minutes) = utc_offset_minutes() {
             core.set_utc_offset_minutes(minutes);
         }
@@ -516,8 +531,9 @@ impl App {
     /// Makes a setup file that changed true before the command looks at
     /// anything, and says so when the file is not used. Once for a command.
     async fn follow_setup(&self, core: &Arc<Core>) {
-        // These have more to say about it themselves.
-        let themselves = ["ferry config", "ferry daemon"];
+        // These have more to say about it themselves, and the last one never
+        // waits for a server.
+        let themselves = ["ferry config", "ferry daemon", "ferry status"];
         if self.looked.swap(true, Ordering::SeqCst)
             || themselves.iter().any(|name| self.what.starts_with(name))
         {
@@ -627,6 +643,20 @@ impl App {
             path = home.join(rest);
         }
         Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// Since when the daemon that carries this out runs. `None`: none does.
+    pub(crate) fn daemon_since(&self) -> Option<i64> {
+        self.within.as_ref().map(|within| within.started_ms)
+    }
+
+    /// How the folders of the syncs are kept an eye on. Without a daemon
+    /// they are not.
+    pub(crate) fn known_folders(&self) -> Known {
+        self.within
+            .as_ref()
+            .map(|within| Arc::clone(&within.known))
+            .unwrap_or_default()
     }
 
     /// What starting the core found. In a daemon only the first command

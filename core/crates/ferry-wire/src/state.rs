@@ -41,12 +41,15 @@ pub struct SyncState {
     /// Its place in the list, from 0.
     pub position: u32,
     /// Its standing (SPEC §5.8): `off`, `running`, `needs_approval`,
-    /// `waiting`, `overdue`, `due`, `scheduled` or `idle`.
+    /// `waiting`, `overdue`, `due`, `scheduled` or `idle`. What is paused
+    /// is `waiting`, for `paused`, when it is owed a run.
     pub standing: String,
     /// It is overdue, whatever else holds it.
     pub overdue: bool,
     /// What holds it, when something does.
     pub waiting_for: Option<Reason>,
+    /// Since when it is owed a run, in Unix milliseconds.
+    pub owed_since_ms: Option<i64>,
     /// The last run that ended.
     pub last_run: Option<LastRun>,
     /// When its schedule next asks for a run, in Unix milliseconds.
@@ -57,9 +60,21 @@ pub struct SyncState {
     pub conflicts: u64,
     /// Files it could not copy.
     pub problems: u64,
+    /// It is paused.
+    pub paused: Option<Paused>,
+    /// What a person should know about how its folders are kept an eye on,
+    /// in words. Empty when they are watched.
+    pub folders: Vec<String>,
     /// What needs a person, the most pressing first. Empty when nothing
     /// does.
     pub needs: Vec<Need>,
+}
+
+/// How long a sync is paused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Paused {
+    /// Until then, in Unix milliseconds. `None`: until somebody resumes it.
+    pub until_ms: Option<i64>,
 }
 
 /// A code, and the words for it where there are any.
@@ -113,8 +128,8 @@ pub struct Progress {
 /// Something that needs a person, and the command that deals with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Need {
-    /// Which kind: `approval`, `conflicts`, `vault`, `failed` or
-    /// `problems`.
+    /// Which kind: `approval`, `vault`, `sign_in`, `failed`, `conflicts`,
+    /// `problems` or `waiting`, for more than a day.
     pub kind: String,
     /// What it is, in words.
     pub words: String,
@@ -193,11 +208,14 @@ mod tests {
             standing: standing.to_owned(),
             overdue: false,
             waiting_for: None,
+            owed_since_ms: None,
             last_run: None,
             next_run_ms: None,
             progress: None,
             conflicts: 0,
             problems: 0,
+            paused: None,
+            folders: Vec::new(),
             needs: Vec::new(),
         }
     }

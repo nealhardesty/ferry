@@ -11,14 +11,17 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use ferry_ffi::{
-    Core, Event, EventListener, EventSubscription, FerryError, RunRecord, StandingState,
+    Core, Event, EventListener, EventSubscription, FerryError, RunRecord, RunResult, StandingState,
     SyncItemState, SyncOverview, SyncStanding, error_words,
 };
 use ferry_wire::State;
-use ferry_wire::state::{LastRun, Need, Progress, Reason, SyncState};
+use ferry_wire::state::{LastRun, Need, Paused, Progress, Reason, SyncState};
 use serde::Serialize;
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
+
+use crate::by_itself::sides;
+use crate::folders::{How, Known};
 
 /// The least time between two states.
 const PAUSE: Duration = Duration::from_millis(100);
@@ -48,6 +51,7 @@ struct Live {
 /// Keeps the newest state for whoever watches.
 pub(crate) struct Keeper {
     core: Arc<Core>,
+    known: Known,
     live: Mutex<Live>,
     newest: watch::Sender<Option<Arc<State>>>,
     changed: Notify,
@@ -57,9 +61,10 @@ pub(crate) struct Keeper {
 
 impl Keeper {
     /// Begins to listen to the core. Call it inside the runtime.
-    pub(crate) fn start(core: &Arc<Core>) -> Result<Arc<Self>, FerryError> {
+    pub(crate) fn start(core: &Arc<Core>, known: &Known) -> Result<Arc<Self>, FerryError> {
         let keeper = Arc::new(Self {
             core: Arc::clone(core),
+            known: Arc::clone(known),
             live: Mutex::default(),
             newest: watch::Sender::new(None),
             changed: Notify::new(),
@@ -108,7 +113,7 @@ impl Keeper {
             }
             let stale = std::mem::take(&mut self.live().stale);
             if stale {
-                match read(&self.core).await {
+                match read(&self.core, &self.known).await {
                     Ok(read) => syncs = read,
                     // Read again with the next event, or in a minute. What
                     // was there stays.
@@ -279,7 +284,15 @@ fn reason(code: &str) -> Reason {
     }
 }
 
-async fn read(core: &Core) -> Result<Vec<SyncState>, FerryError> {
+/// How every sync is, in their order, all but how far a run is. It reads
+/// what is known and asks no server.
+///
+/// # Errors
+///
+/// When the core has stopped, or its database cannot be read.
+pub async fn read(core: &Core, known: &Known) -> Result<Vec<SyncState>, FerryError> {
+    let known = known.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let pauses = core.pauses();
     let standings: HashMap<i64, SyncStanding> = core
         .sync_standings()
         .await?
@@ -292,40 +305,76 @@ async fn read(core: &Core) -> Result<Vec<SyncState>, FerryError> {
         let Some(standing) = standings.get(&overview.sync.id) else {
             continue;
         };
-        let last_run = last_run(core, &overview).await?;
-        let needs = needs(core, &overview, standing, last_run.as_ref()).await?;
+        let paused = pauses.of(overview.sync.id);
+        let away = sides(&overview)
+            .filter_map(|side| known.get(&side))
+            .find(|how| **how == How::Away)
+            .filter(|_| overview.sync.settings.enabled && !overview.running);
+        let (last_run, before) = last_runs(core, &overview).await?;
+        let needs = Needs {
+            core,
+            overview: &overview,
+            standing,
+            last_run: last_run.as_ref(),
+            before: before.as_ref(),
+            rests: paused.is_some() || away.is_some(),
+        }
+        .all()
+        .await?;
+        let mut folders: Vec<String> = sides(&overview)
+            .filter_map(|side| known.get(&side))
+            .filter(|how| **how != How::Away)
+            .filter_map(|how| how.words())
+            .collect();
+        folders.dedup();
         all.push(SyncState {
             id: overview.sync.id,
             name: overview.sync.settings.name,
             position: u32::try_from(position).unwrap_or(u32::MAX),
             standing: if overview.running {
                 word(StandingState::Running)
+            } else if away.is_some() && standing.state != StandingState::NeedsApproval {
+                word(StandingState::Waiting)
             } else {
                 word(standing.state)
             },
             overdue: standing.overdue,
-            waiting_for: standing.waiting_for.as_deref().map(reason),
+            waiting_for: match away {
+                Some(how) => Some(Reason {
+                    code: "folder_away".to_owned(),
+                    words: how.words(),
+                }),
+                None => standing.waiting_for.as_deref().map(reason),
+            },
+            owed_since_ms: standing.owed_since_ms,
             last_run: last_run.map(described),
             next_run_ms: standing.next_run_ms,
             progress: None,
             conflicts: overview.open_conflicts,
             problems: overview.issues,
+            paused: paused.map(|pause| Paused {
+                until_ms: pause.until_ms,
+            }),
+            folders,
             needs,
         });
     }
     Ok(all)
 }
 
-/// The last run that ended: the newest one may be under way.
-async fn last_run(core: &Core, overview: &SyncOverview) -> Result<Option<RunRecord>, FerryError> {
+/// The last run that ended, the newest one may be under way; and the one
+/// before it, where that matters.
+async fn last_runs(
+    core: &Core,
+    overview: &SyncOverview,
+) -> Result<(Option<RunRecord>, Option<RunRecord>), FerryError> {
     match &overview.last_run {
-        Some(run) if run.ended_ms.is_none() => Ok(core
-            .sync_runs(overview.sync.id, None, 2)
-            .await?
-            .runs
-            .into_iter()
-            .find(|run| run.ended_ms.is_some())),
-        last => Ok(last.clone()),
+        Some(run) if run.ended_ms.is_none() || overview.issues > 0 => {
+            let runs = core.sync_runs(overview.sync.id, None, 3).await?.runs;
+            let mut ended = runs.into_iter().filter(|run| run.ended_ms.is_some());
+            Ok((ended.next(), ended.next()))
+        }
+        last => Ok((last.clone(), None)),
     }
 }
 
@@ -353,69 +402,166 @@ fn counted(count: u64, one: &str, several: &str) -> String {
     }
 }
 
-/// What of a sync needs a person, with the command for each (SPEC §28.8).
-async fn needs(
-    core: &Core,
-    overview: &SyncOverview,
-    standing: &SyncStanding,
-    last_run: Option<&RunRecord>,
-) -> Result<Vec<Need>, FerryError> {
-    let name = overview.sync.settings.name.as_str();
-    let mut needs = Vec::new();
-    let mut need = |kind: &str, words: String, command: &[&str]| {
-        needs.push(Need {
-            kind: kind.to_owned(),
-            words,
-            command: command.iter().map(|word| (*word).to_owned()).collect(),
+/// After how long something that waits needs a person (SPEC §28.8).
+const TOO_LONG_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// What the needs of one sync are read from.
+struct Needs<'a> {
+    core: &'a Core,
+    overview: &'a SyncOverview,
+    standing: &'a SyncStanding,
+    last_run: Option<&'a RunRecord>,
+    before: Option<&'a RunRecord>,
+    /// It is paused, or a disk is away: it clears by itself, or when its
+    /// person wants.
+    rests: bool,
+}
+
+fn need(kind: &str, words: String, command: &[&str]) -> Need {
+    Need {
+        kind: kind.to_owned(),
+        words,
+        command: command.iter().map(|word| (*word).to_owned()).collect(),
+    }
+}
+
+/// The words for a code, or the code.
+fn words_or(code: &str) -> String {
+    error_words(code.to_owned()).unwrap_or_else(|| code.to_owned())
+}
+
+/// Whether a code says that a server wants another sign-in.
+fn is_sign_in(code: &str) -> bool {
+    code.strip_prefix("store.")
+        .unwrap_or(code)
+        .split([':', '.'])
+        .next()
+        == Some("auth")
+}
+
+impl Needs<'_> {
+    /// What of a sync needs a person, the most pressing first, with the
+    /// command for each (SPEC §28.8).
+    async fn all(&self) -> Result<Vec<Need>, FerryError> {
+        let (overview, standing) = (self.overview, self.standing);
+        let name = overview.sync.settings.name.as_str();
+        let mut needs = Vec::new();
+        if standing.state == StandingState::NeedsApproval {
+            let why = self
+                .core
+                .pending_approval_detail(overview.sync.id)
+                .await?
+                .map(|pending| {
+                    pending
+                        .guards
+                        .into_iter()
+                        .map(|stopped| stopped.guard.message)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                })
+                .filter(|why| !why.is_empty())
+                .unwrap_or_else(|| "needs approval".to_owned());
+            needs.push(need("approval", why, &["sync", "plan", name]));
+        }
+        needs.extend(self.stuck().await?);
+        if overview.open_conflicts > 0 {
+            let words = counted(overview.open_conflicts, "conflict", "conflicts");
+            needs.push(need("conflicts", words, &["sync", "conflicts", name]));
+        }
+        // Once is no reason: a file that was being written is taken by the
+        // next run.
+        let with_problems = |run: Option<&RunRecord>| {
+            run.is_some_and(|run| run.result == Some(RunResult::DoneWithIssues))
+        };
+        if overview.issues > 0
+            && with_problems(self.last_run)
+            && with_problems(self.before)
+            && let Some(run) = self.last_run
+        {
+            let words = format!(
+                "{} could not be copied",
+                counted(overview.issues, "file", "files")
+            );
+            let run = run.id.to_string();
+            let command = ["sync", "history", name, "--run", &run];
+            needs.push(need("problems", words, &command));
+        }
+        Ok(needs)
+    }
+
+    /// What keeps the sync from running, if a person must do something
+    /// about it. One thing: the others follow from it.
+    async fn stuck(&self) -> Result<Option<Need>, FerryError> {
+        let name = self.overview.sync.settings.name.as_str();
+        let waits = self.standing.waiting_for.as_deref();
+        let failed = self.last_run.filter(|run| {
+            run.result == Some(RunResult::Failed)
+                // Stopped by a person: nobody needs to be told.
+                && run.detail.as_deref() != Some("cancelled")
+                // Its folder went away under it: it waits for that.
+                && !(self.rests && run.error_code.as_deref() == Some("not_found"))
         });
-    };
-    if standing.state == StandingState::NeedsApproval {
-        let why = core
-            .pending_approval_detail(overview.sync.id)
-            .await?
-            .map(|pending| {
-                pending
-                    .guards
-                    .into_iter()
-                    .map(|stopped| stopped.guard.message)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })
-            .filter(|why| !why.is_empty())
-            .unwrap_or_else(|| "needs approval".to_owned());
-        need("approval", why, &["sync", "plan", name]);
+        let failed_by = failed.and_then(|run| run.error_code.as_deref());
+        if let Some(code) = waits.filter(|code| code.starts_with("locked")) {
+            return Ok(Some(need("vault", words_or(code), &["sync", "run", name])));
+        }
+        if let Some(code) = waits
+            .into_iter()
+            .chain(failed_by)
+            .find(|code| is_sign_in(code))
+        {
+            let connection = self.connection().await?;
+            let mut command = vec!["secrets", "ask"];
+            command.extend(connection.as_deref());
+            return Ok(Some(need("sign_in", words_or(code), &command)));
+        }
+        if failed.is_some() {
+            let words = failed_by.map_or_else(|| "the last run failed".to_owned(), words_or);
+            return Ok(Some(need("failed", words, &["sync", "history", name])));
+        }
+        let since = self.standing.owed_since_ms;
+        if let (Some(code), Some(since), false) = (waits, since, self.rests) {
+            let days = (crate::now_ms() - since) / TOO_LONG_MS;
+            if days >= 1 {
+                let days = counted(days.unsigned_abs(), "day", "days");
+                let words = format!("waiting for {days}: {}", words_or(code));
+                return Ok(Some(need("waiting", words, &["sync", "run", name])));
+            }
+        }
+        Ok(None)
     }
-    if let Some(code) = standing
-        .waiting_for
-        .as_deref()
-        .filter(|code| code.starts_with("locked"))
-    {
-        let words = error_words(code.to_owned()).unwrap_or_else(|| code.to_owned());
-        need("vault", words, &["sync", "run", name]);
+
+    /// The connection the sync uses, by name, when it is only one.
+    async fn connection(&self) -> Result<Option<String>, FerryError> {
+        let locations = self.core.locations().await?;
+        let mut used: Vec<i64> = sides(self.overview)
+            .filter_map(|side| locations.iter().find(|location| location.id == side))
+            .filter_map(|location| location.connection_id)
+            .collect();
+        used.sort_unstable();
+        used.dedup();
+        let &[only] = used.as_slice() else {
+            return Ok(None);
+        };
+        let connections = self.core.connections().await?;
+        Ok(connections
+            .into_iter()
+            .find(|connection| connection.id == only)
+            .map(|connection| connection.name))
     }
-    if overview.open_conflicts > 0 {
-        let words = counted(overview.open_conflicts, "conflict", "conflicts");
-        need("conflicts", words, &["sync", "conflicts", name]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_sign_in_is_known_by_its_code() {
+        for code in ["auth", "store.auth", "auth:target", "store.auth.expired"] {
+            assert!(is_sign_in(code), "{code}");
+        }
+        for code in ["store.unreachable", "authority", "git.auth"] {
+            assert!(!is_sign_in(code), "{code}");
+        }
     }
-    if let Some(run) = last_run
-        && run.result == Some(ferry_ffi::RunResult::Failed)
-        // Stopped by a person: nobody needs to be told.
-        && run.detail.as_deref() != Some("cancelled")
-    {
-        let words = run
-            .error_code
-            .clone()
-            .map(|code| error_words(code.clone()).unwrap_or(code))
-            .unwrap_or_else(|| "the last run failed".to_owned());
-        need("failed", words, &["sync", "history", name]);
-    }
-    if overview.issues > 0 {
-        let words = format!(
-            "{} could not be copied",
-            counted(overview.issues, "file", "files")
-        );
-        let run = last_run.map(|run| run.id.to_string()).unwrap_or_default();
-        need("problems", words, &["sync", "history", name, "--run", &run]);
-    }
-    Ok(needs)
 }

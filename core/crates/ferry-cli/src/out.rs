@@ -173,6 +173,31 @@ pub(crate) fn size(bytes: u64) -> String {
     format!("{value:.1} {}", UNITS[unit])
 }
 
+/// How long something takes or took, as people say it: `1 hour 30 minutes`,
+/// `12 days`.
+pub(crate) fn lasting(ms: i64) -> String {
+    const UNITS: [(i64, &str); 3] = [(1440, "day"), (60, "hour"), (1, "minute")];
+    let count = |count: i64, unit: &str| {
+        let s = if count == 1 { "" } else { "s" };
+        format!("{count} {unit}{s}")
+    };
+    // A pause of two hours has lost some milliseconds when it is shown.
+    let minutes = (ms + 30_000) / 60_000;
+    let Some(at) = UNITS.iter().position(|(length, _)| minutes >= *length) else {
+        return "less than a minute".to_owned();
+    };
+    let (length, unit) = UNITS[at];
+    let (whole, rest) = (minutes / length, minutes % length);
+    let text = count(whole, unit);
+    match UNITS.get(at + 1) {
+        // Nobody asks after the hours of twelve days.
+        Some((smaller, unit)) if whole < 3 && rest >= *smaller => {
+            format!("{text} {}", count(rest / smaller, unit))
+        }
+        _ => text,
+    }
+}
+
 /// Unix milliseconds as `2026-12-22 14:03:07` in UTC. Hand-written so the
 /// tool needs no calendar crate (days-from-civil, Howard Hinnant's public
 /// domain algorithm, run backwards).

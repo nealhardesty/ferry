@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ferry_config::Keeper;
 use ferry_daemon::call::Call;
+use ferry_daemon::folders::Known;
 use ferry_daemon::server::Commands;
 use ferry_ffi::{Core, StartReport};
 use tokio::sync::Notify;
@@ -27,18 +28,29 @@ pub(crate) struct Within {
     /// Held by a command that states the device's circumstances (`ferry
     /// due --network …`), so that two never state different ones.
     pub device: Arc<tokio::sync::Mutex<()>>,
+    /// When the daemon started, in Unix milliseconds.
+    pub started_ms: i64,
+    /// How the folders of the syncs are kept an eye on.
+    pub known: Known,
     /// Somebody has been told what the start found.
     told: AtomicBool,
 }
 
 impl Within {
-    pub(crate) fn new(core: Arc<Core>, secrets: Choice, setup: Arc<Keeper>) -> Self {
+    pub(crate) fn new(
+        core: Arc<Core>,
+        secrets: Choice,
+        setup: Arc<Keeper>,
+        started_ms: i64,
+    ) -> Self {
         Self {
             vaults: Vaults::new(Arc::clone(&core)),
             core,
             secrets,
             setup,
             device: Arc::default(),
+            started_ms,
+            known: Known::default(),
             told: AtomicBool::new(false),
         }
     }
@@ -122,7 +134,8 @@ impl Commands for Daemon {
 /// go when it ends (SPEC §24.6). Here the core outlives the command, so the
 /// commands that use a vault are counted, and it is locked when the last of
 /// them ends. When no command runs at all every vault is locked, whoever
-/// opened it.
+/// opened it. Only a sync that runs by itself may be using one at that
+/// moment: then they are locked when it has ended ([`Vaults::at_rest`]).
 pub(crate) struct Vaults {
     core: Arc<Core>,
     open: Mutex<Open>,
@@ -159,7 +172,16 @@ impl Vaults {
     fn command_ends(&self) {
         let mut open = self.open();
         open.commands -= 1;
-        if open.commands == 0 {
+        self.lock_unused(&open);
+    }
+
+    /// No sync is running any more.
+    pub(crate) fn at_rest(&self) {
+        self.lock_unused(&self.open());
+    }
+
+    fn lock_unused(&self, open: &Open) {
+        if open.commands == 0 && self.core.running_syncs().is_empty() {
             // While the count is held, so that no command begins between.
             self.core.lock_all_vaults();
         }
@@ -195,8 +217,10 @@ impl Vaults {
             *used -= 1;
             if *used == 0 {
                 open.used.remove(&vault_id);
-                // An error means that the vault was removed from Ferry.
-                let _ = self.core.lock_vault(vault_id);
+                if self.core.running_syncs().is_empty() {
+                    // An error means that the vault was removed from Ferry.
+                    let _ = self.core.lock_vault(vault_id);
+                }
             }
         }
         drop(open);

@@ -256,7 +256,7 @@ pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
     ),
     (
         EXIT_NO_DAEMON,
-        "'ferry daemon status': no daemon is running",
+        "no daemon is running: 'ferry daemon status', or 'ferry status' with syncs that need one",
     ),
     (130, "canceled"),
 ];

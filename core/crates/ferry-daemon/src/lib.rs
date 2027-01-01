@@ -6,17 +6,23 @@
 //!   with the same functions that run without a daemon.
 //! * [`call`]: one such command's output, questions and input.
 //! * [`state`]: how every sync is, made from the core's events.
+//! * [`by_itself`]: runs the syncs when they are due, with nobody there.
+//! * [`folders`]: being told of changes in this computer's folders.
+//! * [`system`]: what differs by system.
 //!
 //! Nothing in the core knows that it runs in a daemon.
 
 // The lints are relaxed for tests only: a test may unwrap.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod by_itself;
 pub mod call;
+pub mod folders;
 pub mod lock;
 mod outbox;
 pub mod server;
-mod state;
+pub mod state;
+pub mod system;
 
 /// The time now, in Unix milliseconds.
 #[must_use]

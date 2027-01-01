@@ -96,6 +96,10 @@ pub(crate) use action;
 /// `src/cmd/<name>.rs` with a `COMMAND`, name the module in `cmd/mod.rs`,
 /// and add one line here.**
 pub(crate) const COMMANDS: &[&Command] = &[
+    &cmd::status::COMMAND,
+    &cmd::why::COMMAND,
+    &cmd::pause::COMMAND,
+    &cmd::resume::COMMAND,
     &cmd::doctor::COMMAND,
     &cmd::config::COMMAND,
     &cmd::secrets::COMMAND,

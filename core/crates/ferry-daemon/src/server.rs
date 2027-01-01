@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::call::{Call, Caller};
+use crate::folders::Known;
 use crate::outbox::Outbox;
 use crate::state::Keeper;
 
@@ -59,7 +60,7 @@ struct Shared {
 
 impl Server {
     /// Listens at `socket` for this user. Hold the lock on the data folder
-    /// before calling this.
+    /// before calling this. `known` is how the folders are kept an eye on.
     ///
     /// # Errors
     ///
@@ -69,6 +70,7 @@ impl Server {
         info: DaemonInfo,
         core: Arc<Core>,
         commands: Arc<dyn Commands>,
+        known: &Known,
     ) -> std::io::Result<Self> {
         let _inside = ferry_ffi::runtime::handle()
             .map_err(std::io::Error::other)?
@@ -77,7 +79,7 @@ impl Server {
             listener: Listener::bind(socket, this_user())?,
             shared: Arc::new(Shared {
                 info,
-                state: Keeper::start(&core).map_err(std::io::Error::other)?,
+                state: Keeper::start(&core, known).map_err(std::io::Error::other)?,
                 core,
                 commands,
                 turns: Semaphore::new(AT_ONCE),
