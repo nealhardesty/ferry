@@ -299,6 +299,8 @@ def options() -> None:
     reach("Skip Large Files")
     press(see("Larger than 10 MB", part=True))
     see("Larger than 10 MB", part=True)
+    shell("input swipe 540 1700 540 700 400")  # at the edge of the screen a tap is the system's
+    time.sleep(1)
     reach("Ask Before Removing Many Files")
     tap("More than 25% of a folder, and more than 10 files")
     see("More than 25% of a folder, and more than 10 files")
