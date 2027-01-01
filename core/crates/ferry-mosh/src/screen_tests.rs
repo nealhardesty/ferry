@@ -54,6 +54,22 @@ fn what_the_server_sends_is_understood() {
     assert_eq!(s.rows[0][0].style, style);
 }
 
+/// DEC's manual (CUU, CUD): the margin stops the cursor, unless the cursor
+/// is beyond it already; then the edge of the screen does.
+#[test]
+fn moving_up_and_down_stops_at_the_margins() {
+    for (from, step, to) in [
+        (5, "4A", 1),
+        (1, "4A", 0),
+        (3, "4A", 1),
+        (1, "7B", 3),
+        (5, "7B", 7),
+    ] {
+        let s = screen(9, 8, &format!("\x1b[2;4r\x1b[{from};1H\x1b[{step}"));
+        assert_eq!(s.row, to, "{step} from {from}");
+    }
+}
+
 #[test]
 fn a_mark_stays_on_its_character() {
     let s = screen(4, 2, "abe\u{301}日\u{200d}x");
@@ -224,7 +240,14 @@ proptest! {
         // server, asked, does not.
         let a = a.replace('\x08', "").replace('\n', "\r\n");
         // And it scrolls a region for a cursor standing above it.
-        let a = a.replace("\x1bM", "");
+        let mut a = a.replace("\x1bM", "");
+        // Nor does it stop at a region's margin when it comes from outside.
+        if a.contains('r') {
+            for n in 1..5 {
+                a = a.replace(&format!("\x1b[{n}A"), "");
+                a = a.replace(&format!("\x1b[{n}B"), "");
+            }
+        }
         let mut theirs = other_terminal();
         theirs.process(a.as_bytes());
         same_as_vt100(&screen(COLUMNS, ROWS, &a), theirs.screen(), false)?;

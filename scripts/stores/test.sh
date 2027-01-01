@@ -61,7 +61,7 @@ case ",$features," in *,smb,*)
 esac
 case ",$features," in *,ssh,*)
     for port in "$FERRY_TEST_SSH_PORT" "$FERRY_TEST_SSH_PLAIN_PORT" "$FERRY_TEST_SSH_FILES_PORT" \
-        "$FERRY_TEST_SSH_FULL_PORT" "$FERRY_TEST_SSH_ASK_PORT"; do
+        "$FERRY_TEST_SSH_FULL_PORT" "$FERRY_TEST_SSH_ASK_PORT" "$FERRY_TEST_SSH_DROPBEAR_PORT" "$FERRY_TEST_SSH_NOFILES_PORT"; do
         reachable "$FERRY_TEST_SSH_HOST" "$port" || missing="$missing SSH($FERRY_TEST_SSH_HOST:$port)"
     done ;;
 esac
@@ -83,6 +83,13 @@ case ",$features," in *,ssh,*)
     echo "==> A sync, and the boundary, against the SSH servers"
     cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-engine \
         --test sync_ssh -- --nocapture
+    cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-ffi \
+        --lib ssh::live -- --nocapture --test-threads=1
+    # All of it again with Dropbear where OpenSSH was.
+    echo "==> The same against Dropbear"
+    export FERRY_TEST_SSH_PORT="$FERRY_TEST_SSH_DROPBEAR_PORT"
+    cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-store \
+        --features "$features" --test ssh -- --include-ignored --test-threads=1
     cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-ffi \
         --lib ssh::live -- --nocapture --test-threads=1 ;;
 esac

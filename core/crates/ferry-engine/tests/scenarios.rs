@@ -307,6 +307,8 @@ struct Shape {
     /// side (SPEC §6.14). Decided from the seed alone, so that the other
     /// seeds, those in [`ONCE_FAILED`] among them, play as they did.
     skips: bool,
+    /// The folder that is another disk. From the seed alone as well.
+    other_disk: Option<&'static str>,
 }
 
 fn abilities(rng: &mut Rng) -> Abilities {
@@ -371,6 +373,11 @@ impl Shape {
             remote: seed.is_multiple_of(3),
             review: seed % 5 == 4,
             skips: matches!(seed % 4, 0 | 3),
+            other_disk: match seed % 10 {
+                2 => Some("d2"),
+                7 => Some("d1/sub"),
+                _ => None,
+            },
         }
     }
 }
@@ -594,6 +601,13 @@ impl Driver {
         // specification's rule and not what these histories are about.
         for (i, target) in w.targets.iter().enumerate() {
             target.advance_clock(2_500 + 10_000_000 * (i as i64 + 1));
+        }
+        // One seed in five: a folder on every side is another disk, as a
+        // mounted one is, and nothing can be renamed into it or out of it.
+        if let Some(folder) = shape.other_disk {
+            for store in std::iter::once(&w.hub).chain(&w.targets) {
+                store.set_other_disk(Some(&p(folder)));
+            }
         }
         Self {
             mode: shape.mode,

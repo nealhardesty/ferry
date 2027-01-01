@@ -444,12 +444,12 @@ async fn full_screen_programs_over_a_bad_line() {
     }
     app.agrees(&computer, "vim after changes").await;
     app.type_text(":q!\r");
-    // vim drops what is typed while it leaves.
-    app.wait("the prompt", ms(10_000), |app| {
-        !app.text().contains("row 1 of")
+    // vim drops what is typed while it leaves, however long that takes: only
+    // the shell's next prompt says that it is gone.
+    app.wait("the prompt", ms(20_000), |app| {
+        app.text().trim_end().ends_with('$')
     })
     .await;
-    sleep(ms(500)).await;
     app.type_text("less f\r");
     app.wait_for("row 1 of").await;
     app.type_text("   b/27\r");

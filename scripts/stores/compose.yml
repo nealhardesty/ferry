@@ -32,6 +32,9 @@ name: ferry-stores
 x-ssh: &ssh
   image: ferry-stores-ssh
   build: ./ssh
+  # A second disk inside the home folder, as a Raspberry Pi has one on USB.
+  tmpfs:
+    - /home/ferry/disks/usb:size=256m,uid=1000,gid=1000,mode=0755
   healthcheck:
     test: ["CMD", "nc", "-z", "127.0.0.1", "22"]
     interval: 2s
@@ -227,6 +230,26 @@ services:
       - "127.0.0.1:11026:22"
     environment:
       MOSH: "no"
+
+  ssh-dropbear:
+    <<: *ssh
+    command: []
+    ports:
+      - "127.0.0.1:11027:22"
+      - "127.0.0.1:60021-60040:60021-60040/udp"
+    environment:
+      SERVER: dropbear
+      MOSH: "60021:60040"
+
+  # OpenWrt as it comes: a terminal, and no file server.
+  ssh-nofiles:
+    <<: *ssh
+    command: []
+    ports:
+      - "127.0.0.1:11028:22"
+    environment:
+      SERVER: dropbear
+      SFTP: "no"
 
 volumes:
   s3:

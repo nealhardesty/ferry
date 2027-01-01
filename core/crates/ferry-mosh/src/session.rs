@@ -665,6 +665,11 @@ impl Session {
         self.clip.as_deref().and_then(decoded)
     }
 
+    /// Whether the probe of widths has ended.
+    pub(crate) fn probed(&self) -> bool {
+        self.widths.probed
+    }
+
     /// A screen in another size than the app's terminal has by now is held
     /// back for a while: the one in the new size is on its way.
     fn holding(&self, now: Duration) -> Option<Duration> {

@@ -267,6 +267,7 @@ async fn a_sync_with_a_computer_over_ssh() {
     for (name, what) in [
         ("FERRY_TEST_SSH_PORT", "OpenSSH"),
         ("FERRY_TEST_SSH_PLAIN_PORT", "without its additions"),
+        ("FERRY_TEST_SSH_DROPBEAR_PORT", "Dropbear"),
     ] {
         let port = optional(name).unwrap().parse().unwrap();
         a_sync_with(&host, port, what).await;

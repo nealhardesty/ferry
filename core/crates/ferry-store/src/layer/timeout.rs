@@ -18,12 +18,28 @@ use crate::store::{
     WriteOptions,
 };
 
+tokio::task_local! {
+    /// The last moment the call under way is known to have moved on.
+    static AT_WORK: Arc<Mutex<Instant>>;
+}
+
+/// Said by a store in the middle of one call that is as long as a file is
+/// large, such as a copy the server makes by itself, whenever it has got
+/// further. The allowance begins anew.
+#[cfg_attr(not(feature = "ssh"), allow(dead_code))]
+pub(crate) fn still_moving() {
+    let _ = AT_WORK.try_with(|last| {
+        *last.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    });
+}
+
 /// Fails a request that makes no progress for too long.
 ///
 /// *No progress*, not *too slow*: a large transfer may take an hour, and
 /// that is fine as long as bytes keep moving.
 ///
-/// * A plain call must answer within the allowance.
+/// * A plain call must answer within the allowance, or get further within
+///   it where the store can say so ([`still_moving`]).
 /// * A listing or a read must open within it, and then each next entry or
 ///   chunk must arrive within it.
 /// * A write must keep taking bytes from its body: the allowance restarts
@@ -50,10 +66,37 @@ impl Timeout {
         Self { inner, allowance }
     }
 
-    async fn within<T>(&self, path: &RelPath, call: impl Future<Output = Result<T>>) -> Result<T> {
-        match tokio::time::timeout(self.allowance, call).await {
-            Ok(result) => result,
-            Err(_) => Err(Error::timeout(self.allowance).with_path(path)),
+    pub(super) async fn within<T>(
+        &self,
+        path: &RelPath,
+        call: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let last = Arc::new(Mutex::new(Instant::now()));
+        let call = AT_WORK.scope(Arc::clone(&last), call);
+        self.while_it_moves(path, &last, call).await
+    }
+
+    /// Waits for `call` until the allowance has passed since `last`, which
+    /// whoever makes progress moves on.
+    async fn while_it_moves<T>(
+        &self,
+        path: &RelPath,
+        last: &Mutex<Instant>,
+        call: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        tokio::pin!(call);
+        loop {
+            let deadline = *last.lock().unwrap_or_else(PoisonError::into_inner) + self.allowance;
+            tokio::select! {
+                biased;
+                result = &mut call => return result,
+                () = tokio::time::sleep_until(deadline) => {
+                    let moved = *last.lock().unwrap_or_else(PoisonError::into_inner) + self.allowance;
+                    if moved <= deadline {
+                        return Err(Error::timeout(self.allowance).with_path(path));
+                    }
+                }
+            }
         }
     }
 
@@ -113,20 +156,7 @@ impl Store for Timeout {
             }))
         });
         let write = self.inner.write(path, body, options);
-        tokio::pin!(write);
-        loop {
-            let deadline = *last.lock().unwrap_or_else(PoisonError::into_inner) + self.allowance;
-            tokio::select! {
-                biased;
-                result = &mut write => return result,
-                () = tokio::time::sleep_until(deadline) => {
-                    let moved = *last.lock().unwrap_or_else(PoisonError::into_inner) + self.allowance;
-                    if moved <= deadline {
-                        return Err(Error::timeout(self.allowance).with_path(path));
-                    }
-                }
-            }
-        }
+        self.while_it_moves(path, &last, write).await
     }
     async fn create_dir(&self, path: &RelPath) -> Result<()> {
         self.within(path, self.inner.create_dir(path)).await

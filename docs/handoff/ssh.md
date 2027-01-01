@@ -95,3 +95,27 @@ key we have. Everything learned is written in `docs/handoff/ssh-mosh.md` with ho
 
 `ferry-mosh` knows nothing of SSH or of files: it is given an address, a port, a key and a socket, and gives bytes for a terminal. `ferry-ffi` starts
 `mosh-server` over the SSH connection and hands it over. When there is no `mosh-server`, or its UDP port does not answer, Ferry uses SSH and says so once.
+
+## What exists, 2027-01-01
+
+The core, on the branch `ssh`: the store, the keys, signing in, the connection test, terminals over SSH and over mosh, and the command line. What it does is
+SPEC §8.12, how it is built ARCHITECTURE §7.10. No app is in this part.
+
+**Running it.** `make stores-up`, then `make test-ssh`: the store, a sync, and the API with its terminals. `make ssh-test` needs no server: it has a computer of
+its own that dies at every request in turn. `make test-mosh` is the mosh client alone (six minutes). By hand:
+`ferry connection add --kind ssh --host … --user …` shows the computer's fingerprint and saves nothing; the same with `--host-key SHA256:…` saves it.
+
+**Measured** on an M4 Pro against OpenSSH in a container, loopback, debug build: 128 MiB written in 0.9 s, read in 1.3 s, copied by the computer in
+0.4 s; 10,000 files listed in 46 ms, the first after 2 ms; a first sync of 506 files (20 MB) in 1.0 to 3.2 s over several runs, and a run with nothing to do in
+30 to 54 ms. A sync whose connection is cut gives up after about 38 s of trying again. A real network was not measured.
+
+**Surprises** are in SPEC §27. One more: `mosh-server` starts its program before the client has come, and the probe of widths reads the terminal. Text typed while
+connecting would be taken for the terminal's answer, so it is held back until the
+probe says it is done (`Client::probed`), five seconds at most.
+
+**Not done, or not tried:**
+
+- A phone, a mobile network, an app in the background, IPv6, and any server but OpenSSH 10 and Dropbear 2025.88 on Alpine:
+  no NAS, no Windows, no Mac.
+- Certificates, a jump host, an SSH agent, forwarding, and a sign-in that asks for two things.
+- Mosh's status of the shell at its end is not known, and a session does not go on after the app was ended.

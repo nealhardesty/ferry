@@ -11,6 +11,7 @@ mod ops;
 mod prepare;
 mod skip;
 
+pub use apply::move_file;
 pub use handoff::{Handoff, HandoffClaim, Settled};
 
 use std::collections::HashSet;

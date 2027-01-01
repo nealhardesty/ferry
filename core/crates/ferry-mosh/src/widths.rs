@@ -16,15 +16,20 @@ use unicode_width::UnicodeWidthChar;
 /// session's clipboard text under a name of Ferry's own. The client takes it
 /// from there and never shows or passes it on. It costs the start about a
 /// tenth of a second, half a second where the terminal does not answer, and
-/// needs nothing but `sh`, `stty`, `dd`, `tr` and `base64`. Without it the
-/// client counts with today's table.
+/// needs nothing but `sh`, `stty`, `dd`, `tr` and `base64`; without the last
+/// (OpenWrt) it says only that it is done. Without the probe the client
+/// counts with today's table.
+///
+/// While it runs it reads the terminal, and would take typed text for the
+/// terminal's answers: wait for [`Client::probed`](crate::Client::probed)
+/// before the first [`send`](crate::Client::send).
 pub const WIDTH_PROBE: &str = concat!(
     r#"s=$(stty -g 2>/dev/null) && { stty raw -echo min 0 time 5; "#,
     r#"for c in 247\\220 245\\260 245\\261 253\\220 253\\240 253\\250 253\\251 253\\252; "#,
     r#"do printf "\r\\360\\237\\$c\033[6n"; done; "#,
     r#"w=$(dd bs=1 count=48 2>/dev/null | tr -dc '0-9;R' | tr 'R' ' '); stty "$s"; "#,
     r#"w=$(for x in $w; do printf %s "${x#*;}"; done); "#,
-    r#"printf '\r\033[K\033]52;c;%s\007' "$(printf 'ferry-widths:%s' "$w" | base64)"; }; "#
+    r#"printf '\r\033[K\033]52;c;%s\007' "$(printf 'ferry-widths:%s' "$w" | base64 2>/dev/null || echo ZmVycnktd2lkdGhzOg==)"; }; "#
 );
 
 /// What the clipboard text of [`WIDTH_PROBE`] begins with.
@@ -204,11 +209,16 @@ const PROBED: [u8; 8] = [10, 11, 12, 13, 14, 15, 16, 17];
 pub(crate) struct Widths {
     /// The version of Unicode the server counts by.
     version: u8,
+    /// Whether the probe has ended, with an answer or without.
+    pub(crate) probed: bool,
 }
 
 impl Default for Widths {
     fn default() -> Self {
-        Self { version: NEWEST }
+        Self {
+            version: NEWEST,
+            probed: false,
+        }
     }
 }
 
@@ -228,10 +238,14 @@ impl Widths {
             })
             .collect();
         let Some(wide) = wide.filter(|w| w.len() == PROBED.len()) else {
-            return Some(Self::default());
+            return Some(Self {
+                probed: true,
+                ..Self::default()
+            });
         };
         let known = wide.iter().take_while(|w| **w).count();
         Some(Self {
+            probed: true,
             version: known.checked_sub(1).map_or(PROBED[0] - 1, |i| PROBED[i]),
         })
     }
@@ -285,11 +299,18 @@ mod tests {
         let debian = Widths::from_probe("ferry-widths:33333111").unwrap();
         assert_eq!((debian.of('\u{1FAE0}'), debian.of('\u{1FAE8}')), (2, 1));
         let newest = Widths::from_probe("ferry-widths:33333333\n").unwrap();
-        assert_eq!(newest, Widths::default());
+        assert_eq!(newest.version, NEWEST);
+        assert!(newest.probed && !Widths::default().probed);
         let old = Widths::from_probe("ferry-widths:22222222").unwrap();
         assert_eq!((old.of('\u{1F9D0}'), old.of('\u{1F600}')), (1, 2));
         for odd in ["ferry-widths:", "ferry-widths:3", "ferry-widths:3333333x"] {
-            assert_eq!(Widths::from_probe(odd), Some(Widths::default()));
+            assert_eq!(
+                Widths::from_probe(odd),
+                Some(Widths {
+                    probed: true,
+                    ..Widths::default()
+                })
+            );
         }
         assert_eq!(Widths::from_probe("something copied"), None);
     }

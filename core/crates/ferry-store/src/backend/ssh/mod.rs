@@ -998,12 +998,21 @@ impl Store for SshStore {
                 from.parent().unwrap_or_else(RelPath::root),
                 to.parent().unwrap_or_else(RelPath::root),
             );
-            if files.facts().usage()
-                && let Ok(one) = files.room(&self.wire(&files, &parents.0)).await
-                && let Ok(other) = files.room(&self.wire(&files, &parents.1)).await
-                && one.fs_id != other.fs_id
-            {
-                return Err(Error::missing_ability("move something to another disk").with_path(to));
+            let one = files.room(&self.wire(&files, &parents.0)).await;
+            let other = files.room(&self.wire(&files, &parents.1)).await;
+            let apart = match (one, other) {
+                // Some disks have no number of their own.
+                (Ok(one), Ok(other)) => one.fs_id != other.fs_id || one.fs_id == 0,
+                // The computer does not tell its disks apart, and nothing
+                // else is known to be in the way. A copy is the way around
+                // in any case, and harmless where it fails too.
+                (Err(No::Said(_)), _) | (_, Err(No::Said(_))) => true,
+                (Err(No::Lost(error)), _) | (_, Err(No::Lost(error))) => return Err(error),
+            };
+            if apart {
+                return Err(Error::unsupported("the place is on another disk")
+                    .with_reason(Reason::AnotherDisk)
+                    .with_path(to));
             }
         }
         Err(self.why(&files, no, to, "move something here", 1).await)

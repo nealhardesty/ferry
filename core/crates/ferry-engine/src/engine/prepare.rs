@@ -11,7 +11,7 @@ use ferry_db::{
 use ferry_store::{Ability, Entry, EntryKind, HashAlgorithm, Reason, RelPath, Store, StoreExt};
 
 use super::apply::{
-    delete_from_trash, hash_equals, hash_file, move_file, partial_leftovers, resume_move,
+    delete_from_trash, hash_equals, hash_file, move_to_trash, partial_leftovers, resume_move,
 };
 use super::feed::Made;
 use super::skip::{IgnoreRead, Remembered};
@@ -682,7 +682,7 @@ impl Engine {
             let Ok(to) = RelPath::new(trash_path(&date, entry.path.as_str(), attempt)) else {
                 return false;
             };
-            match move_file(store, &entry.path, &to, &ctx.options.cancel).await {
+            match move_to_trash(store, &entry.path, &to, &ctx.options.cancel).await {
                 Ok(_) => {
                     let record = NewTrashEntry::file(
                         side,
