@@ -1,7 +1,7 @@
-**Ferry 0.11.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
+**Ferry 0.12.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
 
-### After 0.11.0
+### New in 0.12.0
 
 - **The path to a folder** is under its title: tap a part to go there, press and hold to copy all of it.
 - **When a server cannot be reached,** the folder says that it shows what was there last time, and offers Try Again.
@@ -22,7 +22,7 @@ somewhere else the same.
   Battery Saver, large files, and when to ask before many files go.
 - **Thumbnails, icons in three sizes, and a swipe to the next file.**
 - Get Info, Duplicate, new text files, and zips: make one, extract one, or look into it as into a folder.
-- Drag files out to another app. The folders above are behind a folder's title.
+- Drag files out to another app.
 - A large copy on mobile data asks first.
 
 ### New in 0.10.0

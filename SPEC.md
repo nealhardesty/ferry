@@ -1925,7 +1925,7 @@ The first six are conditions known before a run starts (§5.4), and the first th
 | Error | What failed, on which item, and what to do next. The error code is under Details |
 
 
-**On Android (after 0.11.0).** The banner of an offline folder gives the reason in the words a failure has everywhere, then *Showing what was here last time.*, and Try Again; where the sign-in was refused, Sign In is in it too. It stands over the list and does not scroll away. A place that takes no writes offers no New Folder, New File or Add Files. What a folder adds up to is one line under the list: *12 items · 2 hidden · 4.3 GB available · Read-only*. The room left is asked for when the folder opens and when it is refreshed, and never waited for.
+**On Android (0.12.0).** The banner of an offline folder gives the reason in the words a failure has everywhere, then *Showing what was here last time.*, and Try Again; where the sign-in was refused, Sign In is in it too. It stands over the list and does not scroll away. A place that takes no writes offers no New Folder, New File or Add Files. What a folder adds up to is one line under the list: *12 items · 2 hidden · 4.3 GB available · Read-only*. The room left is asked for when the folder opens and when it is refreshed, and never waited for.
 ### 16.5 Places left out of Browse
 
 A location is a folder on a store, and some locations exist only because something else needed one. Listing them beside the places a person added makes the list longer and says the same thing twice, so two kinds are left out:
