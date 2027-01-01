@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.viewers.Viewed
 import com.roadwaffle.ferry.ui.viewers.fetch
+import com.roadwaffle.ferry.ui.viewers.pdf.file.PdfFile
 import com.roadwaffle.ferry.words.isCancelled
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,15 @@ internal class PdfReader(
     /** The same document once more, for what is made beside the pages: small pictures, margins, search. */
     var beside: PdfSource? = null
         private set
+
+    /** What Android does not say of the document; null where Ferry cannot read it, or counts its pages otherwise. */
+    var inside by mutableStateOf<PdfFile?>(null)
+        private set
+    var askedForPassword = false
+        private set
+
+    /** Whether Save or Print Pages is on screen. */
+    var taking by mutableStateOf(false)
     var layout by mutableStateOf(ReadingLayout.CONTINUOUS)
         private set
     var page by mutableIntStateOf(0)
@@ -158,9 +168,20 @@ internal class PdfReader(
             state = PdfState.UNREADABLE
             return
         }
+        askedForPassword = password != null
+        inside = readInside(copy ?: return, password)
         measure()
         if (trims) trim()
     }
+
+    private suspend fun readInside(
+        at: File,
+        password: String?,
+    ): PdfFile? =
+        withContext(Dispatchers.IO) {
+            val found = PdfFile.open(at, password)
+            if (found?.count == count) found else null.also { found?.close() }
+        }
 
     /** The password is used here and kept nowhere. */
     fun unlock(password: String) = scope.launch { load(password) }
@@ -171,6 +192,9 @@ internal class PdfReader(
             endFinding()
             trimming?.cancel()
             val before = listOfNotNull(source, beside)
+            inside?.close()
+            inside = null
+            taking = false
             state = PdfState.OPENING
             source = null
             copy = null
@@ -193,6 +217,7 @@ internal class PdfReader(
     fun close() {
         trimming?.cancel()
         searching?.cancel()
+        inside?.close()
         val all = listOfNotNull(source, beside)
         file.ferry.launch { all.forEach { it.close() } }
     }

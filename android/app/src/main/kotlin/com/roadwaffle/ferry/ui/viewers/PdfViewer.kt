@@ -71,6 +71,7 @@ import com.roadwaffle.ferry.ui.viewers.pdf.PdfLink
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfReader
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfScroll
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfState
+import com.roadwaffle.ferry.ui.viewers.pdf.PdfTakePages
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfTurns
 import com.roadwaffle.ferry.words.parentPath
 import kotlinx.coroutines.delay
@@ -255,6 +256,7 @@ private fun Reading(
             PageNumber(reader, stays = reader.replaced || reader.cameFrom != null)
         }
     }
+    if (reader.taking && chrome != null) PdfTakePages(reader, file) { reader.taking = false }
     LaunchedEffect(chrome, reader.finding) { if (chrome != null && !reader.finding) focus.requestFocus() }
 }
 
