@@ -21,6 +21,8 @@ Begun 2027-01-01 on branch `ssh-ios`. What the screens do: SPEC §16.2. The desi
   stand-in. Its shell knows `help echo ls size title link copy brackets flood quiet drop exit`.
 - `make ios-test ONLY=FerryTests/SSHAddressTests,FerryTests/SSHFormTests,FerryTests/TerminalTests`, and
   `ONLY=FerryUITests/TerminalFlowTests`.
+- Against OpenSSH and `mosh-server` in the containers (`make stores-up`): `ONLY=FerryTests/SSHLiveTests`, and
+  `FerryUITests/StoresFlowTests/testAComputerOverSSHIsAddedBrowsedAndItsTerminalUsed`. They skip, saying so, without them.
 
 ## Rules that are easy to break
 
@@ -31,3 +33,24 @@ Begun 2027-01-01 on branch `ssh-ios`. What the screens do: SPEC §16.2. The desi
   the words or offers the step has to ask it.
 - **A terminal is not part of what a window remembers**: `BrowsePane` records folders only.
 - SwiftTerm prints typed text when an environment variable asks it to. `TerminalSurface.init` switches that off.
+- **Over SSH a wish for the clipboard is in the text** and comes through SwiftTerm's `clipboardCopy`; over mosh it comes from
+  `nextClipboard()`. Both end in `asksForClipboard`, and nothing else writes the clipboard.
+
+## What surprised
+
+- SwiftUI breaks a long fingerprint with a hyphen, which reads as one letter more. `HostKeyShown.breakable` allows a break after any letter.
+- An example address in a `Text` with a literal becomes a mail link (Markdown). Interpolated, it stays text.
+- A folder under a terminal says `hidesBar = false` after the terminal has said `true`. So the bar asks the way (`BrowsePane.isWithoutBar`).
+- The terminal kept the keyboard after the other pane was chosen, and typing went to a screen out of sight. It gives it up now.
+- `CSI ?1049l` and `CSI r` move the cursor; Connect Again therefore puts it below the last line itself. mosh clears the screen when it begins, so
+  what stood there is moved up into the history first.
+- A terminal throws away what is typed right behind a Control-C. Tests have to wait.
+- XCUITest is given the first 512 letters of an accessibility value, no more.
+
+## Open
+
+- **Not tried on a device:** a hardware keyboard (in the simulator Control, Option, Tab and the arrows arrive; Escape sent by XCUITest does not reach any
+  view, so it is unproven), VoiceOver by ear, the time iOS gives after Ferry is left, and mosh through a real sleep or change of network.
+- A computer found by Bonjour is taken to listen on port 22.
+- `scripts/ios/release-check.sh` should also ask for `Acknowledgements-SwiftTerm.txt` in the bundle, and SPEC §19.2 should name the Bonjour types
+  `_ssh._tcp` and `_sftp-ssh._tcp`. Both are outside what this branch may change.

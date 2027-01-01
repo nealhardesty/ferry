@@ -376,6 +376,9 @@ private struct TerminalEndedBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
+        // Larger than this, and nothing would be left to see of the screen
+        // that it stands under.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .background(.bar)
         .onAppear {
             guard ending.whileAway, !wasTold else { return }

@@ -187,10 +187,11 @@ final class TerminalFlowTests: FlowTestCase {
         return text.split(separator: "\n").last { $0.contains(" by ") }.map(String.init)
     }
 
-    /// Dark, and at the largest text: every key can still be reached.
-    func testTheTerminalInTheDarkAndAtTheLargestText() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
+    /// At the largest text there is still a terminal to be seen, and every
+    /// step can be taken. (`XCUIDevice.appearance` changes nothing that is
+    /// on the screen on iOS 27.3: for dark pictures the simulator is set by
+    /// `xcrun simctl ui ‹device› appearance dark` before the run.)
+    func testTheTerminalAtTheLargestText() {
         let app = start(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         openTerminal(app)
         screen(app, "mac-mini", "the prompt")

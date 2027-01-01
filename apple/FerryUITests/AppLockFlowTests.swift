@@ -96,6 +96,9 @@ final class AppLockFlowTests: FlowTestCase {
         }
         waitGone(element(app, "pin.sheet"), "the PIN sheet")
 
+        if !element(app, "settings.done").exists { goBack(app) }
+        tap(app, "settings.done", "Done")
+        waitGone(element(app, "settings.done"), "Settings")
         goToBrowseHome(app)
         tap(app, "home.location.Mac mini", "the computer")
         tap(app, "folder.menu", "the folder's menu")
