@@ -398,6 +398,8 @@ private struct TerminalEndedBar: View {
             Button("Sign In…") { repairs = .signIn }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("terminal.ended.sign-in")
+        // It would end the same way: nothing is offered and then refused.
+        case nil where ending.error?.code == SshCode.noShell: EmptyView()
         case nil:
             Button("Connect Again") { model.connectAgain() }
                 .buttonStyle(.borderedProminent)

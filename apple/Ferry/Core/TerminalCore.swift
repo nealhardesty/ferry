@@ -27,6 +27,13 @@ enum SshCode {
     static let hostKeyUnknown = "store.ssh.host-key.unknown"
     static let hostKeyChanged = "store.ssh.host-key.changed"
     static let encryption = "store.ssh.encryption"
+    /// A way of signing in that the computer does not take, or more of them
+    /// than one.
+    static let signInMethod = "store.ssh.sign-in.method"
+    static let signInMore = "store.ssh.sign-in.more"
+    /// Files only, or a terminal only.
+    static let noShell = "store.ssh.no-shell"
+    static let noFiles = "store.ssh.no-files"
     static let keyPassphrase = "connection.ssh.key.passphrase"
     static let keyWrongPassphrase = "connection.ssh.key.wrong-passphrase"
     static let keyUnreadable = "connection.ssh.key.unreadable"

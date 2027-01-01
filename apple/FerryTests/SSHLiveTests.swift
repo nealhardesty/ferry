@@ -1,0 +1,318 @@
+import FerryCore
+import Foundation
+import Testing
+import UIKit
+
+@testable import Ferry
+
+extension SetupStores {
+    /// OpenSSH in containers (`scripts/stores/compose.yml`).
+    static let ssh: UInt16 = 11022
+    static let sshFilesOnly: UInt16 = 11024
+    static let sshUp = listening(on: ssh) && listening(on: sshFilesOnly)
+}
+
+/// A computer over SSH through the real core, against OpenSSH in a
+/// container: the form, keys, files and the terminal's model. Skipped,
+/// loudly, when the containers are not running (`make stores-up`).
+@Suite(
+    "A computer over SSH, against OpenSSH", .serialized,
+    .enabled(if: SetupStores.sshUp, "no OpenSSH at 127.0.0.1:11022: make stores-up"))
+@MainActor
+struct SSHLiveTests {
+    private func started() async throws -> SetupSession {
+        let core = LiveCore()
+        try await core.start()
+        let session = SetupSession(core: core, services: .preview())
+        await session.start()
+        return session
+    }
+
+    private func until(_ what: String, seconds: Double = 30, _ holds: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < end {
+            if holds() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("still not: \(what)")
+        throw CancellationError()
+    }
+
+    private func form(
+        _ session: SetupSession, port: UInt16 = SetupStores.ssh, password: String = SetupStores.secret
+    ) -> ConnectionFormModel {
+        let model = ConnectionFormModel(session: session, kind: .ssh)
+        model.ssh.address = "ferry@127.0.0.1:\(port)"
+        model.secret = password
+        return model
+    }
+
+    /// Adds the computer as a person does, and removes it after the work.
+    private func withComputer(
+        port: UInt16 = SetupStores.ssh,
+        _ work: (SetupSession, ConnectionRecord, LocationRecord) async throws -> Void
+    ) async throws {
+        let session = try await started()
+        let model = form(session, port: port)
+        await model.add()
+        await model.trustComputer(try #require(model.ssh.question, "no fingerprint was shown"))
+        let saved = try #require(model.saved, "\(String(describing: model.problem)) \(String(describing: model.report))")
+        do {
+            try await work(session, saved, try #require(model.location))
+        } catch {
+            await forget(session, saved.id)
+            throw error
+        }
+        await forget(session, saved.id)
+    }
+
+    private func forget(_ session: SetupSession, _ connection: Int64) async {
+        await session.refresh()
+        for location in session.locations where location.connectionId == connection {
+            try? await session.core.removeLocation(id: location.id)
+        }
+        try? await session.core.removeConnection(id: connection)
+        await session.refresh()
+    }
+
+    private func terminal(
+        _ session: SetupSession, _ connection: ConnectionRecord, _ location: LocationRecord, folder: String? = nil
+    ) -> TerminalModel {
+        let store = UserDefaults(suiteName: "ferry.tests.live")!
+        let model = TerminalModel(
+            core: session.core,
+            place: TerminalPlace(
+                connectionId: connection.id, locationId: location.id, name: location.name, folder: folder),
+            store: store)
+        model.laidOut(columns: 80, rows: 24)
+        return model
+    }
+
+    private func type(_ text: String, in model: TerminalModel) { model.send([UInt8](text.utf8)) }
+
+    /// Runs one command to its end and says what it printed.
+    private func run(_ command: String, in model: TerminalModel) async throws {
+        let mark = "done-\(UUID().uuidString.prefix(6))"
+        // Put together by the shell, so that the echo of the line is no mark.
+        type("\(command); printf '%s%s\\n' done -\(mark.dropFirst(5))\r", in: model)
+        try await until("the end of \(command)") { model.surface.visibleText.contains("\n\(mark)") }
+    }
+
+    @Test func theFormLeadsToFilesAndATerminalInAFolder() async throws {
+        try await withComputer { session, connection, location in
+            let name = "ios \(UUID().uuidString.prefix(6)) it's"
+            _ = try await session.core.createFolder(locationId: location.id, path: name)
+            let text = Data("from an iPhone".utf8)
+            _ = try await session.core.createFile(locationId: location.id, path: "\(name)/a.txt", content: text)
+            #expect(try await session.core.readHead(locationId: location.id, path: "\(name)/a.txt", length: 64) == text)
+
+            let model = terminal(session, connection, location, folder: name)
+            try await until("open") { model.phase == .open }
+            try await run("cat a.txt; pwd", in: model)
+            #expect(model.surface.visibleText.contains("from an iPhone"))
+            #expect(model.surface.visibleText.contains("/home/ferry/\(name)"))
+            try await run("cd .. && rm -r '\(name.replacingOccurrences(of: "'", with: "'\\''"))'", in: model)
+            type("exit 3\r", in: model)
+            try await until("ended") { !model.isLive }
+            #expect(model.phase == .ended(.init(status: 3)))
+        }
+    }
+
+    @Test func aNewSizeReachesTheComputer() async throws {
+        try await withComputer { session, connection, location in
+            let model = terminal(session, connection, location)
+            try await until("open") { model.phase == .open }
+            try await run("stty size", in: model)
+            #expect(model.surface.visibleText.contains("24 80"))
+            model.laidOut(columns: 51, rows: 33)
+            try await run("stty size", in: model)
+            #expect(model.surface.visibleText.contains("33 51"))
+            model.end()
+        }
+    }
+
+    /// The key that Ferry makes, and the line that is pasted to add it.
+    @Test func aKeyMadeHereOpensTheComputerOnceItsLineWasPasted() async throws {
+        try await withComputer { session, connection, location in
+            let model = ConnectionFormModel(session: session, kind: .ssh)
+            model.ssh.address = "ferry@127.0.0.1:\(SetupStores.ssh)"
+            await model.ssh.makeKey(session.core, device: "Test")
+            model.ssh.signIn = .key
+            let line = PublicKeyLine.command(try #require(model.ssh.publicKey))
+
+            // Not known there yet: refused, in words, and nothing saved.
+            await model.runTest()
+            await model.trustComputer(try #require(model.ssh.question))
+            #expect(model.report?.ok == false)
+            #expect(model.report?.state == .needsSignIn)
+
+            let shell = terminal(session, connection, location)
+            try await until("open") { shell.phase == .open }
+            try await run(line, in: shell)
+            await model.add()
+            let saved = try #require(model.saved, "\(String(describing: model.report))")
+            let withKey = terminal(session, saved, try #require(model.location))
+            try await until("open with the key") { withKey.phase == .open }
+            try await run("echo in-with-a-key", in: withKey)
+            withKey.end()
+            try await run("sed -i '/ferry-Test/d' .ssh/authorized_keys", in: shell)
+            shell.end()
+            await forget(session, saved.id)
+        }
+    }
+
+    @Test func aWrongPasswordIsToldApart() async throws {
+        let session = try await started()
+        let model = form(session, password: "not-the-password")
+        await model.add()
+        await model.trustComputer(try #require(model.ssh.question))
+        #expect(model.report?.state == .needsSignIn)
+        #expect(model.saved == nil)
+    }
+
+    /// Another container has another key: what a computer that was set up
+    /// anew looks like.
+    @Test func aChangedKeyStopsEverythingAndShowsBoth() async throws {
+        try await withComputer { session, connection, location in
+            guard case .ssh(let ssh) = connection.settings else { return }
+            let moved = SshSettings(
+                host: ssh.host, awayHost: nil, port: 11023, user: ssh.user, signIn: ssh.signIn,
+                publicKey: nil, hostKey: ssh.hostKey, folder: nil, mosh: false)
+            let changed = try await session.core.updateConnection(
+                id: connection.id,
+                draft: ConnectionDraft(name: connection.name, settings: .ssh(ssh: moved), secret: nil, accountId: nil))
+            let model = terminal(session, changed, location)
+            try await until("ended") { !model.isLive }
+            guard case .ended(let ending) = model.phase else { return }
+            #expect(ending.error?.code == SshCode.hostKeyChanged)
+            await session.refresh()
+            let record = try #require(session.connection(connection.id))
+            #expect(record.needsFingerprint, "\(record.state) \(record.stateCode ?? "")")
+
+            let form = ConnectionFormModel(session: session, editing: record)
+            await form.checkComputer()
+            let question = try #require(form.ssh.question)
+            let known = try #require(ssh.hostKey)
+            #expect(question.known?.fingerprint == sshFingerprint(publicKey: known))
+            #expect(question.shown.fingerprint == sshFingerprint(publicKey: question.line))
+            #expect(question.shown != question.known)
+            await form.trustComputer(question)
+            model.connectAgain()
+            try await until("open once it was accepted") { model.phase == .open }
+            model.end()
+        }
+    }
+
+    @Test func aComputerWithFilesOnlySaysSo() async throws {
+        try await withComputer(port: SetupStores.sshFilesOnly) { session, connection, location in
+            #expect(try await session.core.terminalSupport(connectionId: connection.id).shell == false)
+            let model = terminal(session, connection, location)
+            try await until("ended") { !model.isLive }
+            guard case .ended(let ending) = model.phase else { return }
+            #expect(
+                TerminalEndWords(ending).headline.key == "This computer allows files only, and no terminal.",
+                "\(ending)")
+        }
+    }
+
+    /// 20 MB of lines: all of it arrives, in order, and memory stays bounded.
+    @Test func aFloodArrivesWhole() async throws {
+        try await withComputer { session, connection, location in
+            let model = terminal(session, connection, location)
+            try await until("open") { model.phase == .open }
+            let before = Self.footprint()
+            let clock = ContinuousClock()
+            let took = try await clock.measure {
+                type("seq 1 2500000; printf '%s%s\\n' the -end\r", in: model)
+                try await until("the end of the flood", seconds: 240) {
+                    model.surface.visibleText.contains("\nthe-end")
+                }
+            }
+            #expect(model.surface.visibleText.contains("2499999\n2500000\nthe-end"))
+            let grown = Double(Self.footprint() - before) / 1_048_576
+            print("ferry: 2.5 million lines took \(took), and memory grew by \(grown) MB")
+            #expect(grown < 120)
+            // And the shell still answers.
+            try await run("echo after", in: model)
+            model.end()
+        }
+    }
+
+    /// Control-C reaches a program in the middle of a flood.
+    @Test func controlCStopsAFlood() async throws {
+        try await withComputer { session, connection, location in
+            let model = terminal(session, connection, location)
+            try await until("open") { model.phase == .open }
+            type("yes\r", in: model)
+            try await until("y") { model.surface.visibleText.contains("\ny\ny\ny") }
+            model.tapControl(twice: false)
+            model.type("c")
+            try await until("^C") { model.surface.visibleText.contains("^C") }
+            try await run("echo stopped", in: model)
+            model.end()
+        }
+    }
+
+    /// bash knows pasted text from typed: several lines go at once there,
+    /// and none of them is carried out.
+    @Test func severalLinesPastedIntoBashWaitForReturn() async throws {
+        try await withComputer { session, connection, location in
+            let model = terminal(session, connection, location)
+            try await until("open") { model.phase == .open }
+            try await until("a prompt") { model.surface.terminalStateSnapshot().bracketedPasteMode }
+            model.paste("printf 'fir%s\\n' st\nprintf 'sec%s\\n' ond")
+            #expect(model.question == nil)
+            try await until("pasted") { model.surface.visibleText.contains("ond") }
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!model.surface.visibleText.contains("\nfirst"))
+            type("\r", in: model)
+            try await until("both") { model.surface.visibleText.contains("first\nsecond") }
+            model.end()
+        }
+    }
+
+    @Test func aProgramAsksForTheClipboardAndDoesNotGetIt() async throws {
+        try await withComputer { session, connection, location in
+            let model = terminal(session, connection, location)
+            try await until("open") { model.phase == .open }
+            UIPasteboard.general.string = "mine"
+            type("printf '\\033]52;c;dGhlaXJz\\007'\r", in: model)
+            try await until("asked") { model.question == .clipboard("theirs") }
+            #expect(UIPasteboard.general.string == "mine")
+            model.end()
+        }
+    }
+
+    /// The computer's side of the line is ended, without a goodbye from the
+    /// shell: the words, and Connect Again over a new connection.
+    @Test func aLineThatWasCutIsSaidAndMadeAgain() async throws {
+        try await withComputer { session, connection, location in
+            let model = terminal(session, connection, location)
+            try await until("open") { model.phase == .open }
+            try await run("echo before-the-cut", in: model)
+            // The server's process for this one connection: others use the
+            // container too.
+            type("kill -9 $PPID\r", in: model)
+            try await until("ended") { !model.isLive }
+            guard case .ended(let ending) = model.phase else { return }
+            #expect(ending.error?.kind() == .unreachable, "\(ending)")
+            #expect(TerminalEndWords(ending).headline.key == "The connection to the computer was lost.")
+            model.connectAgain()
+            try await until("open again") { model.phase == .open }
+            try await run("echo after-the-cut", in: model)
+            #expect(model.surface.visibleText.contains("before-the-cut"))
+            model.end()
+        }
+    }
+
+    private static func footprint() -> Int64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        _ = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return Int64(info.phys_footprint)
+    }
+}

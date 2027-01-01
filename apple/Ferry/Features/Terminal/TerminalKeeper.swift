@@ -95,7 +95,7 @@ final class TerminalKeeper {
             host: ssh.host, awayHost: ssh.awayHost, port: ssh.port, user: ssh.user, signIn: ssh.signIn,
             publicKey: ssh.publicKey, hostKey: ssh.hostKey, folder: ssh.folder, mosh: true)
         let new = try await core.updateConnection(
-            id: id, draft: ConnectionDraft(name: record.name, settings: .ssh(ssh), secret: nil, accountId: nil))
+            id: id, draft: ConnectionDraft(name: record.name, settings: .ssh(ssh: ssh), secret: nil, accountId: nil))
         for (location, old) in computers where old.id == id { computers[location] = new }
         terminal.moshIsOn()
     }
