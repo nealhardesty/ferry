@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.browse
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,10 +26,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.runtime.Removing
+import com.roadwaffle.ferry.runtime.VolumePath
+import com.roadwaffle.ferry.runtime.startAgain
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.DriveAccountRoute
 import com.roadwaffle.ferry.ui.VaultSettingsRoute
-import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
@@ -38,9 +41,11 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.openFilesAccess
+import com.roadwaffle.ferry.ui.common.openStorageSettings
 import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.drive.driveOf
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
+import com.roadwaffle.ferry.ui.places.RemovalDialog
 import com.roadwaffle.ferry.ui.vaults.settings
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
@@ -119,6 +124,15 @@ fun BrowseHome(
                 val vault = places.vaults.firstOrNull { it.vault.locationId == location.id }
                 LocationRow(ferry, places, location, vault) { onOpen(location.id, "") }
             }
+            items(places.closed, key = { it.id }) { drive ->
+                val context = LocalContext.current
+                Row(
+                    title = drive.name,
+                    icon = R.drawable.ic_usb,
+                    detail = stringResource(R.string.card_start_again),
+                    onClick = { context.startAgain() },
+                )
+            }
             if (places.listed.isEmpty() && places.storageAllowed) {
                 item {
                     EmptyState(
@@ -181,7 +195,7 @@ fun LocationMenu(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val connection = places.connections[location.connectionId]
     var renames by remember { mutableStateOf(false) }
-    var removes by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Removing?>(null) }
     var problem by remember { mutableStateOf<Problem?>(null) }
 
     fun attempt(work: suspend () -> Unit) {
@@ -236,13 +250,22 @@ fun LocationMenu(
                 nav.navigate(DriveAccountRoute(drive.id))
             })
         }
+        if (location.kind == LocationKind.DEVICE && places.isOnCard(location.id)) {
+            val context = LocalContext.current
+            DropdownMenuItem({ Text(stringResource(R.string.card_eject)) }, {
+                onDismiss()
+                context.openStorageSettings()
+            })
+        }
         DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
             onDismiss()
             renames = true
         })
-        DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
+        DropdownMenuItem({
+            Text(stringResource(if (vault == null) R.string.location_remove else R.string.removal_vault_ask))
+        }, {
             onDismiss()
-            removes = true
+            removing = vault?.let { Removing.Vault(it.vault.id) } ?: Removing.Location(location.id)
         })
     }
     if (renames) {
@@ -261,28 +284,7 @@ fun LocationMenu(
             }
         }
     }
-    if (removes) {
-        ConfirmDialog(
-            title =
-                stringResource(
-                    if (vault ==
-                        null
-                    ) {
-                        R.string.location_remove_title
-                    } else {
-                        R.string.vault_remove_title
-                    },
-                    location.name,
-                ),
-            body = stringResource(if (vault == null) R.string.location_remove_body else R.string.vault_remove_body),
-            confirm = stringResource(R.string.remove),
-            onDismiss = { removes = false },
-        ) {
-            attempt {
-                if (vault == null) ferry.core.removeLocation(location.id) else ferry.core.removeVault(vault.vault.id)
-            }
-        }
-    }
+    RemovalDialog(ferry, removing, { removing = null })
     ProblemDialog(problem, { problem = null })
 }
 
@@ -304,6 +306,7 @@ fun LocationRecord.icon(places: PlacesState): Int =
             when {
                 id in places.repositories -> R.drawable.ic_fork_right
                 hidden -> R.drawable.ic_folder
+                places.isOnCard(id) -> if (VolumePath.isUsb(path)) R.drawable.ic_usb else R.drawable.ic_sd_card
                 else -> R.drawable.ic_smartphone
             }
         }
@@ -317,16 +320,21 @@ fun locationDetail(
     location: LocationRecord,
 ): String {
     val connection = places.connections[location.connectionId]
+    if (location.id in places.away) return stringResource(R.string.card_away)
     val where =
         when {
             location.kind == LocationKind.VAULT -> stringResource(R.string.place_vault)
             connection != null -> connection.kind.words()
             ferry.places.isHiddenFromOthers(location) -> stringResource(R.string.place_hidden)
+            places.isOnCard(location.id) -> stringResource(location.cardWords())
             else -> stringResource(R.string.place_on_device)
         }
     val state = connection?.stateWords() ?: return where
     return stringResource(R.string.home_state, where, state)
 }
+
+@StringRes
+fun LocationRecord.cardWords(): Int = if (VolumePath.isUsb(path)) R.string.card_usb else R.string.card_sd
 
 @Composable
 fun ConnectionKind.words(): String =

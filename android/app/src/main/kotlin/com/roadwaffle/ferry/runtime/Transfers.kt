@@ -170,6 +170,27 @@ class Transfers(
 
     fun stop(id: Long) = quietly { put(core.cancelTransfer(id)) }
 
+    /** What was paused since its card went. */
+    private val waiting = mutableSetOf<Long>()
+
+    /**
+     * Pauses what reads or writes places that went, and goes on with it once they are back. Android ends every app
+     * that keeps a file of a card open which is being taken out ([CardSignal]), with all else that app is doing.
+     */
+    fun away(places: Set<Long>) {
+        fun TransferRecord.isHeld() = sourceLocationId in places || destLocationId in places
+        val jobs = state.value.jobs
+        jobs.filter { it.isActive && it.isHeld() }.forEach { job ->
+            quietly {
+                put(core.pauseTransfer(job.id))
+                waiting += job.id
+            }
+        }
+        val back = jobs.filter { it.id in waiting && !it.isActive && !it.isHeld() }
+        waiting -= back.map { it.id }.toSet()
+        back.filterNot { it.isOver }.forEach { goOn(it.id) }
+    }
+
     fun goOn(id: Long) = quietly { put(core.resumeTransfer(id)) }
 
     fun clear() {

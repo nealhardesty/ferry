@@ -39,6 +39,7 @@ import com.roadwaffle.ferry.words.unreadable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import uniffi.ferry_ffi.PlayableFile
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Sound and video, played from where the file is: nothing is downloaded first (SPEC §9.5). */
 @OptIn(UnstableApi::class)
@@ -49,6 +50,7 @@ fun MediaViewer(
 ) {
     val context = LocalContext.current
     val core = file.ferry.core
+    val slides = file.slides
     var source by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(file.path) {
         var held: PlayableFile? = null
@@ -81,6 +83,8 @@ fun MediaViewer(
                 .setHandleAudioBecomingNoisy(true)
                 .build()
         }
+    // Its own end, or the next page, is no reason to stop a slideshow.
+    val leaves = remember(player) { AtomicBoolean() }
     LaunchedEffect(player) {
         val listener =
             object : Player.Listener {
@@ -91,17 +95,31 @@ fun MediaViewer(
                     reason: Int,
                 ) {
                     if (playWhenReady && !Sound.wants(context, player)) player.pause()
+                    // A call, or headphones pulled out: the slideshow does not go on past a film that stands.
+                    val stands = !player.playWhenReady && player.playbackState != Player.STATE_ENDED
+                    if (stands && !leaves.get() && slides?.playing == true) slides.stop()
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED && slides?.playing == true) slides.ended = file.path
                 }
             }
         player.addListener(listener)
         player.setMediaItem(MediaItem.fromUri(address))
         player.prepare()
-        player.play()
+        if (slides == null) player.play()
         try {
             awaitCancellation()
         } finally {
             Sound.ends(context, player)
             player.release()
+        }
+    }
+    if (slides != null) {
+        LaunchedEffect(player, slides.playing) {
+            if (!slides.playing) return@LaunchedEffect player.pause()
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.play()
         }
     }
     LaunchedEffect(player) {
@@ -111,7 +129,13 @@ fun MediaViewer(
         }
     }
     // It plays while it is looked at, and does not go on behind other apps.
-    LifecycleStartEffect(player) { onStopOrDispose { player.pause() } }
+    LifecycleStartEffect(player) {
+        leaves.set(false)
+        onStopOrDispose {
+            leaves.set(true)
+            player.pause()
+        }
+    }
     val two = LocalShell.current.two
     var silent by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(player, silent) { player.volume = if (silent) 0f else 1f }
@@ -122,9 +146,10 @@ fun MediaViewer(
             onRelease = { it.player = null },
         ) { view ->
             view.setShowPreviousButton(false)
+            // While a slideshow plays there is only the film.
+            view.useController = slides == null || !(slides.playing || slides.full)
             // With sound alone there is nothing to see but the controls, so they stay.
-            val sound = file.path.substringAfterLast('.').lowercase() in SOUND
-            view.controllerShowTimeoutMs = if (sound) 0 else CONTROLS_MS
+            view.controllerShowTimeoutMs = if (isSound(file.path)) 0 else CONTROLS_MS
             view.player = player
         }
         // Two can play at once, and then one of them may have to be quiet.
@@ -142,4 +167,8 @@ fun MediaViewer(
 private const val RENEWALS = 4
 private const val USE_MS = 1000L
 private const val CONTROLS_MS = 3000
+
+/** Sound alone, with nothing to see. */
+internal fun isSound(path: String) = path.substringAfterLast('.').lowercase() in SOUND
+
 private val SOUND = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")

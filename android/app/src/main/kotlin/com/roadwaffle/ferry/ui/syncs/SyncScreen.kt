@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,11 +34,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.areOffLocalNetwork
 import com.roadwaffle.ferry.runtime.ends
 import com.roadwaffle.ferry.runtime.folder
+import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.browse.MenuItem
 import com.roadwaffle.ferry.ui.browse.icon
@@ -135,6 +138,7 @@ fun SyncScreen(
             title = stringResource(R.string.new_more),
             confirm = stringResource(R.string.picker_use),
             onCancel = { adds = false },
+            offers = { !places.isOnCard(it.id) },
         ) { location, path ->
             adds = false
             attempt {
@@ -148,6 +152,16 @@ fun SyncScreen(
             }
         }
         return
+    }
+    val appsMayAsk by produceState(false) { quietly { value = ferry.automation.isAllowed() } }
+    val asks by Destination.asksToRun.collectAsStateWithLifecycle()
+    if (asks == id && sync != null) {
+        ConfirmDialog(
+            title = stringResource(R.string.link_run_title, sync.sync.settings.name),
+            body = stringResource(R.string.link_run_body),
+            confirm = stringResource(R.string.sync_now),
+            onDismiss = { Destination.asksToRun.value = null },
+        ) { withLocalNetwork { ferry.quick.run(id) } }
     }
     Scaffold(
         topBar = {
@@ -297,7 +311,7 @@ fun SyncScreen(
             item {
                 SectionTitle(R.string.when_title)
                 val settings = sync.sync.settings
-                WhenRows(settings.triggers) { triggers ->
+                WhenRows(settings.triggers, appsMayAsk = appsMayAsk) { triggers ->
                     attempt { ferry.core.updateSync(id, settings.copy(triggers = triggers)) }
                 }
                 state.standings[id]?.nextRunMs?.let { next ->
@@ -432,7 +446,7 @@ private fun FolderRow(
     onEnable: (Boolean) -> Unit = {},
 ) {
     val location = places.location(id)
-    val top = places.listed.firstOrNull { it.id == location?.parentLocationId } ?: location
+    val top = places.known.firstOrNull { it.id == location?.parentLocationId } ?: location
     Row(
         title = places.name(id, stringResource(R.string.place_removed)),
         icon = top?.icon(places) ?: R.drawable.ic_warning,

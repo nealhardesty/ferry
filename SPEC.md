@@ -2016,6 +2016,8 @@ Inside a sync's target folder, excluded items sit in their normal place in the l
 - **Tree.** A folder is listed only when it is opened, 200 entries at a time with a Show More row, so the cost of a tree is the part on screen. Everything inside is sorted, and its hidden files shown, as the folder on screen is. Select chooses among the top rows only; a row at any depth has the same actions by long press as in a list. A folder that cannot be listed says so in its place, with Try Again, and the rest of the tree stands.
 - **Slideshow.** Pictures and films only; the screen says how many other files the folder holds. Swipe, or let it play: a picture stays for 2, 4, 8 or 15 seconds (4 unless changed; one setting for the app), a film plays to its end and then the next begins, and after the last comes the first. Full Screen hides everything but the picture and a tap brings the controls back. The device does not sleep while it plays.
 
+**On Android (2027-01-01).** The same Tree and Slideshow, with the pace as the same one setting (`app.slideshow.seconds`). A picture's time counts from when it is on the screen, not from when it was asked for, and only the next picture is fetched ahead, only while it plays. A film that cannot be played is passed after the same time. A slideshow closes when its vault locks.
+
 ### 17.5 Ferry's own files in a synced folder
 
 **No name Ferry writes into a person's folder says which app wrote it** (decided 2026-12-28): a folder on a server is not marked as one this app is used with. The names are `.sync-trash`, `.syncignore`, `.<name>.~tmp-<id>`, `.<name>.~old-<id>` and `.~probe-<id>`, defined in one place in the core (`ferry_store::own`). A sync writes nothing to say which folder is which (§6.19).
@@ -2301,6 +2303,13 @@ Each is requested at the moment it is first needed, after one sentence that says
 
 On Android, Ferry asks for All Files Access and syncs to any folder on the device, on a schedule, with no foreground caveat. Outside Google Play the permission carries no policy restriction.
 
+**SD cards and USB drives (2027-01-01).** One that is put in becomes a location by itself, known by the ID of its file system, which stands in its path: another card is another location and can never be taken for the first. One whose file system has no ID is not shown, since it could not be told from the next. Taken out of Ferry, it stays out until Add Location brings it back; so does This Phone.
+
+- **When it is out**, it is not in Browse. A folder of it that is open says that it is not connected, and is there again when the card is. Take It Out Safely… opens Android's own page for that.
+- **A copy to or from it** pauses when it goes and goes on when the same one is back. Half a file never has the real name.
+- **Nothing on it syncs yet**, neither its folders nor a vault kept there, and New Sync says so. A card that is pulled out while it is listed can give a shorter list and no error, which reads like files the person deleted (§7). The core has to tell the two apart first; what it needs is in `docs/handoff/two-machines.md`.
+- **A USB drive** can be read only once Ferry has started again after All Files Access was given; its row in Browse says so, and a tap does it.
+
 ### 20.3 Components
 
 | Component | Role |
@@ -2337,7 +2346,9 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Sync targets | Any folder, with All Files Access. No "Syncs when open" caveat |
 | Server | Keeps running in the background |
 | iCloud Drive | Not available |
-| Automation | Requests from automation apps, in place of Shortcuts |
+| Locations | SD cards and USB drives add themselves (§20.2). Settings has one page for locations and connections, Locations and Connections. Servers found on the network are on Add Location, not in the form as well. A server's certificate that changed or ran out has words of its own; that of an S3 server cannot be trusted yet |
+| Automation | Requests from automation apps, in place of Shortcuts: run, ask, lock vaults (§21.2) |
+| Slideshow | Its controls stand under the picture, not over it |
 | Viewers | Ferry's own (§22.1), in place of Quick Look |
 | Screenshots | Blocked while the app lock applies |
 | Folders on the device | With All Files Access the shared storage is one location, This Phone. A sync's new folder is made in `Ferry/` there, numbered if the name is taken. **Hidden from Other Apps** is the exception, and goes when Ferry is uninstalled |
@@ -2391,7 +2402,12 @@ Apple lists time of day, charger and Wi-Fi among the automation triggers that ca
 
 ### 21.2 Automation on Android
 
-Apps such as Tasker send Ferry a request by name: run a sync, start sharing, stop sharing. Ferry ignores them unless the user has switched on Let Other Apps Start Syncs.
+Apps such as Tasker ask Ferry by name for one of four things: run one sync, run everything that is due, say how the syncs stand, lock every vault. They send a broadcast, or offer Ferry in their own list of plug-ins. The whole contract is in `docs/guides/automation-android.md`.
+
+- **A switch and a key.** Ferry ignores every request until the user switches on Let Other Apps Start Syncs, and then takes only those with the key it made for them. Android does not tell a receiver who sent a broadcast, so the switch alone would let in every app. A request without the right key gets no answer; Settings shows when the last one came and whether it was taken. New Key ends the one before.
+- **Nobody is there.** A run started this way is unattended: every guard and every condition holds, and one that needs approval waits for the user.
+- **Codes and numbers, never a name.** The answer goes only to the app the request names, and says nothing of what a file, a folder, a sync or a server is called.
+- **Not offered:** saving files to Ferry, switching sharing on or off, unlocking a vault, opening a folder.
 
 ### 21.3 Links
 
@@ -2407,7 +2423,7 @@ Apps such as Tasker send Ferry a request by name: run a sync, start sharing, sto
 
 **As built (phase 3, iOS).** The first three links work; `ferry://import` is not built and does nothing. A path that climbs (`..`) is refused. `ferry://sync/<id>/run` opens the sync and shows a question, Sync Now or Cancel, that names it. The Live Activity's tap is `ferry://sync/<id>`. `ferry://google-client` (after 0.4.0) opens Add Location at Google Drive with the ID shown, masked; nothing is kept or signed in until the button there is pressed, and a link whose `id` is not shaped like a client ID does nothing. A property list opened in Ferry from another app goes the same way.
 
-On Android `ferry://google-client` works the same way (2026-12-29); the client file or the ID shared to Ferry does too.
+On Android `ferry://google-client` works the same way (2026-12-29); the client file or the ID shared to Ferry does too. The other three links work as well (2027-01-01). `ferry://sync/<id>/run` asks in the same way. `ferry://open` to a location that is not there says so; into a locked vault it opens the folder only, which says how to unlock it; and a file Ferry cannot show itself is shown in its folder, not handed to another app. The icon's own shortcuts are Syncs, Recents and Transfers.
 
 ### 21.4 Notifications
 
@@ -2634,7 +2650,7 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 | Down, Up; Home, End, or Command Up, Command Down | PDF: scroll a little, or turn; first and last page |
 | Command F; Command +, Command -, Command 0 | PDF: Find in Document; larger, smaller, the whole page |
 
-On Android Ctrl stands for Command and Alt for Option and Control. There so far: Ctrl F, Shift Ctrl N, Ctrl R, Shift Ctrl . , and in a wide window Ctrl Alt S and Ctrl Alt 1, 2, 3. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
+On Android Ctrl stands for Command and Alt for Option and Control. There so far: Ctrl F, Shift Ctrl N, Ctrl R, Shift Ctrl . , Ctrl 1 to 4 for the view, Ctrl Right, Ctrl Left and Ctrl Alt Left in the tree, the slideshow's own keys, and in a wide window Ctrl Alt S and Ctrl Alt 1, 2, 3. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
 
 ### 22.9 Languages
 
@@ -3212,3 +3228,9 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | `uiautomator` lists a Compose paragraph, and the links inside it only as nameless buttons: a walk has to press such a link by its place, and can do so only where the paragraph has one | The walk through Help, Android 17 emulator |
 | 2027-01-01 | Android 17 shows only those of an app's notification categories that were used already; the others are behind "Show unused categories", under "Other" | The walk through Settings, emulator |
 | 2027-01-01 | All settings read in one go can come back older than a change that was written meanwhile, and a switch then jumps back. Reading and writing take turns in Ferry for Android | `SettingsStore.kt`, found by its unit test |
+| 2027-01-01 | A sync that another app's broadcast starts while Ferry is closed is refused a foreground service (Android 12 and later), so it has WorkManager's ten minutes and goes on at the next run | `AutomationReceivers.kt`, Android 17 emulator |
+| 2027-01-01 | The page a plug-in shows needs the category `DEFAULT`, or an app that opens it by its action alone finds nothing. Answers reached an app Ferry had never seen without `<queries>` | A small test app on the Android 17 emulator |
+| 2027-01-01 | The emulator's H.264 decoder (`c2.goldfish.h264.decoder`) fails on films that the emulator itself recorded: a film is to be looked at on a phone | The walk through the slideshows |
+| 2027-01-01 | Android ends every app that has a file open on a card that is being taken out: its volume daemon (`vold`, `KillProcessesUsingPath`) sends SIGINT at once and SIGTERM five seconds later. Ferry was ended so in the middle of a copy. It ignores SIGINT now and lets go of its files by itself; a player that keeps one open longer probably still ends it | The walk of the places, with Android's virtual card, `dumpsys` and the log |
+| 2027-01-01 | Android gives an app the right to read USB drives (`/mnt/media_rw/<ID>`) only as it starts, and All Files Access given while it runs does not change that. Cards are at `/storage/<ID>`; formatting gives a new ID, and a cloned card has the same one | The same, with the virtual disk mounted as USB drives are |
+| 2027-01-01 | No packet of the computer's network reaches the emulator, so a server's announcement has to be sent from inside it | The walk of the places: `NsdManager` heard an answer sent there |

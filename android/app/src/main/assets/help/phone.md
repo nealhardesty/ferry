@@ -34,4 +34,10 @@ If a synced folder is “not there” in another app, it is most likely hidden. 
 
 It is an ordinary folder. You can open, copy and delete what is in it with any app.
 
-> **Note:** SD cards and USB drives cannot be opened in Ferry yet.
+## SD cards and USB drives
+
+An SD card or a USB drive is in Browse as soon as you put it in. You can open, copy, rename and delete what is on it. Ferry may have to start again once before it can read a USB drive: tap the drive, and it does.
+
+To take one out, choose **Take It Out Safely…** in its menu, and wait for Android to say that you can. A copy that was still running waits, and goes on when the same card is back.
+
+> **Note:** A folder on a card or a drive cannot be synced yet. Copy it, or sync a folder on the phone.

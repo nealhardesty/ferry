@@ -10,8 +10,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
@@ -56,7 +58,12 @@ class Ferry(
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
     val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)
-    val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
+    private val secrets = KeystoreSecretStore(folders.secrets, KeystoreKey())
+    val drive = DriveSignIns(core, secrets, scope, context.packageName)
+    internal val automation = Automation.on(context, core, syncs, secrets)
+
+    /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
+    suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
 
     internal val readingOptions = ReadingOptions(core, scope)
     internal val readingCaches = ReadingCaches(core, events, scope, folders.caches)
@@ -98,6 +105,12 @@ class Ferry(
         takenPages.begin()
         syncs.begin()
         transfers.begin()
+        scope.launch {
+            places.state
+                .map { it.away }
+                .distinctUntilChanged()
+                .collect(transfers::away)
+        }
         drive.begin()
         repositories.begin()
         notices.begin()

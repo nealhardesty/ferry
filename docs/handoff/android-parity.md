@@ -46,10 +46,10 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 16 | Settings: appearance, recents, vault locking, each notification, device name | M | **Done** 2027-01-01 |
 | 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | **Done** 2027-01-01 |
 | 18 | Help | M | **Done** 2027-01-01, with pages of its own |
-| 19 | Servers found on the network, a server's own certificate, connection details | M | A NAS with its own certificate cannot be used over WebDAV |
-| 20 | SD cards and USB drives | M | Only the main storage is offered |
-| 21 | Slideshow and Tree views | M | After Icons |
-| 22 | Links, icon shortcuts, automation from other apps | M | |
+| 19 | Servers found on the network, a server's own certificate, connection details | M | **Done** 2027-01-01, but for an S3 server's own certificate, which needs the core |
+| 20 | SD cards and USB drives | M | **Done** 2027-01-01: seen, browsed, copied to and from, taken out. Syncing them needs the core first. Never tried with a real card |
+| 21 | Slideshow and Tree views | M | **Done** 2027-01-01 |
+| 22 | Links, icon shortcuts, automation from other apps | M | **Done** 2027-01-01 |
 | 23 | Welcome, Diagnostics, keyboard shortcuts, haptics, decoration | M | |
 | 24 | Text editor | L | Waits for the owner's word |
 
@@ -92,8 +92,8 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 |---|---|---|---|---|
 | List view | `Features/Browse/FolderViews.swift` | `ui/browse/FolderScreen.kt` | – | Same |
 | Icons view, three sizes | `FolderViews.swift` | `ItemCell` in `ui/browse/FolderItems.kt` | – | Same |
-| Tree view | `FolderTree.swift` | None | M | 21 |
-| Slideshow of a folder, with a chosen pace and full screen | `FolderSlideshow.swift` | None | M | 21 |
+| Tree view | `FolderTree.swift` | `ui/browse/FolderTree.kt`, `TreeRows.kt` | – | Same |
+| Slideshow of a folder, with a chosen pace and full screen | `FolderSlideshow.swift` | `ui/browse/FolderSlideshow.kt`. No moving film seen in it yet: the emulator cannot decode one | – | Same |
 | View and sort remembered for each folder | `FolderModel.swift` | `ui/browse/FolderModel.kt` | – | Same |
 | Sort by name, date, size, kind; folders first | `FolderScreen.swift` | `ui/browse/FolderSort.kt` | – | Same |
 | Thumbnails | `Services/ThumbnailStore.swift` | `runtime/Thumbnails.kt`, `ui/browse/FileIcon.kt`. Not of office documents: Android draws none | – | Same |
@@ -247,21 +247,21 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | SMB, WebDAV, S3: add, test, save only when it works | `Features/Connections/` | `ui/connections/` | – | Same |
-| Save anyway, for a server that is off now | Yes | None | S | 3 |
+| Save anyway, for a server that is off now | Yes | Save It Anyway, for Later | – | Same |
 | Edit a connection, change its password | `ConnectionEditSheet.swift` | Yes: Settings, or a location's menu. `ui/connections/ConnectionScreen.kt`. | – | Same |
-| Connection details: test, shares, locations on it, last answered | `ConnectionDetailView.swift` | Yes, but for the list of a server's shares | S | 19 |
-| Test, line by line | `ConnectionReportView.swift` | "Connected" and the shares, or the error | S | 19 |
-| A server's own certificate | Shown with its fingerprint; Trust This Certificate | Refused, and says so | M | 19 |
-| Servers found on the network | `ServerFinder.swift` | None | M | 19 |
-| SMB sign-in as nobody (anonymous) | Yes | Account or guest | S | 19 |
+| Connection details: test, shares, locations on it, last answered | `ConnectionDetailView.swift` | `ui/connections/ConnectionScreen.kt` | – | Same |
+| Test, line by line | `ConnectionReportView.swift` | `ui/connections/ReportRows.kt` | – | Same |
+| A server's own certificate | Shown with its fingerprint; Trust This Certificate | The same for WebDAV, `ui/connections/Certificates.kt`. S3 waits for the core | S | Later |
+| Servers found on the network | `ServerFinder.swift` | `runtime/ServerDiscovery.kt`, on Add Location. Never tried with a server that announces itself on a real network | – | Same |
+| SMB sign-in as nobody (anonymous) | Yes | Yes | – | Same |
 | S3: prefix, bucket in the host name | Yes | A folder instead of the prefix; the other is decided by the endpoint | S | Later |
 | Home and away address | Yes | Yes | – | Same |
 | Tailscale | Marked on each location; "is off", with Open Tailscale | "Is off", in words | S | 9 |
 | Google Drive | Setup guide, sign-in, account, storage. `DriveSetupView.swift` | Yes. `ui/drive/`. Never seen running, and never with Google | – | Same |
-| Location details: rename, kind, folder, free space | `Features/Locations/LocationDetailView.swift` | Rename and Remove in the row's menu | S | Later |
-| Removing something in use | Says what goes with it, then removes all of it. `Shared/Setup/RemovalPlan.swift` | Refuses, and says to remove the sync first | M | 3 |
+| Location details: rename, kind, folder, free space | `Features/Locations/LocationDetailView.swift` | `ui/places/LocationScreen.kt` | – | Same |
+| Removing something in use | Says what goes with it, then removes all of it. `Shared/Setup/RemovalPlan.swift` | The same. `runtime/RemovalPlan.kt` | – | Same |
 | A single folder of the device as a location | A Folder from Files | The whole storage only. Favorites do for the rest | S | Later |
-| SD cards, USB drives | Through the system's folder picker | None. `runtime/Places.kt` knows the main storage only | M | 20 |
+| SD cards, USB drives | Through the system's folder picker | They add themselves. `runtime/Volumes.kt`. Not synced yet: the core first | M | Later |
 | Notice that passwords stay on the device | In Add Location | None | S | Later |
 
 ## Vaults
@@ -314,7 +314,7 @@ file and by its words, not read line by line or run.
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | Swipe to the next file, "3 of 20" | `ViewerScreen.swift` | `ui/viewers/ViewerScreen.kt`, `Neighbors.kt` | – | Same |
-| Slideshow in the viewer | Yes | None | S | 21 |
+| Slideshow in the viewer | Yes | `ui/viewers/ViewerSlideshow.kt` | – | Same |
 | Share, Get Info | Both | Share; Get Info from the file's row | S | Later |
 | How far a file has been fetched | A bar with the size | A turning circle | S | 6 |
 | Editing, find and replace, undo, extra keys, unsaved text kept | `Features/Editor/` | None | L | 24 |
@@ -358,8 +358,8 @@ file and by its words, not read line by line or run.
 | "Finished with problems" after a background sync | None found | Once, until a run goes well | S | *iOS*, soon |
 | Overdue when Ferry got no time at all | Set in advance with the system | At the next background start | S | Later |
 | Progress while Ferry is left | Live Activity, for runs somebody started | A notification, for any run or copy, with Stop | – | Platform |
-| Shortcuts and automation | Eight actions. `Services/Intents/` | None. SPEC §21.2 is not built | M | 22 |
-| Links `ferry://` | `Services/Notifications/FerryLink.swift` | None | S | 22 |
+| Shortcuts and automation | Eight actions. `Services/Intents/` | Four requests, by broadcast or plug-in: one sync, everything due, status, lock vaults (SPEC §21.2). Tasker and its like themselves not tried | – | Same |
+| Links `ferry://` | `Services/Notifications/FerryLink.swift` | `runtime/FerryLink.kt`, and three shortcuts on the icon | – | Same |
 | Long press on the app's icon | Syncs, Recents, Transfers | None | S | 22 |
 | Widgets on the home screen | None. The widget extension holds the Live Activity only | None | M | Later, both |
 | Share files into Ferry | Extension: a place at once, or Decide in Ferry | Opens Ferry and asks where | – | Same act |

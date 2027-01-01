@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Locations, connections, servers found on the network, certificates, and what goes with a removal. -->
+<resources>
+    <string name="error_name">That name cannot be used there.</string>
+    <string name="error_name_advice">Use a name without \\ / : * ? \" &lt; &gt; |, without a dot or space at its end, and not too long.</string>
+    <string name="card_sd">SD card</string>
+    <string name="card_usb">USB drive</string>
+    <string name="card_away">Not connected</string>
+    <string name="card_away_title">“%1$s” is not connected</string>
+    <string name="card_away_advice">Put it back in, and its files are here again.</string>
+    <string name="card_eject">Take It Out Safely…</string>
+    <string name="card_start_again">Tap to open it. Ferry starts again once for this.</string>
+    <string name="card_no_sync">SD cards and USB drives cannot be synced yet</string>
+    <string name="card_no_sync_advice">Choose a folder on this device or on a server.</string>
+    <string name="card_add_body">Everything on it</string>
+    <string name="removal_comes_back">Add Location brings it back.</string>
+
+    <string name="find_title">On This Network</string>
+    <string name="find_look">Look for Servers on This Network</string>
+    <string name="find_why">Ferry asks to use the local network, to find file servers that announce themselves.</string>
+    <string name="find_looking">Looking for servers…</string>
+    <string name="find_quiet">Nothing has answered yet. Servers that do not announce themselves can still be added by address.</string>
+
+    <string name="certificate_title">Check the certificate</string>
+    <string name="certificate_own">No certificate authority has signed the certificate of %1$s. That is normal for a server at home. It is also what an impostor on the network would look like.</string>
+    <string name="certificate_changed">%1$s now shows another certificate than the one you trusted. That is normal after the server’s certificate was renewed. It is also what an impostor on the network would look like.</string>
+    <string name="certificate_expired">The certificate of %1$s expired on %2$s.</string>
+    <string name="certificate_other">Ferry cannot confirm that the certificate of %1$s belongs to it. It may be signed by an authority of your own, or made for another name.</string>
+    <string name="certificate_subject">Issued to</string>
+    <string name="certificate_until">Valid until</string>
+    <string name="certificate_fingerprint">SHA-256 fingerprint</string>
+    <string name="certificate_before">The one you trusted</string>
+    <string name="certificate_compare">Compare the fingerprint with the one the server itself shows. If they match, trust it: Ferry will then connect only while the server presents exactly this certificate.</string>
+    <string name="certificate_trust">Trust This Certificate</string>
+    <string name="certificate_dont">Don’t Trust</string>
+    <string name="certificate_check">Check the Certificate…</string>
+    <string name="certificate_trusted">Trusted certificate</string>
+    <string name="certificate_forget">Remove Saved Certificate</string>
+    <string name="certificate_trusted_note">Ferry connects to this server only while it presents exactly this certificate.</string>
+    <string name="certificate_refused">The server’s certificate was not accepted.</string>
+    <string name="certificate_refused_advice">Nothing was sent to it. Compare the fingerprint with the one the server shows, then test again.</string>
+    <string name="certificate_s3_advice">Ferry cannot trust a server’s own certificate over S3 yet. Use a certificate signed by an authority, or the server’s http:// address on your own network.</string>
+
+    <string name="report_works">It works</string>
+    <string name="report_details">Details</string>
+    <string name="report_passed">Passed</string>
+    <string name="report_failed">Failed</string>
+    <string name="report_took">Took %1$s</string>
+    <string name="report_seconds">%1$.1f s</string>
+    <string name="report_millis">%1$d ms</string>
+    <string name="form_nobody">Nobody</string>
+    <string name="form_nobody_long">Nobody (anonymous)</string>
+    <string name="form_nobody_body">Signs in with no name at all (anonymous). Few servers allow it.</string>
+    <string name="form_guest_body">Signs in without a password, for a server that lets guests in.</string>
+    <string name="form_save_later">Save It Anyway, for Later</string>
+    <string name="connection_last">Last answered %1$s</string>
+    <string name="connection_shares_title">Shares on the Server</string>
+    <string name="connection_shares_list">List the Shares</string>
+    <string name="connection_shares_none">The server offers none to this account.</string>
+    <string name="connection_remove">Remove Connection…</string>
+
+    <string name="places_row">Locations and Connections</string>
+    <string name="places_on_device">On This Device</string>
+    <string name="places_servers">Servers and Accounts</string>
+    <string name="places_vaults">Vaults</string>
+    <string name="places_connections">Connections</string>
+    <string name="places_connections_note">A connection is a server or an account. Each location above is a folder on one.</string>
+    <plurals name="places_locations">
+        <item quantity="one">%1$d location</item>
+        <item quantity="other">%1$d locations</item>
+    </plurals>
+    <plurals name="places_count_connections">
+        <item quantity="one">%1$d connection</item>
+        <item quantity="other">%1$d connections</item>
+    </plurals>
+
+    <string name="location_gone">This location is no longer in Ferry</string>
+    <string name="location_where">Where It Is</string>
+    <string name="location_kind">Kind</string>
+    <string name="location_on">On</string>
+    <string name="location_folder">Folder</string>
+    <string name="location_top">The top</string>
+    <string name="location_kind_device">A folder on this device</string>
+    <string name="location_kind_hidden">A folder only Ferry can see</string>
+    <string name="location_kind_remote">A folder on a connection</string>
+    <string name="location_kind_vault">The inside of a vault</string>
+    <string name="location_kind_repository">A Git repository</string>
+    <string name="location_read_only">Read-only: Ferry cannot write here.</string>
+    <string name="location_space">Space</string>
+    <string name="location_space_used">%1$s used of %2$s</string>
+    <string name="location_used_by">Used By</string>
+    <string name="location_open">Open</string>
+    <string name="location_removal_note">Removing only takes it out of Ferry. No file is touched.</string>
+
+    <string name="removal_title">Remove “%1$s”?</string>
+    <string name="removal_location">Remove Location</string>
+    <string name="removal_connection">Remove Connection</string>
+    <string name="removal_vault">Remove Vault</string>
+    <string name="removal_named">“%1$s”</string>
+    <string name="removal_vault_ask">Remove Vault…</string>
+    <plurals name="removal_syncs">
+        <item quantity="one">%1$d Sync</item>
+        <item quantity="other">%1$d Syncs</item>
+    </plurals>
+    <plurals name="removal_vaults">
+        <item quantity="one">%1$d Vault</item>
+        <item quantity="other">%1$d Vaults</item>
+    </plurals>
+    <plurals name="removal_more">
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
+    </plurals>
+    <plurals name="removal_on_it">
+        <item quantity="one">%1$d location on it will be removed from Ferry too: %2$s.</item>
+        <item quantity="other">%1$d locations on it will be removed from Ferry too: %2$s.</item>
+    </plurals>
+    <plurals name="removal_sync_uses">
+        <item quantity="one">The sync %2$s uses it and will be removed too.</item>
+        <item quantity="other">%1$d syncs use it: %2$s. They will be removed too.</item>
+    </plurals>
+    <plurals name="removal_running">
+        <item quantity="one">%2$s is syncing now and will be stopped first.</item>
+        <item quantity="other">%2$s are syncing now and will be stopped first.</item>
+    </plurals>
+    <string name="removal_vault_line">The vault “%1$s” will be removed from Ferry; its encrypted files stay.</string>
+    <string name="removal_repository_line">The repository “%1$s” will be removed from Ferry; its files stay.</string>
+    <string name="removal_no_file">These only leave Ferry. No file is deleted or changed anywhere.</string>
+    <string name="removal_trash">What these syncs moved to their trash stays where it is.</string>
+    <string name="removal_password">The connection’s saved password is deleted from this device.</string>
+    <string name="removal_drive">The sign-in and the client ID are deleted from this device.</string>
+    <string name="removal_vault_end">The vault leaves Ferry. Its encrypted files stay where they are, and it can be added again with its password.</string>
+    <string name="removal_stopped_title">Not everything was removed</string>
+    <string name="removal_went">Removed from Ferry: %1$s.</string>
+    <string name="removal_left">Not removed: %1$s.</string>
+    <string name="removal_untouched">No file was deleted or changed.</string>
+    <string name="removal_step_sync">the sync “%1$s”</string>
+    <string name="removal_step_vault">the vault “%1$s”</string>
+    <string name="removal_step_location">the location “%1$s”</string>
+    <string name="removal_step_connection">the connection “%1$s”</string>
+</resources>

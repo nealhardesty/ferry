@@ -172,6 +172,10 @@ fun QuickSyncItems(
             Entry(stringResource(R.string.quick_own), R.drawable.ic_do_not_disturb_on, enabled = false) {}
         }
 
+        QuickOffer.OnCard -> {
+            Entry(stringResource(R.string.card_no_sync), R.drawable.ic_do_not_disturb_on, enabled = false) {}
+        }
+
         is QuickOffer.HoldsASync -> {
             Entry(
                 stringResource(R.string.quick_holds, offer.name),
@@ -252,7 +256,11 @@ fun QuickSyncSettings(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val state by ferry.quick.state.collectAsStateWithLifecycle()
     // Not a server's list of shares, where no folder can be made.
-    val offered = places.listed.filter { it.kind != LocationKind.VAULT && !places.isShareTop(it) }
+    val offered =
+        places.listed.filter {
+            it.kind != LocationKind.VAULT && !places.isShareTop(it) &&
+                !places.isOnCard(it.id)
+        }
 
     @Composable
     fun Choice(

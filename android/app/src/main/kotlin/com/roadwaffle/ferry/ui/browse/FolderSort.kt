@@ -53,6 +53,8 @@ private enum class ViewChoice(
 ) {
     LIST(ViewKind.LIST, R.string.view_list),
     ICONS(ViewKind.ICONS, R.string.view_icons),
+    TREE(ViewKind.TREE, R.string.view_tree),
+    SLIDESHOW(ViewKind.SLIDESHOW, R.string.view_slideshow),
 }
 
 private enum class SizeChoice(
@@ -70,25 +72,23 @@ fun ViewItems(
     view: FolderViewResolved,
     onView: (FolderViewResolved) -> Unit,
 ) = Column {
-    // A view this app does not have yet is shown as a list.
-    val icons = view.view == ViewKind.ICONS
     MenuTitle(R.string.view_title)
     ViewChoice.entries.forEach { choice ->
-        OneOfMenu(choice.words, "view-${choice.name.lowercase()}", (choice.view == ViewKind.ICONS) == icons) {
+        OneOfMenu(stringResource(choice.words), "view-${choice.name.lowercase()}", choice.view == view.view) {
             onView(view.copy(view = choice.view))
         }
     }
-    if (!icons) return@Column
+    if (view.view != ViewKind.ICONS) return@Column
     MenuTitle(R.string.icons_size)
     SizeChoice.entries.forEach { choice ->
-        OneOfMenu(choice.words, "icons-${choice.name.lowercase()}", choice.size == view.iconSize) {
+        OneOfMenu(stringResource(choice.words), "icons-${choice.name.lowercase()}", choice.size == view.iconSize) {
             onView(view.copy(iconSize = choice.size))
         }
     }
 }
 
 @Composable
-private fun MenuTitle(
+internal fun MenuTitle(
     @StringRes words: Int,
 ) {
     HorizontalDivider()
@@ -101,13 +101,13 @@ private fun MenuTitle(
 }
 
 @Composable
-private fun OneOfMenu(
-    @StringRes words: Int,
+internal fun OneOfMenu(
+    words: String,
     tag: String,
     chosen: Boolean,
     onClick: () -> Unit,
 ) = DropdownMenuItem(
-    text = { Text(stringResource(words)) },
+    text = { Text(words) },
     onClick = onClick,
     modifier =
         Modifier.testTag(tag).semantics {

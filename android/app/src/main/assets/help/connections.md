@@ -11,6 +11,8 @@ One connection can have several locations, so one NAS can be listed as Films, Sc
 
 To add one, choose **Add Location** in Browse. [Open Add Location](ferry:add-location)
 
+**Look for Servers on This Network** finds a NAS or a computer that announces itself, and fills in its address.
+
 The files on the phone itself have a page of their own: [Files on this phone](help:phone).
 
 ## A NAS or a computer
@@ -43,7 +45,9 @@ Choose **WebDAV or Nextcloud**. The address is the folder that becomes the top o
 
 > **Caution:** An address that starts with `http://` sends your password where others on the network can read it. Ferry says so under the address.
 
-A server at home often has a certificate it made for itself. Ferry for Android cannot trust such a certificate for WebDAV yet, and says **The server’s certificate is not trusted.** Use the server's SMB share, or give the server a certificate from a public authority.
+A server at home often has a certificate it made for itself. Ferry then shows its fingerprint. Compare it with the one the server shows, and choose **Trust This Certificate** only if they match. Ferry then connects only while the server shows exactly that one. If it shows another one later, Ferry asks again, with the old one beside it.
+
+> **Note:** Ferry cannot trust such a certificate over S3 yet.
 
 ## Google Drive
 

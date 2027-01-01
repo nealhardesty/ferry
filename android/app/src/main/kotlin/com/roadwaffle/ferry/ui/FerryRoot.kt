@@ -28,7 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,7 +53,11 @@ import com.roadwaffle.ferry.runtime.CoreState
 import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.FerryRuntime
+import com.roadwaffle.ferry.runtime.FoundServer
 import com.roadwaffle.ferry.runtime.holds
+import com.roadwaffle.ferry.ui.automation.AutomationScreen
+import com.roadwaffle.ferry.ui.automation.LinkGone
+import com.roadwaffle.ferry.ui.automation.openLinked
 import com.roadwaffle.ferry.ui.browse.ArchiveScreen
 import com.roadwaffle.ferry.ui.browse.BrowseHome
 import com.roadwaffle.ferry.ui.browse.FolderScreen
@@ -77,6 +84,10 @@ import com.roadwaffle.ferry.ui.help.help
 import com.roadwaffle.ferry.ui.lock.Guarded
 import com.roadwaffle.ferry.ui.lock.PinPurpose
 import com.roadwaffle.ferry.ui.lock.PinScreen
+import com.roadwaffle.ferry.ui.places.LocationRoute
+import com.roadwaffle.ferry.ui.places.LocationScreen
+import com.roadwaffle.ferry.ui.places.PlacesRoute
+import com.roadwaffle.ferry.ui.places.PlacesScreen
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.AppearanceScreen
 import com.roadwaffle.ferry.ui.settings.FilesScreen
@@ -114,6 +125,7 @@ import com.roadwaffle.ferry.ui.wide.StatusStrip
 import com.roadwaffle.ferry.ui.wide.StripStyle
 import com.roadwaffle.ferry.ui.wide.composable
 import com.roadwaffle.ferry.ui.wide.rememberShell
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ItemPlace
@@ -145,6 +157,10 @@ import uniffi.ferry_ffi.ItemPlace
     /** The connection that is changed, instead of adding one. */
     val editing: Long? = null,
     val oneShare: Boolean = false,
+    /** A server found on the network, which the form begins with. */
+    val foundName: String? = null,
+    val foundAddress: String = "",
+    val foundPort: Int = 0,
 )
 
 @Serializable data class ConnectionRoute(
@@ -187,6 +203,9 @@ import uniffi.ferry_ffi.ItemPlace
 
 @Serializable data object NotificationsRoute
 
+/** What other apps may start. */
+@Serializable data object AutomationRoute
+
 @Serializable data class PinRoute(
     val purpose: PinPurpose,
 )
@@ -223,7 +242,7 @@ import uniffi.ferry_ffi.ItemPlace
 )
 
 /** Where a file that Ferry shows itself is shown. */
-private fun viewing(
+internal fun viewing(
     location: Long,
     path: String,
 ): Any = if (isZip(path)) ArchiveRoute(location, path) else ViewerRoute(location, path)
@@ -341,16 +360,30 @@ private fun Main(
             restoreState = true
         }
     }
+    val scope = rememberCoroutineScope()
+    var gone by remember { mutableStateOf(false) }
+    if (gone) LinkGone { gone = false }
     val destination by Destination.pending.collectAsStateWithLifecycle()
     LaunchedEffect(destination) {
         val to = destination ?: return@LaunchedEffect
         Destination.pending.value = null
         shell.closeTasks()
         if (to is Destination.Repository) return@LaunchedEffect shell.place.openRepository(to)
+        if (to is Destination.Recents) return@LaunchedEffect open(Tab.RECENTS)
+        if (to is Destination.Folder) {
+            // It may have to look first, and this effect ends as soon as the destination is taken.
+            scope.launch { gone = !shell.openLinked(ferry, to) }
+            return@LaunchedEffect
+        }
         open(Tab.SYNCS)
         val nav = shell.place.controller
         when (to) {
-            Destination.Syncs, is Destination.Repository -> {}
+            Destination.Syncs, Destination.Recents, is Destination.Repository, is Destination.Folder -> {}
+
+            is Destination.AskToRun -> {
+                Destination.asksToRun.value = to.id
+                nav.navigate(SyncRoute(to.id)) { launchSingleTop = true }
+            }
 
             Destination.Transfers -> {
                 shell.task.navigate(TransfersRoute) { launchSingleTop = true }
@@ -508,6 +541,7 @@ private fun NavGraphBuilder.screens(
     composable<NotificationsRoute> { NotificationsScreen(ferry, back) }
     repositories(ferry, nav, back)
     help(nav, back)
+    composable<AutomationRoute> { AutomationScreen(ferry, back) }
     composable<AcknowledgementsRoute> {
         AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }
     }
@@ -524,7 +558,21 @@ private fun NavGraphBuilder.screens(
             },
             onVault = { nav.navigate(NewVaultRoute) },
             onRepository = { nav.navigate(AddRepositoryRoute) },
+            onFound = {
+                nav.navigate(
+                    ConnectionFormRoute(
+                        ConnectionKind.SMB.name,
+                        foundName = it.name,
+                        foundAddress = it.address,
+                        foundPort = it.port,
+                    ),
+                )
+            },
         )
+    }
+    composable<PlacesRoute> { PlacesScreen(ferry, back) }
+    composable<LocationRoute> { entry ->
+        LocationScreen(ferry, entry.toRoute<LocationRoute>().id) { nav.close(entry) }
     }
     composable<ConnectionRoute> { entry ->
         val id = entry.toRoute<ConnectionRoute>().id
@@ -547,8 +595,9 @@ private fun NavGraphBuilder.screens(
         }
         ConnectionFormScreen(
             ferry,
-            entry.toRoute<ConnectionFormRoute>().kind,
+            route.kind,
             onBack = back,
+            found = route.foundName?.let { FoundServer(it, route.foundAddress, route.foundPort) },
             onAdded = { location ->
                 // Back to where adding began, then into what was added.
                 nav.popBackStack(AddLocationRoute, inclusive = true)
