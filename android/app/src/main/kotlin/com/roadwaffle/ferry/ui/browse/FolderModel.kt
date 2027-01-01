@@ -42,7 +42,16 @@ data class FolderState(
     val problem: Problem? = null,
     /** Why something the person did failed. */
     val failed: Problem? = null,
-)
+    /** How many files are not listed because they are hidden. Ferry's own are not counted: nobody is to see them. */
+    val hidden: Int = 0,
+    /** The room left where this folder is, when that is known. */
+    val free: ULong? = null,
+    /** False where nothing can be changed: what would change it is then not offered. */
+    val writable: Boolean = true,
+) {
+    /** What is listed is from last time, and [problem] says why. */
+    val isOld: Boolean get() = problem != null && items.isNotEmpty()
+}
 
 /** One folder, from the core's cache at once and then from where it is. */
 class FolderModel(
@@ -68,6 +77,7 @@ class FolderModel(
             }
         }
         load(BrowseMode.CACHE_THEN_REFRESH)
+        measure()
         viewModelScope.launch { quietly { core.noteRecent(locationId, path, isFolder = true) } }
     }
 
@@ -85,9 +95,7 @@ class FolderModel(
             }
 
             is Event.ListingRefreshFailed -> {
-                if (isHere(event.locationId, event.path)) {
-                    mutableState.update { it.copy(refreshing = false, problem = event.error.problem()) }
-                }
+                if (isHere(event.locationId, event.path)) fail(event.error)
             }
 
             is Event.Missed -> {
@@ -124,6 +132,32 @@ class FolderModel(
         load(BrowseMode.REFRESH)
     }
 
+    private fun fail(error: Exception) =
+        mutableState.update {
+            it.copy(
+                loaded = true,
+                refreshing = false,
+                problem = error.takeUnless(::isOnlyNamed)?.problem(),
+                // A locked vault shows nothing of what it held (SPEC §10.5).
+                items = if (error is FerryException.Locked) emptyList() else it.items,
+            )
+        }
+
+    /** What the store says of itself: asked beside the files and never waited for. */
+    private fun measure() {
+        viewModelScope.launch {
+            quietly {
+                val writable = core.isWritable(locationId)
+                mutableState.update { it.copy(writable = writable) }
+            }
+            quietly {
+                // Room belongs to a share, so a list of shares has none to say.
+                val free = core.locationUsageAt(locationId, path).available
+                mutableState.update { it.copy(free = free) }
+            }
+        }
+    }
+
     /** Whether this folder is on that connection, itself or as a vault that is kept there. */
     private suspend fun isOn(connection: Long): Boolean {
         val all = core.locations().associateBy { it.id }
@@ -141,6 +175,7 @@ class FolderModel(
     fun refresh() {
         mutableState.update { it.copy(refreshing = true) }
         load(BrowseMode.REFRESH)
+        measure()
     }
 
     private fun load(mode: BrowseMode) {
@@ -174,6 +209,7 @@ class FolderModel(
                                 items = items.toList(),
                                 refreshing = page.refreshing,
                                 showHidden = page.view.showHidden,
+                                hidden = (page.hiddenCount.toInt() - page.hiddenFerryOwn.toInt()).coerceAtLeast(0),
                                 view = if (unkept > 0) it.view else page.view,
                                 problem = page.refreshError?.takeUnless(::isOnlyNamed)?.problem(),
                             )
@@ -182,8 +218,7 @@ class FolderModel(
                 } catch (stopped: CancellationException) {
                     throw stopped
                 } catch (error: Exception) {
-                    val problem = error.takeUnless(::isOnlyNamed)?.problem()
-                    mutableState.update { it.copy(loaded = true, refreshing = false, problem = problem) }
+                    fail(error)
                 }
             }
     }

@@ -115,6 +115,25 @@
     <!-- Folder -->
     <string name="folder_empty">This folder is empty</string>
     <string name="folder_empty_kind">On this kind of storage a folder exists once something is in it.</string>
+    <string name="folder_empty_hidden">This folder holds only hidden files. Show them from the menu.</string>
+    <string name="folder_empty_body">Files you add or copy here will be listed.</string>
+    <string name="folder_add_files">Add Files</string>
+    <string name="folder_no_shares">No Shares</string>
+    <string name="folder_no_shares_hidden">This server has only hidden shares. Show them from the menu.</string>
+    <string name="folder_no_shares_body">This server has no share that this account can open.</string>
+    <string name="folder_last_time">Showing what was here last time.</string>
+    <string name="folder_hidden_count">%1$d hidden</string>
+    <string name="folder_available">%1$s available</string>
+    <string name="folder_read_only">Read-only</string>
+    <string name="path_copied">Path copied</string>
+    <plurals name="folder_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="folder_shares">
+        <item quantity="one">%1$d share</item>
+        <item quantity="other">%1$d shares</item>
+    </plurals>
     <string name="folder_shares_only">Open a share to see its files.</string>
     <string name="folder_new">New Folder</string>
     <string name="folder_new_title">New folder</string>
