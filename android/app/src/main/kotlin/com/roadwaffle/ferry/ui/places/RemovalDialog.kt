@@ -62,10 +62,11 @@ fun RemovalDialog(
             onDismiss()
         }
     }
+    val comesBack = stringResource(R.string.removal_comes_back)
     plan?.let { shown ->
         Question(
             stringResource(R.string.removal_title, shown.name),
-            lines(context, shown),
+            lines(context, shown) + listOfNotNull(comesBack.takeIf { shown.comesBack(ferry) }),
             action(context, shown),
             onDismiss = {
                 plan = null
@@ -75,6 +76,7 @@ fun RemovalDialog(
         ) {
             scope.launch {
                 try {
+                    ferry.places.leave(shown.locations.map { it.id })
                     shown.carryOut(ferry.core) { ferry.removeConnection(it) }
                     onRemoved()
                 } catch (part: RemovalPlan.Stopped) {
@@ -114,6 +116,13 @@ fun RemovalDialog(
     }
     ProblemDialog(problem, { problem = null })
 }
+
+/** Ferry adds this phone and every card by itself, and keeps them away once they were removed. */
+private fun RemovalPlan.comesBack(ferry: Ferry): Boolean =
+    what is Removing.Location &&
+        ferry.places.state.value
+            .location(what.id)
+            ?.let(ferry.places::comesBack) == true
 
 @Composable
 private fun Question(

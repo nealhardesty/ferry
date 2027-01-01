@@ -247,6 +247,17 @@ fun FolderScreen(
             )
         }
 
+    // What was shown while its card was out says nothing of the card that is in now.
+    val isAway = locationId in places.away
+    var wasAway by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isAway) {
+        if (isAway) {
+            selected = null
+        } else if (wasAway) {
+            model.refresh()
+        }
+        wasAway = isAway
+    }
     Scaffold(
         topBar = {
             val picked = selected
@@ -281,6 +292,7 @@ fun FolderScreen(
                 },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
+                    if (isAway) return@TopAppBar
                     SymbolButton(R.drawable.ic_search, R.string.search, onClick = onSearch)
                     if (takesNew) {
                         SymbolButton(R.drawable.ic_create_new_folder, R.string.folder_new) { makes = true }
@@ -345,6 +357,14 @@ fun FolderScreen(
             )
         },
     ) { padding ->
+        if (isAway) {
+            return@Scaffold EmptyState(
+                places.location(locationId)?.icon(places) ?: R.drawable.ic_sd_card,
+                stringResource(R.string.card_away_title, places.name(locationId)),
+                stringResource(R.string.card_away_advice),
+                Modifier.padding(padding),
+            )
+        }
         Column(Modifier.padding(padding).fillMaxSize()) {
             // At the top of a place it would only say the title again.
             if (!short && path.isNotEmpty()) PathBar(places, locationId, path, goAbove)

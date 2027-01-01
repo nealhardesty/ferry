@@ -1,6 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Locations, connections, servers found on the network, certificates, and what goes with a removal. -->
 <resources>
+    <string name="error_name">That name cannot be used there.</string>
+    <string name="error_name_advice">Leave out \\ / : * ? \" &lt; &gt; | and a dot or space at the end, or choose a shorter name.</string>
+    <string name="card_sd">SD card</string>
+    <string name="card_usb">USB drive</string>
+    <string name="card_away">Not connected</string>
+    <string name="card_away_title">“%1$s” is not connected</string>
+    <string name="card_away_advice">Put it back in, and its files are here again.</string>
+    <string name="card_eject">Take It Out Safely…</string>
+    <string name="card_start_again">Tap to open it. Ferry starts again once for this.</string>
+    <string name="card_no_sync">SD cards and USB drives cannot be synced yet</string>
+    <string name="card_no_sync_advice">Choose a folder on this device or on a server.</string>
+    <string name="card_add_body">Everything on it</string>
+    <string name="removal_comes_back">Add Location brings it back.</string>
+
     <string name="find_title">On This Network</string>
     <string name="find_look">Look for Servers on This Network</string>
     <string name="find_why">Ferry asks to use the local network, to find file servers that announce themselves.</string>

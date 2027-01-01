@@ -53,6 +53,7 @@ fun problemFor(
 
 private fun byPrefix(code: String): Pair<Int, Int>? =
     when {
+        code.startsWith("store.unsupported.name_") -> R.string.error_name to R.string.error_name_advice
         code.startsWith("db.") -> R.string.error_database to R.string.error_database_advice
         else -> null
     }

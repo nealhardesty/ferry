@@ -241,7 +241,8 @@ fun AddRepositoryScreen(
             stringResource(R.string.git_keep_in),
             stringResource(R.string.git_keep_here),
             onCancel = { chooses = false },
-            offers = { it.kind == LocationKind.DEVICE },
+            // On a card that is pulled out, files that cannot be read look deleted to Git as well.
+            offers = { it.kind == LocationKind.DEVICE && !places.isOnCard(it.id) },
         ) { location, path ->
             chooses = false
             model.change { it.copy(into = CloneInto.Folder(location, path)) }

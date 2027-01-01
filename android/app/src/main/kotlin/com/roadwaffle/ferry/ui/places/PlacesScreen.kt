@@ -63,11 +63,11 @@ fun PlacesScreen(
         )
     }) { padding ->
         if (!places.loaded) return@Scaffold Waiting(Modifier.padding(padding))
-        val (device, others) = places.listed.partition { it.kind == LocationKind.DEVICE }
+        val (device, others) = places.known.partition { it.kind == LocationKind.DEVICE }
         val (vaults, servers) = others.partition { it.kind == LocationKind.VAULT }
         val open = { location: LocationRecord -> nav.navigate(LocationRoute(location.id)) }
         LazyColumn(Modifier.padding(padding).testTag("places"), contentPadding = readable()) {
-            if (places.listed.isEmpty() && places.storageAllowed) {
+            if (places.known.isEmpty() && places.storageAllowed) {
                 item {
                     EmptyState(
                         icon = R.drawable.ic_folder_open,

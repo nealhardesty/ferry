@@ -84,7 +84,7 @@ fun AddLocationScreen(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hasPhone = places.listed.any { it.kind == LocationKind.DEVICE && !ferry.places.isHiddenFromOthers(it) }
+    val hasPhone = places.listed.any(ferry.places::isWholePhone)
     val usePhone: () -> Unit = {
         if (places.storageAllowed) {
             scope.launch { runCatching { ferry.places.phone() }.onSuccess { onBack() } }
@@ -112,6 +112,16 @@ fun AddLocationScreen(
                     ),
                 onClick = if (places.storageAllowed && hasPhone) null else usePhone,
             )
+            // They add themselves: here are only those that were taken out of Ferry.
+            val there = places.known.map { it.path }.toSet()
+            places.volumes.filter { places.storageAllowed && it.root.path !in there }.forEach { card ->
+                Row(
+                    title = card.name,
+                    icon = if (card.isUsb) R.drawable.ic_usb else R.drawable.ic_sd_card,
+                    detail = stringResource(R.string.card_add_body),
+                    onClick = { scope.launch { runCatching { ferry.places.card(card) }.onSuccess { onBack() } } },
+                )
+            }
             SectionTitle(R.string.add_servers)
             KindRow(R.string.kind_smb, R.string.kind_smb_body, R.drawable.ic_dns) { onKind(ConnectionKind.SMB) }
             KindRow(R.string.kind_webdav, R.string.kind_webdav_body, R.drawable.ic_cloud) {

@@ -135,6 +135,7 @@ fun SyncScreen(
             title = stringResource(R.string.new_more),
             confirm = stringResource(R.string.picker_use),
             onCancel = { adds = false },
+            offers = { !places.isOnCard(it.id) },
         ) { location, path ->
             adds = false
             attempt {
@@ -432,7 +433,7 @@ private fun FolderRow(
     onEnable: (Boolean) -> Unit = {},
 ) {
     val location = places.location(id)
-    val top = places.listed.firstOrNull { it.id == location?.parentLocationId } ?: location
+    val top = places.known.firstOrNull { it.id == location?.parentLocationId } ?: location
     Row(
         title = places.name(id, stringResource(R.string.place_removed)),
         icon = top?.icon(places) ?: R.drawable.ic_warning,

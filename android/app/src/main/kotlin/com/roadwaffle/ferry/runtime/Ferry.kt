@@ -7,6 +7,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.Core
@@ -82,6 +84,12 @@ class Ferry(
         vaultFiles.begin()
         syncs.begin()
         transfers.begin()
+        scope.launch {
+            places.state
+                .map { it.away }
+                .distinctUntilChanged()
+                .collect(transfers::away)
+        }
         drive.begin()
         repositories.begin()
         notices.begin()

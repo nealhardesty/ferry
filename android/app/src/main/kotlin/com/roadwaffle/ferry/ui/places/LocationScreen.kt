@@ -34,6 +34,7 @@ import com.roadwaffle.ferry.runtime.ends
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.VaultSettingsRoute
+import com.roadwaffle.ferry.ui.browse.cardWords
 import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.EmptyState
@@ -111,10 +112,14 @@ fun LocationScreen(
             Where(ferry, places, location)
             Space(ferry, location)
             UsedBy(ferry, places, location)
-            Button(
-                { nav.show(Place.Folder(id, "")) },
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            ) { Text(stringResource(R.string.location_open)) }
+            if (id in places.away) {
+                Note(stringResource(R.string.card_away_title, location.name))
+            } else {
+                Button(
+                    { nav.show(Place.Folder(id, "")) },
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                ) { Text(stringResource(R.string.location_open)) }
+            }
             when {
                 repository != null -> {
                     Row(
@@ -191,6 +196,7 @@ private fun Where(
                     location.kind == LocationKind.VAULT -> R.string.location_kind_vault
                     location.kind == LocationKind.REMOTE -> R.string.location_kind_remote
                     ferry.places.isHiddenFromOthers(location) -> R.string.location_kind_hidden
+                    places.isOnCard(location.id) -> location.cardWords()
                     else -> R.string.location_kind_device
                 },
             ),

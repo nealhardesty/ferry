@@ -68,7 +68,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.places_row),
                     icon = R.drawable.ic_dns,
                     modifier = Modifier.testTag("settings-places"),
-                    detail = placesLine(places.listed.size, places.connections.size),
+                    detail = placesLine(places.known.size, places.connections.size),
                     onClick = { nav.navigate(PlacesRoute) },
                 )
                 Row(

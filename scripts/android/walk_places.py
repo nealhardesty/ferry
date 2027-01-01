@@ -27,6 +27,7 @@ from walk import NAME, Stopped, button_of, fill, go_back, launch, locations, nod
 
 PICTURES = sys.argv[5]
 SERVER = "Attic NAS"
+CARD = "Virtual SD card"  # Android's own name for it
 TLS_PORT = 18443
 TLS_NAME = f"ferry-places-tls-{walk.SERIAL.replace(':', '-').replace('.', '-')}"
 RCLONE = "rclone/rclone:1"
@@ -54,6 +55,7 @@ def on_screen(text: str) -> bool:
 
 def begin() -> None:
     shell("rm -rf /sdcard/Ferry; cmd uimode night no; settings put system font_scale 1.0")
+    no_card()
     walk.fresh_install()
     walk.allow_files()
 
@@ -276,12 +278,199 @@ def remove() -> None:
     walk.server(f"rm -rf /shares/ferry/{NAME}-places")
 
 
+# ----- An SD card, which the emulator makes of a file of its own -----
+
+
+def volume() -> tuple[str, str, str]:
+    """Android's name for what is in the slot, its state, and the ID of the card."""
+    lines = [line.split() for line in shell("sm list-volumes public").splitlines() if line.startswith("public")]
+    return tuple(lines[0]) if lines else ("", "", "")
+
+
+def new_card() -> None:
+    """Formats the card, which makes another one of it: it has another ID then."""
+    before = volume()[2]
+    if not shell("sm list-disks").split():
+        shell("sm set-virtual-disk true")
+        time.sleep(3)
+    # Android refuses, without a word, while it still reads what is on the disk.
+    for _ in range(6):
+        shell(f"sm partition {wait('the virtual disk', lambda: shell('sm list-disks').split())[0]} public")
+        for _ in range(15):
+            name, state, card = volume()
+            if state == "mounted" and card != before:
+                return
+            time.sleep(1)
+    raise Stopped("Android made no card of the virtual disk")
+
+
+def path_of(card: str) -> str:
+    return wait("its files", lambda: shell(f"ls -d /storage/{card} 2>/dev/null").split())[0]
+
+
+def pull() -> None:
+    shell(f"sm unmount {volume()[0]}")
+    wait("the card to be out", lambda: volume()[1] == "unmounted")
+
+
+def put_in() -> None:
+    shell(f"sm mount {volume()[0]}")
+    wait("the card to be in", lambda: volume()[1] == "mounted")
+
+
+def no_card() -> None:
+    shell("sm set-virtual-disk false; sm set-force-adoptable default")
+
+
+def in_browse(name: str) -> None:
+    tab("Browse")
+    see(name)
+
+
+def copy_to(name: str, target: str) -> None:
+    """From a folder of the phone that is open, with the menu of the file, to the top of a place."""
+    button_of(name, "More")
+    reach("Copy To…")
+    see("Locations")
+    tap(target)
+    tap("Copy Here")
+
+
+def card() -> None:
+    """It comes and goes in Browse by itself, and a folder that is open says so."""
+    atexit.register(no_card)
+    shell("sm set-force-adoptable on")
+    launch()
+    locations()
+    new_card()
+    home = path_of(volume()[2])
+    in_browse(CARD)
+    shell(f"mkdir -p {home}/Trip; echo 'on the card' >{home}/Trip/note.txt")
+    picture("10-card")
+    tap(CARD)
+    reach("Trip")
+    see("note.txt")
+    press(walk.top_button("More"))
+    see("SD cards and USB drives cannot be synced yet")
+    go_back()
+    pull()
+    see(f"“{CARD}” is not connected")
+    looks("11-away")
+    put_in()
+    see("note.txt")
+    tap("note.txt")
+    see("on the card", part=True)
+    go_back()
+
+
+def refused_name() -> None:
+    """What the file system of a card cannot name is refused in words, and nothing else is made instead."""
+    launch()
+    locations()
+    tap(CARD)
+    tap("New Folder")
+    see("Cancel")
+    walk.typed("what?")
+    tap("New Folder", last=True)
+    see("That name cannot be used there.")
+    picture("12-refused-name")
+    if "what" in shell(f"ls {path_of(volume()[2])}"):
+        raise Stopped("a folder with another name was made")
+
+
+def open_work() -> None:
+    launch()
+    locations()
+    reach("This Phone")
+    reach("Ferry")
+    reach(NAME)
+
+
+def pulled_while_copying() -> None:
+    """Half a file never has the name of a whole one, and the phone's stays as it was."""
+    home = path_of(volume()[2])
+    shell(f"mkdir -p /sdcard/Ferry/{NAME}; head -c 400000000 /dev/urandom >/sdcard/Ferry/{NAME}/film.bin")
+    open_work()
+    copy_to("film.bin", CARD)
+    half = lambda: [x for x in shell(f"ls -lA {home} 2>/dev/null").splitlines() if re.search(r"ferry|film", x)]
+    wait("the copy to begin", half)
+    running = shell(f"pidof {walk.PACKAGE}").strip()
+    pull()
+    time.sleep(7)  # Android ends an app that holds a file of the card open five seconds after it asked for it
+    if shell(f"pidof {walk.PACKAGE}").strip() != running:
+        raise Stopped("Android ended Ferry, which still had a file of the card open")
+    picture("13-pulled-while-copying")
+    left = half()
+    if any(line.endswith(" film.bin") for line in left):
+        raise Stopped("half a file has the name of the whole one")
+    put_in()  # the copy goes on by itself
+    whole = f"cmp /sdcard/Ferry/{NAME}/film.bin {home}/film.bin && echo same"
+    wait("the whole file on the card", lambda: "same" in shell(whole))
+    if (left := half()) and len(left) > 1:
+        raise Stopped(f"something was left behind: {left}")
+
+
+def another_card() -> None:
+    """Another one in the same slot is another place; the first waits in Settings, where it can be removed."""
+    first = volume()[2]
+    launch()
+    locations()
+    new_card()
+    if volume()[2] == first:
+        raise Stopped("formatting the card did not make another one of it")
+    in_browse(f"{CARD} 2")
+    wait("only the new one", lambda: not on_screen(CARD))
+    tab("Settings")
+    reach("Locations and Connections")
+    see("Not connected")
+    picture("14-two-cards")
+    tap(CARD)
+    reach("Remove Location…")
+    see("Add Location brings it back.", part=True)
+    tap("Remove Location")
+    see(f"{CARD} 2")
+    wait("the first to go", lambda: not on_screen(CARD))
+
+
+def usb_drive() -> None:
+    """A drive is at a place only file managers see, which adb is not: what is on it is made with Ferry."""
+    shell("sm set-force-adoptable off")
+    launch()
+    locations()
+    new_card()
+    time.sleep(6)
+    # Android lets an app read drives only from its next start after All Files Access was given.
+    if on_screen("Tap to open it. Ferry starts again once for this."):
+        picture("15-start-again")
+        tap("Tap to open it. Ferry starts again once for this.")
+    see("USB drive")
+    if volume()[2] in shell("ls /storage"):
+        raise Stopped("the disk is mounted like a card, not like a USB drive")
+    picture("15-usb")
+    shell(f"rm -f /sdcard/Ferry/{NAME}/*; echo 'from the phone' >/sdcard/Ferry/{NAME}/drive.txt")
+    drive = next(words(n) for n in nodes() if words(n).startswith(CARD))
+    open_work()
+    copy_to("drive.txt", drive)
+    time.sleep(3)
+    shell(f"rm /sdcard/Ferry/{NAME}/drive.txt")
+    launch()
+    locations()
+    tap(drive)
+    reach("drive.txt")
+    see("from the phone", part=True)
+    picture("16-file-on-usb")
+    go_back()
+    pull()
+    see(f"“{drive}” is not connected")
+
+
 def main() -> int:
     if shell("getprop ro.boot.qemu").strip() != "1":
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
     steps = [find_server, nobody, certificate, pages, remove]
+    steps += [card, refused_name, pulled_while_copying, another_card, usb_drive]
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]
