@@ -301,17 +301,19 @@ def crossing() -> None:
     """The little ferry while a sync runs, and a touch when it is over."""
     # Many small ones: large files fill the memory of an emulator, and Android ended Ferry for it (2027-01-01).
     shell(f"cd {HOME}/Inner && head -c 9000000 /dev/urandom | split -a 4 -b 6000 - part-")
+    shell("settings put global animator_duration_scale 1")  # off in a walk, and then the ferry lies still
     folder("Inner")
     see("part-aaaa")
     press(walk.top_button("More"))
     tap("Sync This Folder…")
     tap("A New Folder on This Phone")
     reach("Start Syncing")
-    time.sleep(1)
     walk.tab("Syncs")
-    picture("crossing-1")
-    picture("crossing-2")
+    see("Syncing Inner", part=True)
+    for number in range(1, 5):
+        picture(f"crossing-{number}")
     see("Up to date", part=True)
+    shell("settings put global animator_duration_scale 0")
     time.sleep(1)
     felt = shell("dumpsys vibrator_manager")
     print(f"        a touch at the end: {'yes' if re.search(r'ferry.*constant=16\b', felt) else 'not in the list of vibrations'}", flush=True)

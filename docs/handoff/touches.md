@@ -27,3 +27,5 @@ What surprised:
   accessibility tree, and nothing else was left in it. It sits in a `Box` of its own.
 - A bottom sheet does not close with Escape, as a dialog does. `Sheet.kt` does it.
 - Android calls `onKeyShortcut` only for keys with Ctrl; the others arrive in `onKeyDown`.
+- A row of a folder is one line for a screen reader, so a walk reads its name with `walk.words`, not from `text`.
+- A walk switches Android's animations off, and then the drawings lie still. `crossing` switches them on.

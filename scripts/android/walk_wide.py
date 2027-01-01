@@ -153,7 +153,7 @@ def folding() -> None:
         names = [n for n in wait("the files", nodes) if words(n).startswith("note-")]
         if not names:
             raise Stopped("the folder is not there any more")
-        return min(names, key=lambda n: box(n)[1]).get("text", "")
+        return words(min(names, key=lambda n: box(n)[1]))  # a row is one line: its name, then what is known of it
 
     before = first()
     picture("02-inner-portrait-deep")
