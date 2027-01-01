@@ -39,7 +39,7 @@ struct PaneCarry {
 
     /// Opens a folder, a zip or a file in the other pane, and makes one
     /// when there is none.
-    func open(_ item: BrowseItem, among siblings: [BrowseItem], with actions: ItemActions) {
+    func open(_ item: BrowseItem, among siblings: [BrowseItem]?, with actions: ItemActions) {
         PaneMoves(deck: deck).showTwo(from: pane) { other in
             var there = actions
             there.pane = other
@@ -76,7 +76,8 @@ struct CarryButtons: View {
 /// Open in Other Pane: a folder, a zip, a file Ferry can show.
 struct OpenBesideButton: View {
     let item: BrowseItem
-    let siblings: [BrowseItem]
+    /// `nil`: a search hit, whose folder is read.
+    let siblings: [BrowseItem]?
     let actions: ItemActions
 
     var body: some View {

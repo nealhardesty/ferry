@@ -1839,7 +1839,20 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Lock | Shown when the app lock applies |
 | Help | The built-in manual (§22.5), with search. About, with version, build and licences |
 
-**The next file, on Android (after 0.10.0).** A swipe goes to the next file in the order of the folder, over every file Ferry can show and past none; under the name stands which of how many it is. The files are those of the folder as it was last listed, so no server is asked, and it is the same from a folder, a favorite, Recents or a search, and after the app was ended. A picture that was made larger is moved about by the finger, and a swipe goes on only from its edge. A film or a sound begins when its page has come to rest, so only one plays. A long press on a file in Favorites or Recents has Show in Folder.
+**The next file (on Android after 0.10.0, on iPhone and iPad after 0.12.0).** A swipe goes to the next file in the order of the folder, over every file Ferry can show and past none; under the name, or at the foot, stands which of how many it is. The files are those of the folder as it was last listed, with its order and its hidden files as it shows them, so no server is asked, and it is the same from a folder, a favorite, Recents, Continue Reading or a search, and after the app was ended. A picture that was made larger is moved about by the finger, and a swipe goes on only from its edge. A film or a sound begins when its page has come to rest, so only one plays. A long press on a file in Favorites or Recents has Show in Folder.
+
+| On iPhone and iPad | |
+|---|---|
+| Passed over | Folders, a damaged file, one that is not on this device, a zip; and what the editor shows (text, source code, Markdown, HTML, an SVG), which opens by itself. So it is from the folder too |
+| The folder was never listed, or not since the file came | On this device or in iCloud Drive it is read now. On a server it is not asked about: the file opens alone |
+| In an unlocked vault, whose lists are kept nowhere for longer than a minute | The vault may have to be asked for the list |
+| The list takes longer than a second | The file opens alone. The list is read while the file is asked for, so a file is not held up by it otherwise |
+| The file is gone | It says so, and offers to remove the row from Recents or Favorites |
+| It is in a locked vault, or the server does not answer | It says so, with the next step: unlock, sign in, try again |
+| Text that is not saved is open in that pane | It is asked about first |
+| A zip among the favorites | Opens as a folder, as from its folder |
+
+**Show in Folder, on iPhone and iPad (after 0.12.0).** On a file in Recents, Continue Reading and Favorites, and on a search hit, by a long press. It opens the folder in the same pane, scrolled to the file, in whichever view the folder has: however far down the file is, and with the hidden files shown on that screen if it is a hidden one (the location's switch stays as it is). The file is marked by a tinted ground and heavier letters until something is opened, and VoiceOver goes on from it. A slideshow comes to the picture; a file it does not show is shown in the list. A file that is no longer there is said so in a line. It is not offered for a file in a locked vault or in a location that is gone.
 
 **New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve. Once something was chosen or typed, a swipe or a tap beside the sheet no longer closes it; Cancel does, and an untouched one still closes either way (after 0.8.0).
 

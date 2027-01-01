@@ -63,10 +63,25 @@ final class FolderModel {
     /// the rows, and never waited for.
     private(set) var freeBytes: UInt64?
 
+    /// The file that Show in Folder led to, until something is opened.
+    var marked: String?
+    /// Where to scroll to, each time it was found anew.
+    struct Sight: Equatable {
+        var path: String
+        var count: Int
+    }
+    private(set) var sight: Sight?
+    /// It was asked for and is not in the folder.
+    private(set) var notThere: String?
+    /// The file being looked for.
+    private var wanted: String?
+    /// The file looked for is a hidden one: this screen shows them.
+    private var showsHiddenToo = false
+
     /// The paths of the selected rows.
     var selection = Set<String>()
     var isSelecting = false {
-        didSet { if !isSelecting { selection = [] } }
+        didSet { if isSelecting { marked = nil } else { selection = [] } }
     }
     var problem: Problem?
 
@@ -179,6 +194,7 @@ final class FolderModel {
             let page = try await core.browse(request: request(mode, offset: 0))
             guard mine == generation else { return }
             show(page, replacing: true)
+            await seek()
         } catch let error as FerryError {
             guard mine == generation else { return }
             fail(error)
@@ -201,10 +217,49 @@ final class FolderModel {
         show(page, replacing: false)
     }
 
+    /// Brings a file into sight and marks it, however far down it is.
+    func bring(_ path: String) async {
+        (wanted, marked, notThere) = (path, nil, nil)
+        await seek()
+    }
+
+    private func seek() async {
+        // The marked one is looked for again in a listing that came anew,
+        // which begins with its first rows.
+        let asked = wanted != nil
+        guard let path = wanted ?? marked, phase == .loaded else { return }
+        if !asked, items.contains(where: { $0.path == path }) { return }
+        let mine = generation
+        while !items.contains(where: { $0.path == path }), let offset = nextOffset {
+            guard let page = try? await core.browse(request: request(.cacheOnly, offset: offset)),
+                mine == generation, wanted ?? marked == path
+            else { return }
+            show(page, replacing: false)
+        }
+        if items.contains(where: { $0.path == path }) {
+            (wanted, marked) = (nil, path)
+            sight = Sight(path: path, count: (sight?.count ?? 0) + 1)
+        } else if !asked {
+            // Deleted or renamed here: nobody has to be told.
+            if !isRefreshing { marked = nil }
+        } else if hiddenCount > 0, !showsHiddenToo {
+            showsHiddenToo = true
+            await load(.cacheOnly)
+        } else if !isRefreshing {
+            // The last word: the store has answered, or cannot be asked.
+            if staleBecause == nil { notThere = path }
+            wanted = nil
+            if showsHiddenToo {
+                showsHiddenToo = false
+                await load(.cacheOnly)
+            }
+        }
+    }
+
     private func request(_ mode: BrowseMode, offset: UInt32) -> BrowseRequest {
         BrowseRequest(
-            locationId: ref.locationId, path: ref.path, sort: nil, showHidden: nil, mode: mode, offset: offset,
-            limit: pageSize)
+            locationId: ref.locationId, path: ref.path, sort: nil, showHidden: showsHiddenToo ? true : nil,
+            mode: mode, offset: offset, limit: pageSize)
     }
 
     private func show(_ page: BrowsePage, replacing: Bool) {
@@ -269,7 +324,7 @@ final class FolderModel {
                 case .listingRefreshed(let id, let folder, let changed) where id == location && folder == path:
                     self.isRefreshing = false
                     self.staleBecause = nil
-                    if changed { await self.load(.cacheOnly) }
+                    if changed { await self.load(.cacheOnly) } else { await self.seek() }
                 case .listingRefreshFailed(let id, let folder, let error) where id == location && folder == path:
                     if error.kind() == .locked, self.phase != .locked {
                         // A check begun while the vault was locked, ending
@@ -399,6 +454,7 @@ final class FolderModel {
 
     /// One switch for the whole location (SPEC §17.4).
     func setShowHidden(_ show: Bool) async {
+        (showsHiddenToo, marked) = (false, nil)
         await attempt("Could not change the view") {
             try await self.core.setShowHidden(locationId: self.ref.locationId, show: show)
         }

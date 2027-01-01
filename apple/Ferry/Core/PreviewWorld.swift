@@ -93,6 +93,10 @@
             var clock: Int64 = PreviewData.now
             var pace: Duration = .milliseconds(140)
             var listDelay: Duration = .zero
+            /// Folders the core has no earlier list of.
+            var unlisted: Set<ItemPlace> = []
+            /// How the folders were asked for, in order.
+            var asked: [BrowseMode] = []
             /// The device is on mobile data, and a job that sends or receives
             /// more than this asks first (SPEC §9.7). `nil`: nothing asks.
             var asksAbove: UInt64? = LaunchArguments.string("FerryMobileData").flatMap { UInt64($0) }
@@ -121,6 +125,19 @@
         var listDelay: Duration {
             get { state.withLock { $0.listDelay } }
             set { state.withLock { $0.listDelay = newValue } }
+        }
+
+        /// Makes a folder one that was never listed.
+        func setUnlisted(_ place: ItemPlace) {
+            state.withLock { _ = $0.unlisted.insert(place) }
+        }
+
+        /// How folders were asked for since the last time this was asked.
+        func takeAsked() -> [BrowseMode] {
+            state.withLock { state in
+                defer { state.asked = [] }
+                return state.asked
+            }
         }
 
         /// Puts the device on mobile data, with the size above which a job
@@ -230,9 +247,16 @@
             let delay = listDelay
             if delay > .zero { try await Task.sleep(for: delay) }
             try await PreviewListWait.once()
+            defer { Task { @MainActor in PreviewLate.listed() } }
             return try state.withLock { state in
                 let place = ItemPlace(locationId: request.locationId, path: request.path)
                 try Self.check(place, in: state)
+                state.asked.append(request.mode)
+                if request.mode != .cacheOnly {
+                    state.unlisted.remove(place)
+                } else if state.unlisted.contains(place) {
+                    throw FerryError.previewNotFound(place.path)
+                }
                 let view = Self.resolvedView(place, in: state)
                 let sort = request.sort ?? view.sort
                 let showHidden = request.showHidden ?? view.showHidden
@@ -327,6 +351,11 @@
 
         func setShowHidden(_ show: Bool, location: Int64) {
             state.withLock { $0.showHidden[location] = show }
+        }
+
+        /// Whether a location shows its hidden files.
+        func resolvedShowHidden(_ location: Int64) -> Bool {
+            state.withLock { $0.showHidden[location] ?? true }
         }
 
         func favourites() -> [FavouritePlace] {
@@ -784,6 +813,25 @@
             guard !over else { return }
             try await Task.sleep(for: .seconds(after))
             over = true
+        }
+    }
+
+    /// `-FerryPreviewLate 0.5`: what stands above a folder's files is not
+    /// known until the files are listed, a finger comes down after that, and
+    /// half a second has passed: so a test sees the folder without it first,
+    /// however slow the Mac is.
+    @MainActor enum PreviewLate {
+        private static let late = LaunchArguments.string("FerryPreviewLate").flatMap(Double.init)
+        private static var since: TimeInterval?
+
+        static func listed() {
+            if late != nil, since == nil { since = ProcessInfo.processInfo.systemUptime }
+        }
+
+        static func wait() async throws {
+            guard let late else { return }
+            while RowPress.lastBegan <= (since ?? .infinity) { try await Task.sleep(for: .milliseconds(50)) }
+            try await Task.sleep(for: .seconds(late))
         }
     }
 #endif

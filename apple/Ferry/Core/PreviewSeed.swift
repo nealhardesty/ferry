@@ -255,6 +255,17 @@
                     locationId: 1, path: "Projects/ferry", isFolder: true, openedMs: PreviewData.now - 260_000_000),
             ]
 
+            // Far down a long folder, for Show in Folder and the next file.
+            if LaunchArguments.bool("FerryPreviewRoll") {
+                state.recents.insert(
+                    RecentPlace(
+                        locationId: 1, path: "Roll/Photo 080.png", isFolder: false, openedMs: PreviewData.now - 60_000),
+                    at: 0)
+                state.favourites.append(
+                    FavouritePlace(
+                        id: 4, locationId: 1, path: "Roll/Photo 060.png", isFolder: false, name: "Photo 060.png"))
+            }
+
             // Two finished jobs, so Transfers has a history to show: one that
             // went well and one that did not.
             var done = PreviewWorld.Draft(

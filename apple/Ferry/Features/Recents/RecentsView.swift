@@ -87,7 +87,7 @@ struct RecentsView: View {
                             location: services.describe(
                                 locationId: one.locationId, path: FileNames.parent(of: one.path)))
                     }
-                    .buttonStyle(.plain)
+                    .showsInFolder(ItemPlace(locationId: one.locationId, path: one.path), in: pane, services)
                     .accessibilityHint(Text("Opens it at this page"))
                     .swipeActions {
                         Button(role: .destructive) {
@@ -137,7 +137,10 @@ struct RecentsView: View {
                         .contentShape(.rect)
                         .accessibilityElement(children: .combine)
                     }
-                    .buttonStyle(.plain)
+                    .showsInFolder(
+                        place.isFolder ? nil : ItemPlace(locationId: place.locationId, path: place.path), in: pane,
+                        services
+                    )
                     .swipeActions {
                         Button(role: .destructive) {
                             Task { await remove(place) }
@@ -194,9 +197,7 @@ struct RecentsView: View {
         }
         Task {
             do {
-                let entry = try await services.core.stat(locationId: place.locationId, path: place.path)
-                let item = LiveBrowse.item(entry, locationId: place.locationId)
-                services.open(item, among: [item], in: pane)
+                try await services.open(ItemPlace(locationId: place.locationId, path: place.path), in: pane)
             } catch {
                 // Only a file that is gone is offered for removal. A server
                 // that is not answering, or a locked vault, says so and
