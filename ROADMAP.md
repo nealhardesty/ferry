@@ -392,8 +392,8 @@ Order: layouts and the remembered page first, on both; then search and contents;
 Asked for on 2026-12-30: "if we can ssh to something, we should be able to view its files as a local location. And sync
 from SSH basically (like rsync)."
 
-**Built on 2027-01-01 for 0.13.0: the core, and iPhone and iPad.** Files, syncs, keys, the terminal and mosh, as in SPEC
-§8.12. On Android the core is there and the code knows the new cases; the form and the terminal are owed (`docs/handoff/parity.md`).
+**Built on 2027-01-01 for 0.13.0: the core, and iPhone and iPad.** Files, syncs, keys, the terminal and mosh, as in
+SPEC §8.12. On Android the core is there and the code knows the new cases; the form and the terminal are owed (`docs/handoff/parity.md`).
 Proven against OpenSSH and Dropbear in containers and in simulators only, not with a real phone or a real server at home (V-50).
 Left for later: points 5 and 6, jump hosts, agent forwarding, hardware keys, saved commands. How it was done:
 `docs/handoff/ssh.md`, `ssh-mosh.md` and `ios-ssh.md`. What follows is the outline it was built from.
