@@ -17,6 +17,10 @@ somewhere else the same.
 - **Welcome** on a fresh install, and **Diagnostics:** what Ferry did while it was closed, why Android stopped it, a self-test,
   the log, and a report that you read before you share it.
 - **Keyboard shortcuts,** listed with Meta and the slash; a short buzz and a spoken line when a sync or a copy ends.
+- **Fixed: Ferry kept the name of the last folder you had open on the phone, a folder in a vault too,** readable in its own
+  storage after the vault locked. Nothing in a vault is written down any more, and what was goes when you open Ferry.
+- Fixed: a copy that failed was easily missed. It is now said at the foot of the screen until you look.
+- Fixed: a sync that waited for a vault, and is to run when Ferry opens, goes on when you unlock the vault.
 - Tried in emulators only. Nobody has tried a real card, listened to a document read aloud, or used Ferry with TalkBack.
 
 ### New in 0.12.0
