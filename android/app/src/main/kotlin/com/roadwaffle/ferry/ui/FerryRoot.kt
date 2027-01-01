@@ -356,6 +356,8 @@ private fun Opened(ferry: Ferry) {
     }
 }
 
+private fun NavBackStackEntry?.isFolder() = this?.destination?.hasRoute(FolderRoute::class) == true
+
 /** A bar at the bottom on a phone, one sidebar with everything where there is room (SPEC §16.1). */
 @Composable
 private fun Main(
@@ -448,7 +450,7 @@ private fun Main(
             // Deep in a folder there is no bar. What could not be copied is said there all the same.
             val copies by ferry.transfers.state.collectAsStateWithLifecycle()
             val seen by ferry.transfers.seen.collectAsStateWithLifecycle()
-            if (copies.active.isEmpty() && copies.failedSince(seen).isNotEmpty() && entry?.on<FolderRoute>() == true) {
+            if (copies.active.isEmpty() && copies.failedSince(seen).isNotEmpty() && entry.isFolder()) {
                 {
                     Box(Modifier.navigationBarsPadding()) {
                         TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }

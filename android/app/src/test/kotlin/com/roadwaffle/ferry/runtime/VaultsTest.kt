@@ -123,7 +123,8 @@ class VaultsTest : CoreFixture() {
             assertFalse("a place that is not known", places.state.value.mayRemember(9999))
 
             File(storage.root, "Letters").mkdirs()
-            val sync = newSync(SyncFolder(phone, "Letters"), SyncFolder(inside, ""))
+            val sync = newSync(SyncFolder.Existing(phone, "Letters"), SyncFolder.Existing(inside, ""))
+            syncs.run(sync)
             waitForStatus(sync, SyncStatus.UpToDate)
             core.updateSync(
                 sync,

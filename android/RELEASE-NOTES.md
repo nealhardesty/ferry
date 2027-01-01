@@ -1,7 +1,7 @@
-**Ferry 0.12.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
+**Ferry 0.13.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
 
-### New since 0.12.0
+### New in 0.13.0
 
 - **A PDF reader for whole books:** contents with chapters, four papers and an automatic one, a line through the
   document, pages that turn at a tap on the edge or move on by themselves, and the time left. Select words, see them as plain
