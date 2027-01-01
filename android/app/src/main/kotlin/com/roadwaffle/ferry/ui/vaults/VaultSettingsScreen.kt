@@ -31,6 +31,8 @@ import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.connections.PasswordField
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.settings.VAULT_DELAYS
 import com.roadwaffle.ferry.ui.settings.VAULT_LOCK_AFTER
 import com.roadwaffle.ferry.ui.settings.lasting
@@ -130,6 +132,7 @@ fun VaultSettingsScreen(
             )
             SectionTitle(R.string.vault_to_know)
             vaultNotices().forEach { Note(it.title + ". " + it.text) }
+            HelpLink(HelpTopic.VAULTS)
         }
         if (asksWhen) {
             val choices = listOf<Long?>(null) + VAULT_DELAYS + 0L

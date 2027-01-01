@@ -56,6 +56,8 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.needsAsking
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
@@ -118,6 +120,7 @@ fun AddLocationScreen(
             SectionTitle(R.string.vaults)
             KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
             Note(stringResource(R.string.vault_existing))
+            HelpLink(HelpTopic.CONNECTIONS)
         }
     }
 }
@@ -252,6 +255,15 @@ fun ConnectionFormScreen(
                     ),
                 )
             }
+            HelpLink(
+                HelpTopic.CONNECTIONS,
+                at =
+                    when (kind) {
+                        ConnectionKind.SMB -> "a-nas-or-a-computer"
+                        ConnectionKind.WEB_DAV -> "webdav-and-nextcloud"
+                        else -> "s3-buckets"
+                    },
+            )
         }
     }
 }

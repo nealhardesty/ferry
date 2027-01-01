@@ -32,6 +32,8 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.rememberUnattended
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.words.scheduleWords
 import uniffi.ferry_ffi.SyncTrigger
 
@@ -85,6 +87,7 @@ fun WhenRows(
             trailing = { Switch(opens, onCheckedChange = null) },
         )
         if (schedule == null) Note(stringResource(R.string.when_server_note))
+        HelpLink(HelpTopic.BACKGROUND, words = R.string.help_background)
     }
     if (chooses) {
         ScheduleDialog(schedule, onDismiss = { chooses = false }) {

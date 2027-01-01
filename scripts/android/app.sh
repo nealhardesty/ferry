@@ -11,6 +11,7 @@
 #   app.sh pdf-walk [APK]   the PDF reader; needs no server
 #   app.sh pdf-words-walk [APK] its words: search, selecting, as text, aloud; needs no server
 #   app.sh pdf-pages-walk [APK] pages taken out of a PDF: saved, printed, copied; needs no server
+#   app.sh help-walk [APK]  every page of Help, its search and links; needs no server
 #   app.sh files-walk [APK] everyday work with files; needs no server
 #   app.sh syncs-walk [APK] one tap, previews and runs; the last step needs `make stores-up`
 #   app.sh lock-walk [APK]  App Lock and a PIN; it sets a screen lock and clears it; needs no server
