@@ -240,6 +240,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_long_session_keeps_opening() {
+        let key = Key::parse(KEY).unwrap();
+        let (mut server, client) = (
+            Sealer::new(&key, Side::Server),
+            Sealer::new(&key, Side::Client),
+        );
+        let mut seen = Seen::default();
+        for n in 0..20_000u64 {
+            let sealed = server.seal(&n.to_be_bytes()).unwrap();
+            let (number, plain) = client.open(&sealed).unwrap_or_else(|| panic!("number {n}"));
+            assert_eq!((number, &plain[..]), (n, &n.to_be_bytes()[..]));
+            assert!(seen.take(number), "number {n}");
+        }
+    }
+
     proptest! {
         #[test]
         fn a_number_is_taken_once(numbers in prop::collection::vec(0u64..3000, 1..400)) {

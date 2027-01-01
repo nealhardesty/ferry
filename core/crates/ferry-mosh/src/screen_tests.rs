@@ -76,7 +76,7 @@ fn clipboard_and_titles_are_kept_apart_from_the_text() {
         s.clip.as_deref().and_then(decoded).as_deref(),
         Some("hello")
     );
-    assert_eq!((&*s.title, &*s.icon, s.clips), ("a;b", "a;b", 1));
+    assert_eq!((&*s.title, &*s.icon), ("a;b", "a;b"));
     let out = String::from_utf8(paint(None, &s)).unwrap();
     assert!(
         !out.contains("]52"),
@@ -85,8 +85,8 @@ fn clipboard_and_titles_are_kept_apart_from_the_text() {
     assert!(out.starts_with("\x1b[?1h"), "application cursor keys");
     let s = screen(9, 1, "\x1b]52;c;ZmVycnktd2lkdGhzOjMzMzIyMjIy\x07\u{1FAE0}x");
     assert_eq!(
-        (s.clips, s.column),
-        (0, 2),
+        (s.clip.as_deref(), s.column),
+        (None, 2),
         "Ferry's own probe is no clipboard text"
     );
 }

@@ -122,9 +122,8 @@ pub(crate) struct Screen {
     pub(crate) title: Arc<str>,
     pub(crate) icon: Arc<str>,
     pub(crate) bells: u64,
-    /// The last text for the clipboard, in base64, and how many there were.
+    /// The last text for the clipboard, in base64.
     pub(crate) clip: Option<Arc<str>>,
-    pub(crate) clips: u64,
     pub(crate) widths: Widths,
 }
 
@@ -152,7 +151,6 @@ impl Screen {
             icon: "".into(),
             bells: 0,
             clip: None,
-            clips: 0,
             widths: Widths::default(),
         }
     }
@@ -179,6 +177,19 @@ impl Screen {
     /// Applies bytes for a terminal.
     pub(crate) fn write(&mut self, bytes: &[u8]) {
         Parser::<1024>::new().advance(self, bytes);
+    }
+
+    /// Replaces one cell, if that is a place on the screen.
+    pub(crate) fn set(&mut self, row: u16, column: u16, cell: Cell) {
+        if row < self.size.rows && column < self.size.columns {
+            self.fill(row, column, column + 1, Style::default());
+            Arc::make_mut(&mut self.rows[usize::from(row)])[usize::from(column)] = cell;
+        }
+    }
+
+    /// Puts the cursor somewhere.
+    pub(crate) fn place(&mut self, row: u16, column: u16) {
+        self.go(row, column);
     }
 
     fn go(&mut self, row: u16, column: u16) {
@@ -535,7 +546,6 @@ impl Perform for Screen {
                     return;
                 }
                 self.clip = Some(text.into());
-                self.clips += 1;
             }
             _ => {}
         }
