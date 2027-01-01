@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Save or Print Pages, in the PDF reader (SPEC §22.10). The same words as on the iPhone. -->
+<resources>
+    <string name="pdf_take">Save or Print Pages</string>
+    <string name="pdf_take_range">Pages from 1 to %1$d, for example 3, 8–12.</string>
+    <string name="pdf_take_no_slash">A name cannot have a slash in it.</string>
+    <string name="pdf_take_where">Save In</string>
+    <string name="pdf_take_beside">Beside the document</string>
+    <string name="pdf_take_save">Save as a New PDF</string>
+    <string name="pdf_take_saving">Saving…</string>
+    <string name="pdf_take_saved">Saved as “%1$s”</string>
+    <string name="pdf_take_unchanged">The document you are reading is not changed.</string>
+    <string name="pdf_take_no_password">The new one opens without a password.</string>
+    <string name="pdf_take_print">Print…</string>
+    <string name="pdf_take_copy">Copy as a Picture</string>
+    <string name="pdf_take_copied">Copied</string>
+    <string name="pdf_take_not_all">Who made this document does not allow everything with it.</string>
+    <string name="pdf_take_failed">Could Not Save the Pages</string>
+    <string name="pdf_take_failed_advice">The pages could not be read, or there is no room left on this phone. Try fewer pages.</string>
+</resources>

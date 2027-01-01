@@ -120,6 +120,16 @@ internal fun PdfMenu(
             leadingIcon = { Symbol(if (here) R.drawable.ic_star_filled else R.drawable.ic_star) },
         )
     }
+    if (reader.inside != null) {
+        DropdownMenuItem(
+            { Text(stringResource(R.string.pdf_take)) },
+            {
+                onDone()
+                reader.taking = true
+            },
+            leadingIcon = { Symbol(R.drawable.ic_draft) },
+        )
+    }
     Choice(R.string.pdf_dark, reader.dark) {
         onDone()
         reader.darken(!reader.dark)

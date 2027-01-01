@@ -13,6 +13,7 @@ import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.EventListener
 import uniffi.ferry_ffi.EventSubscription
+import java.io.File
 import java.util.TimeZone
 
 /** The running core and what is made once beside it. Every screen is given this. */
@@ -49,6 +50,7 @@ class Ferry(
     val transfers = Transfers(core, events, scope, Inbox.folder(context))
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
+    val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)
     val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
 
     /** Work that ends something and must not stop with the screen that asked for it. */
@@ -76,6 +78,7 @@ class Ferry(
         thumbnails.begin()
         places.begin()
         vaultFiles.begin()
+        takenPages.begin()
         syncs.begin()
         transfers.begin()
         drive.begin()
