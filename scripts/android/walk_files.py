@@ -81,6 +81,7 @@ def begin() -> None:
         zipped.writestr("top.txt", "At the top.\n")
         zipped.writestr("../climbs.txt", "never")
     put("packed.zip", packed.getvalue())
+    put("broken.zip", b"PK, and no more")
     walk.allow_files()
     work()
 
@@ -149,6 +150,18 @@ def look_inside() -> None:
     see("The one after it.", part=True)
     for _ in range(3):
         walk.go_back()
+    see("letter.txt")
+
+
+def broken() -> None:
+    """It says so, and tries again when asked and not by itself: then what it says would come and go."""
+    reach("broken.zip")
+    see("Try Again")
+    for _ in range(4):
+        if not any(words(n) == "Try Again" for n in wait("a screen", nodes)):
+            raise Stopped("a zip that cannot be read is tried again by itself")
+    picture("02-broken")
+    walk.go_back()
     see("letter.txt")
 
 
@@ -295,7 +308,7 @@ def main() -> int:
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
-    steps = [info, duplicate, new_file, compress, look_inside, extract, select, pages]
+    steps = [info, duplicate, new_file, compress, look_inside, broken, extract, select, pages]
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]

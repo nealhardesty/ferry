@@ -243,7 +243,7 @@ internal fun Page(
                 failed?.let { stringResource(it.advice) },
                 space,
                 stringResource(R.string.viewer_other_app),
-                onOther,
+                onAction = onOther,
             )
         }
 

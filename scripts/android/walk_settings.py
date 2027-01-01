@@ -157,7 +157,9 @@ def recents() -> None:
     wait("five of it", lambda: len(files()) == 5)
     settings("Files and Transfers")
     reach("Keep recents")
-    wait("the rows under it to go", lambda: not shown("Folders"))
+    wait("the switch", lambda: not is_on("Keep recents"))
+    if shown("Folders"):
+        raise Stopped("the rows under a switch that is off are still there")
     walk.tab("Recents")
     see("Recents are off")
     picture("08-recents-off")

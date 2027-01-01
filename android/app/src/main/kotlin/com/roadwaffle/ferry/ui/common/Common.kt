@@ -145,9 +145,10 @@ fun EmptyState(
     detail: String?,
     modifier: Modifier = Modifier,
     action: String? = null,
-    onAction: () -> Unit = {},
     /** Under the button, such as the way to its page in Help. */
     below: (@Composable () -> Unit)? = null,
+    /** Last, so that a block after the call is what the button does, and never something that is drawn. */
+    onAction: () -> Unit = {},
 ) = Column(
     modifier.fillMaxSize().aboveFold().padding(32.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),

@@ -116,7 +116,7 @@ internal fun FolderSlideshow(
             stringResource(R.string.slideshow_none_body),
             modifier.testTag("slideshow-empty"),
             stringResource(R.string.slideshow_as_list),
-            onList,
+            onAction = onList,
         )
     }
     // A phone that is turned stays at the picture it was at.
