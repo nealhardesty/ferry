@@ -64,6 +64,10 @@ have a process ID". It took 181 minutes, and the second group was cancelled, so 
 
 **The linked-folder fix in Git is on `master`** since 2026-12-29 (0e72177). On `/sdcard` of the arm64 emulator (Android 17) the race with kills passed on it: 400 rounds, 300 ended in the middle of a switch, nothing lost.
 
+**Answer, the Windows machine, 2027-01-01:** the cases are on the branch `ssh-android` (`ssh` at 9e5c2c5 with `master` merged in). It builds and
+its unit tests pass. It is not on `master`, since `apple/` has no case for SSH there yet: **the Mac merges `ssh-android` together with its own.**
+Android offers SSH nowhere until the form and the terminal are built. They come after the ranks of `android-parity.md`, as soon as the core connects.
+
 **For the Mac, 2027-01-01, mended the same day:** the core tests of `master` failed at d0492a7, found by the Windows machine.
 `histories_that_once_failed_still_hold` wanted a compared end state for every history, and the one added that day has several
 targets in conflict, where only the promises are checked. It now asks that each history's cut run was checked in one of the two
