@@ -215,7 +215,14 @@ def in_a_vault() -> None:
     walk.go_back()
     menu("Show Two Panes")
     press(see("Back", last=True))
+    wide, high = walk_pdf.size()
     for part in ("This Phone", "Ferry", "Reading"):
+        # The lower of two panes shows a few rows.
+        for _ in range(8):
+            if any(words(n) == part for n in nodes()):
+                break
+            shell(f"input swipe {wide // 2} {high * 85 // 100} {wide // 2} {high * 65 // 100} 500")
+            time.sleep(0.7)
         press(see(part, last=True))
         time.sleep(1)
     menu(TAKE)
