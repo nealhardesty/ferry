@@ -73,6 +73,7 @@ import com.roadwaffle.ferry.runtime.carrying
 import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
@@ -697,6 +698,11 @@ fun FolderScreen(
     OnKey(Key.TREE_OPEN, atFocus?.item?.opensInPlace == true && !atFocus.open) { focused?.let(model.tree::open) }
     OnKey(Key.TREE_CLOSE, atFocus?.open == true) { focused?.let(model.tree::close) }
     OnKey(Key.TREE_CLOSE_ALL, isTree) { model.tree.closeAll() }
+    OnKey(Key.NEW_FILE, takesNew) { newFile = NewFile.entries.first() }
+    // A slideshow has nothing to tick, as it has no button for it.
+    FolderKeys(model, if (isSlideshow) emptyList() else state.items, selected, { selected = it }, { info = it }) {
+        acts = Act(ActKind.DELETE, Selection(locationId, it))
+    }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
     OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.quick.run(it.sync.sync.id) } }
     if (damaged) {
@@ -773,6 +779,7 @@ private fun NothingHere(
     )
 } else {
     EmptyState(
+        Drawing.OPEN_WATER,
         R.drawable.ic_folder_open,
         stringResource(R.string.folder_empty),
         when {

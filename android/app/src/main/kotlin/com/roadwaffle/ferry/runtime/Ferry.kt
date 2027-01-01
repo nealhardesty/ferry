@@ -75,7 +75,10 @@ class Ferry(
 
     private val changes = ChangeWatcher(context, core, scope, storage)
     val notices = Notices(context, core, events, scope)
-    val background = Background(context, core, scope, syncs, transfers, repositories, device, changes, notices)
+    private val wakes = WakeLog(File(folders.support, "background/wakes.jsonl"))
+    val background = Background(context, core, scope, syncs, transfers, repositories, device, changes, notices, wakes)
+    val selfTest = SelfTest(core, events, scope)
+    val welcome = Welcome(context, core)
 
     fun begin() {
         // The engine is built with this on first use: before anything syncs.
@@ -114,6 +117,8 @@ class Ferry(
         drive.begin()
         repositories.begin()
         notices.begin()
+        // Before this process can be woken itself: what is still open was cut off with the one before.
+        quietly { wakes.settle(Allowance.exits(context)) }
         background.begin()
     }
 

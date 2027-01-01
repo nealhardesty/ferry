@@ -1652,6 +1652,7 @@ Two design consequences:
 - **Asking.** While any sync has a schedule or is owed a run, Ferry keeps one background refresh request and one background processing request with iOS, both with the earliest time the core named (§15.4); the processing request asks for a network and for power when the core says the work wants them. It asks again at the end of every wake, when Ferry goes to the background, and whenever a sync is made, changed or removed. When nothing is scheduled or owed, both requests are withdrawn. Ferry asks for both because either may be the one iOS grants.
 - **A wake** is §15.4 whichever task it is. A refresh, and a Sync Now pressed on a notification, tell the core a deadline of 25 seconds; a processing task and a Shortcuts action name none and rely on the system's expiration handler, which cuts the runs off (`expire`). Afterwards the app takes the core's notices (§21.4), files what the share extension left (§21.6), hands eligible files of syncs left `out_of_time` to the system (§15.5), asks for the next wake, and records the wake.
 - **Background Activity** (Settings › Diagnostics) is the record: for each wake, what woke Ferry (refresh, processing, a Shortcuts action, a notification, the button on that screen), when, for how long, the allowance, the network and power at the time, each sync that ran and how it ended, each that waited and why, whether iOS cut it short, and what was asked of iOS next. The newest 400 are kept, on the device only. The screen also says whether Background App Refresh is on for Ferry, lists the requests iOS now holds, and has a button, Test Background Sync, that runs a wake exactly as a background task would. Its text can be shared; it names syncs and holds no path, address or file name.
+- **On Android** the line is written before the work begins, so a wake that Ferry did not live through is listed too, and the next start adds why Android ended Ferry. It also names what another app asked for (§21.3), the phone's battery limits for Ferry, and when Android means to wake it next.
 - **Sync Now** in the app shows a Live Activity (§21.5) and, when Ferry leaves the screen with the run still going, asks for a continued processing task (identifier `com.roadwaffle.ferry.sync.now.<sync id>`) and reports the run's progress to it. Through 0.4.0 the task was asked for as the run began; its display covered the top of the screen while the app was in use (§16.1, the status strip; unverified on a device, a ROADMAP §3 row is asked for). If iOS refuses the task the run goes on as before, for as long as the app is given.
 
 ### 15.2 Android
@@ -2550,6 +2551,8 @@ Welcome is three steps, and nothing else is asked at launch:
 
 **Each permission is requested at the moment it is first needed, after one sentence that says what it is for.** A refused permission disables only the feature that needs it, and that feature's screen says how to grant it later.
 
+**On Android** Welcome appears only when Ferry's database was made just now, each step can be skipped, and it never comes back. File access is asked for there, and again where it is needed. A file shared to Ferry or a notification that was tapped comes before it.
+
 ### 22.4 Wording
 
 - An error says **what happened, to which item, and what to do next**. Library error text never stands alone.
@@ -2615,6 +2618,8 @@ Functionality comes first, and Ferry is allowed some character where nothing is 
 
 Three rules keep the pictures in their place. An animation never replaces a plain statement of fact; it sits beside one. Motion follows the Reduce Motion setting. One switch in Settings, **Decorative Animations**, turns the pictures' motion off.
 
+**On Android** the drawings also stand still when the system's animations are off. They come to rest after 24 seconds, and are left out in a low window and with very large letters. The boat at pull to refresh is not built there.
+
 ### 22.7 Accessibility
 
 - Text follows the system's text size to its largest setting; layouts reflow.
@@ -2623,6 +2628,7 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 - Motion respects the Reduce Motion setting.
 - Touch targets meet the platform's minimum size.
 - On iPad and tablets every action is reachable from a keyboard.
+- The end of a run or a transfer is felt and said once. On Android a sync that goes on failing by itself is felt and said only the first time; one that the person started, always.
 
 ### 22.8 Keyboard shortcuts on iPad
 
@@ -2650,7 +2656,7 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 | Down, Up; Home, End, or Command Up, Command Down | PDF: scroll a little, or turn; first and last page |
 | Command F; Command +, Command -, Command 0 | PDF: Find in Document; larger, smaller, the whole page |
 
-On Android Ctrl stands for Command and Alt for Option and Control. There so far: Ctrl F, Shift Ctrl N, Ctrl R, Shift Ctrl . , Ctrl 1 to 4 for the view, Ctrl Right, Ctrl Left and Ctrl Alt Left in the tree, the slideshow's own keys, and in a wide window Ctrl Alt S and Ctrl Alt 1, 2, 3. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
+On Android Ctrl stands for Command and Alt for Option and Control. All of the keys above are there, the PDF reader's in its own way; Ctrl Alt Enter stands for Enlarge, and Shift F10 or the Menu key opens a file's menu. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
 
 ### 22.9 Languages
 
@@ -3234,3 +3240,6 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | Android ends every app that has a file open on a card that is being taken out: its volume daemon (`vold`, `KillProcessesUsingPath`) sends SIGINT at once and SIGTERM five seconds later. Ferry was ended so in the middle of a copy. It ignores SIGINT now and lets go of its files by itself; a player that keeps one open longer probably still ends it | The walk of the places, with Android's virtual card, `dumpsys` and the log |
 | 2027-01-01 | Android gives an app the right to read USB drives (`/mnt/media_rw/<ID>`) only as it starts, and All Files Access given while it runs does not change that. Cards are at `/storage/<ID>`; formatting gives a new ID, and a cloned card has the same one | The same, with the virtual disk mounted as USB drives are |
 | 2027-01-01 | No packet of the computer's network reaches the emulator, so a server's announcement has to be sent from inside it | The walk of the places: `NsdManager` heard an answer sent there |
+| 2027-01-01 | A Compose `Surface` stretches what is in it: a line of 1 dp made only to be read aloud covered the whole window, and hid everything else from the screen reader | The accessibility tree, Android 17 emulator |
+| 2027-01-01 | Escape closes a Compose dialog but not a bottom sheet, and Android gives `onKeyShortcut` only the keys pressed with Ctrl | The walk through the keys |
+| 2027-01-01 | The core's log pads its levels with spaces (`INFO `), so a filter has to trim them | `LogLines.kt` |

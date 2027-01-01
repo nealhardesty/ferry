@@ -28,6 +28,8 @@ fun AppearanceScreen(
     val settings = rememberSettings(ferry)
     SettingsPage(R.string.appearance, "appearance", onBack) {
         settings.Choice(Keys.THEME, R.string.theme, R.drawable.ic_palette, THEMES.answers())
+        settings.Switch(Keys.DECORATION, R.string.decorative, R.drawable.ic_play_circle)
+        Note(stringResource(R.string.decorative_body))
         SectionTitle(R.string.appearance_folders)
         settings.Choice(Keys.DEFAULT_VIEW, R.string.default_view, R.drawable.ic_list, VIEWS.answers())
         settings.Choice(Keys.ICON_SIZE, R.string.default_icon_size, R.drawable.ic_image, SIZES.answers())

@@ -38,6 +38,7 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.batteryRequest
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
+import com.roadwaffle.ferry.ui.diagnostics.DiagnosticsRoute
 import com.roadwaffle.ferry.ui.git.GitSettingsRoute
 import com.roadwaffle.ferry.ui.help.HelpLink
 import com.roadwaffle.ferry.ui.help.HelpRoute
@@ -162,6 +163,12 @@ fun SettingsScreen(
                     icon = R.drawable.ic_help,
                     detail = stringResource(R.string.help_line),
                     onClick = { onPage(HelpRoute) },
+                )
+                Row(
+                    title = stringResource(R.string.diagnostics),
+                    icon = R.drawable.ic_monitoring,
+                    detail = stringResource(R.string.diagnostics_line),
+                    onClick = { onPage(DiagnosticsRoute) },
                 )
                 Row(
                     title = stringResource(R.string.settings_version),

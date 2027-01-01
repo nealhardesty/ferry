@@ -50,7 +50,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 20 | SD cards and USB drives | M | **Done** 2027-01-01: seen, browsed, copied to and from, taken out. Syncing them needs the core first. Never tried with a real card |
 | 21 | Slideshow and Tree views | M | **Done** 2027-01-01 |
 | 22 | Links, icon shortcuts, automation from other apps | M | **Done** 2027-01-01 |
-| 23 | Welcome, Diagnostics, keyboard shortcuts, haptics, decoration | M | |
+| 23 | Welcome, Diagnostics, keyboard shortcuts, haptics, decoration | M | **Done** 2027-01-01, except the export of the configuration, which the core does not have. Nobody has listened to it with TalkBack |
 | 24 | Text editor | L | Waits for the owner's word |
 
 ## Faults found while reading
@@ -327,7 +327,7 @@ file and by its words, not read line by line or run.
 | Theme: system, light, dark | Yes | `ui/settings/AppearanceScreen.kt` | – | Same |
 | Accent color | Eleven, or the system's | The wallpaper's colors | – | Differs by platform |
 | Default view, icon size, folders first, hidden files | Yes | `ui/settings/AppearanceScreen.kt` | – | Same |
-| Decorative Animations | Yes | None, and nothing to switch off | – | 23 |
+| Decorative Animations | Yes | `ui/settings/AppearanceScreen.kt` | – | Same |
 | Ask before large transfers on mobile data | Yes | `TransferQuestions` in `ui/transfers/TransfersScreen.kt`; `ui/settings/FileRows.kt` | – | Same |
 | Transfers at once | Yes | `ui/settings/FileRows.kt` | – | Same |
 | Remote thumbnails | Yes | `ui/settings/FileRows.kt` | – | Same |
@@ -338,15 +338,15 @@ file and by its words, not read line by line or run.
 | Lock vaults after; Lock All Vaults Now | Yes | `ui/settings/SecurityScreen.kt` | – | Same |
 | Notifications: overdue, approval, conflicts, failed, locked vault | A switch for each | `ui/settings/NotificationsScreen.kt`: a switch and a channel of Android for each | – | Same |
 | Notification when a background sync finishes | Yes | Yes | – | Same |
-| Locations and connections | `PlacesView.swift` | Connections, to open and to remove. No locations | S | 19 |
+| Locations and connections | `PlacesView.swift` | One page for both. `ui/places/` | – | Same |
 | Git and GitHub | Yes | Yes | – | Same |
 | Files access, running while asleep | – | Yes | – | Platform |
 | App Lock: biometrics, passcode or PIN, lock after, blank in the app switcher | `Features/AppLock/` | `runtime/AppLock.kt`, `ui/lock/` | – | Same |
-| Welcome | Three steps. `Features/Welcome/` | None. Opens on Browse, which asks for files access | M | 23 |
+| Welcome | Three steps. `Features/Welcome/` | Three steps, after a fresh install only. `runtime/Welcome.kt` | – | Same |
 | Help: 18 pages, search, links from screens | `Features/Handbook/` | `ui/help/`, `assets/help/`. Also links from a page to a screen, and a page opened at the words that were found | S | *iOS*, later |
-| Background Activity | `Features/Diagnostics/BackgroundRunsView.swift` | None | M | 23 |
-| Self-test, database check, log, diagnostic report | `Features/Diagnostics/`, `DiagnosticsView.swift` | None | M | 23 |
-| Export the configuration (no import on either) | `DatabaseSection.swift` | None | S | 23 |
+| Background Activity | `Features/Diagnostics/BackgroundRunsView.swift` | `ui/diagnostics/WakesScreen.kt`. Also why Android ended Ferry | – | Same |
+| Self-test, database check, log, diagnostic report | `Features/Diagnostics/`, `DiagnosticsView.swift` | `ui/diagnostics/`. The self-test leaves out what belongs to the platform | – | Same |
+| Export the configuration (no import on either) | `DatabaseSection.swift` has the button, and it fails: the core cannot do it | None, and no button | M | Waits for the core |
 | Version, Acknowledgments | Yes | Yes | – | Same |
 
 ## Notifications, automation, sharing
@@ -372,13 +372,13 @@ file and by its words, not read line by line or run.
 
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
-| Screen reader | A spoken line for each row; the start and end of runs are said | Labels on buttons and headings, status in words. Runs are not announced. *Not checked* with TalkBack | M | 23 |
+| Screen reader | A spoken line for each row; the start and end of runs are said | The same. `ui/browse/FolderKeys.kt`. *Not heard* with TalkBack: the emulators have none | – | Same |
 | Password never read aloud | The system's field | Bullets only. `PasswordField` | – | Same |
-| Largest text size | *Not checked* here; an audit test exists | *Not checked* | S | 23 |
-| Reduce Motion | Followed | Nothing of Ferry's own moves | – | Same |
-| Keyboard shortcuts | About 30: folder, sidebar, tree, slideshow | None of Ferry's own | M | 23 |
-| Haptics | Transfer done or failed, sync finished, saved, path copied | Only what Android gives a long press | S | 23 |
-| Moving ferry, drawings on empty lists | `SyncStatusStrip.swift` | None | S | 23 |
+| Largest text size | *Not checked* here; an audit test exists | Looked at on the main screens, Welcome, Diagnostics, Notifications and the top of a conflict. *Not checked* elsewhere | S | Rest open |
+| Reduce Motion | Followed | Followed: Android's Remove Animations | – | Same |
+| Keyboard shortcuts | About 30: folder, sidebar, tree, slideshow | The same, with Ctrl. `ui/wide/Keys.kt` | – | Same |
+| Haptics | Transfer done or failed, sync finished, saved, path copied | The same, without “saved”, which needs the editor | – | Same |
+| Moving ferry, drawings on empty lists | `SyncStatusStrip.swift` | `ui/common/`. None at pull to refresh | – | Same |
 | Colors from the wallpaper | – | `ui/FerryTheme.kt` | – | Platform |
 | Themed icon | *Not checked* | Yes, a one-color layer | – | Platform |
 | Predictive back | – | Switched on in the manifest. *Not checked* on every screen | – | Platform |

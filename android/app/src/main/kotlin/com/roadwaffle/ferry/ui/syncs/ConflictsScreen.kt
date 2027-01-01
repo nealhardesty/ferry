@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.syncs
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -206,13 +207,19 @@ internal fun SkippingNote() {
     Note(stringResource(R.string.conflict_skipping_why))
 }
 
+/** The words of a text button under the facts above it, not further in by the button's own edge. */
+internal fun Modifier.inLine(): Modifier = offset(x = (-12).dp)
+
 @Composable
 internal fun OpenVersion(
     place: String,
     onClick: () -> Unit,
 ) {
     val spoken = stringResource(R.string.conflict_open, place)
-    TextButton(onClick, Modifier.semantics { contentDescription = spoken }) { Text(stringResource(R.string.open)) }
+    TextButton(
+        onClick,
+        Modifier.inLine().semantics { contentDescription = spoken },
+    ) { Text(stringResource(R.string.open)) }
 }
 
 @Composable
