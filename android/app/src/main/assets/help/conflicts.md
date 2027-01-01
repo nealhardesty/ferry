@@ -24,7 +24,7 @@ Sometimes no answer is safe. Then Ferry changes nothing, and asks.
 
 The sync's screen then says how many conflicts it has. Tap that line for the list. Each conflict has both versions, and these choices:
 
-- **Keep the Version in NAS**, with the name of your own folder, keeps that one.
+- **Keep the Version in NAS** (the button has the name of your folder) keeps that one.
 - **Keep Both** puts one beside the other and removes nothing.
 
 **Look at Both Versions** shows the two next to each other before you choose.
