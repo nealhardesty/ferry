@@ -604,7 +604,8 @@ def under_way() -> None:
     recents()
     left, top, right, bottom = map(int, walk_pictures.re.findall(r"\d+", see("Page 3 of 12").get("bounds")))
     y = (top + bottom) // 2
-    shell(f"input swipe {size()[0] * 3 // 4} {y} {size()[0] // 8} {y} 200")
+    # Well past the half that Android asks for: of a short swipe a busy computer leaves out the end.
+    shell(f"input swipe {size()[0] * 88 // 100} {y} {size()[0] // 20} {y} 300")
     wait("it to be out of the list", lambda: (now := nodes()) and any(words(n) == "Files" for n in now) and not any(words(n) == "Continue Reading" for n in now))
     # Its page is remembered all the same.
     tap("book.pdf")
