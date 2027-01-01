@@ -31,7 +31,8 @@
         }
 
         func recents(folders: Bool?, limit: UInt32) async throws -> [RecentPlace] {
-            files.recents(folders: folders, limit: limit)
+            guard setup.read({ $0.settings[SettingKey.recentsEnabled.name] }) != "false" else { return [] }
+            return files.recents(folders: folders, limit: limit)
         }
 
         func noteRecent(locationId: Int64, path: String, isFolder: Bool) async throws {

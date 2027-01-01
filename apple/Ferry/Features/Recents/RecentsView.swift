@@ -11,6 +11,8 @@ struct RecentsView: View {
     /// Documents begun and not finished (SPEC §22.10).
     @State private var underWay: [ReadingUnderWay] = []
     @State private var loaded = false
+    /// Whether Keep recents is on: off, the core lists nothing.
+    @State private var isKept = true
     /// How often it was read: only the last answer counts.
     @State private var reads = 0
     @State private var failure: FerryError?
@@ -29,7 +31,9 @@ struct RecentsView: View {
             } else if isEmpty, loaded {
                 EmptyPlace(
                     title: "Nothing recent", symbol: "clock",
-                    message: "Files you open and folders you visit will be listed here."
+                    message: isKept
+                        ? "Files you open and folders you visit will be listed here."
+                        : "Keep recents is switched off in Settings, under Files and Transfers."
                 )
                 .accessibilityIdentifier("recents.empty")
             } else {
@@ -170,7 +174,9 @@ struct RecentsView: View {
         do {
             let found = try await services.core.recents(folders: nil, limit: 30)
             let begun = try await services.core.readingUnderWay(limit: ReadingPictures.listed)
+            let kept = (try? await services.core.settingJSON(key: SettingKey.recentsEnabled.name)) != "false"
             guard mine == reads else { return }
+            isKept = kept
             (recents, underWay) = (found, begun)
             let places = underWay.map { ItemPlace(locationId: $0.locationId, path: $0.path) }
             await ReadingPictures.forget(but: places)

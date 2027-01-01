@@ -844,13 +844,18 @@ impl Ops {
 
     /// Recently opened files and visited folders, newest first
     /// (ARCHITECTURE §9.2: Browse, recents). `folders`: `Some(true)` for
-    /// folders only, `Some(false)` for files only.
+    /// folders only, `Some(false)` for files only. Nothing while Keep
+    /// recents is off (SPEC §18): what was noted before is hidden, not
+    /// erased.
     ///
     /// # Errors
     ///
     /// If the database cannot be read.
     pub fn recents(&self, folders: Option<bool>, limit: u32) -> OpsResult<Vec<Recent>> {
         let kind = folders.map(|f| if f { DbKind::Folder } else { DbKind::File });
+        if !self.inner.db.setting(&keys::RECENTS_ENABLED)? {
+            return Ok(Vec::new());
+        }
         Ok(self.inner.db.recents(kind, limit)?)
     }
 

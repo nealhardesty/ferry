@@ -507,6 +507,13 @@ async fn recents_and_favourites() {
     let files_only = w.ops.recents(Some(false), 10).unwrap();
     assert_eq!(files_only.len(), 1);
     assert_eq!(files_only[0].path, "d/apple.md");
+    // Switched off, nothing is listed; switched on, it is there again.
+    for on in [false, true] {
+        w.db.set_setting(&ferry_db::keys::RECENTS_ENABLED, &on, 1)
+            .unwrap();
+        let listed = w.ops.recents(None, 10).unwrap().len();
+        assert_eq!(listed, if on { 2 } else { 0 });
+    }
     assert!(w.ops.remove_recent(w.a, "d").unwrap());
     w.ops.clear_recents().unwrap();
     assert!(w.ops.recents(None, 10).unwrap().is_empty());
@@ -590,15 +597,15 @@ async fn rename_new_folder_and_new_file_refuse_a_taken_name() {
         "conflict.already_exists"
     );
     assert_eq!(text(&w.sa, "d/Made/notes.md").as_deref(), Some("# hi"));
-    let big = vec![0u8; 1024 * 1024 + 1];
-    assert_eq!(
-        w.ops
-            .new_file(w.a, "d", "big.bin", big)
-            .await
-            .unwrap_err()
-            .code,
-        "unsupported.too_large"
-    );
+    // Pages taken out of a PDF come as bytes too, and are not small.
+    let big = "x".repeat(5 * 1024 * 1024);
+    let made = w
+        .ops
+        .new_file(w.a, "d", "big.pdf", big.clone().into_bytes())
+        .await
+        .unwrap();
+    assert_eq!(made.size, Some(big.len() as u64));
+    assert!(text(&w.sa, "d/big.pdf").as_deref() == Some(&*big));
     let sum = w
         .ops
         .checksum(w.a, "d/Made/notes.md", &CancelToken::new())

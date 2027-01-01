@@ -2157,7 +2157,7 @@ Every setting lives in the core's database and travels in a configuration export
 | Security | App Lock; lock after | Off; immediately |
 | Security | App Lock fallback: device passcode or a PIN | Device passcode |
 | Security | Lock vaults after | 10 minutes |
-| Recents | Keep recents; how many | On; 20 files and 10 folders |
+| Recents | Keep recents; how many. Off, nothing is listed: what was noted before is hidden, not erased | On; 20 files and 10 folders |
 | Recents | Locations left out | None. Vaults are always left out |
 | Reading | The layout a PDF not read before opens in: the one last chosen (`reading.layout`). Not on the Settings screen | Continuous Scroll |
 | Reading | The paper of PDFs: White, Sepia, Gray, Black, Automatic (`reading.paper`: `white`, `sepia`, `gray`, `black`, `auto`), chosen in the reader | White |
@@ -2836,7 +2836,7 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 
 **Selected words** have the system's own menu (copy, look up, translate, share), and Find in Document and Read Aloud from Here.
 
-**Save or Print Pages** takes pages by their numbers ("3, 8–12"), at first those on screen.
+**Save or Print Pages** saves up to 256 MB, and takes pages by their numbers ("3, 8–12"), at first those on screen.
 
 - **Save as a New PDF**: beside the document, or into the other pane's folder. It never writes over a file. A link among these pages leads to the right one; a link to a page left out goes, and so does every action that is not a link. Of a document with a password the new one opens without, and that is said before.
 - **Print**, with the system's sheet; for a vault the job is called "Ferry". **Copy as a Picture**, for one page; from a vault not to the person's other devices.
