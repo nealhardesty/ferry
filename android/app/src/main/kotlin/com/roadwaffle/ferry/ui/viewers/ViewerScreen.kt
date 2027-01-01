@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -66,6 +67,7 @@ import com.roadwaffle.ferry.ui.viewers.pdf.PdfFoot
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfLooks
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfMenu
 import com.roadwaffle.ferry.ui.viewers.pdf.ground
+import com.roadwaffle.ferry.ui.viewers.pdf.words.TextOptions
 import com.roadwaffle.ferry.ui.wide.LocalArea
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.PanesButton
@@ -207,7 +209,11 @@ fun ViewerScreen(
             // The pane is there already: a chapter does not open one.
             PdfContents(pdf, pdf.opener(shell, area).takeIf { shell.two }) { contents = false }
         }
-        if (looks && pdf != null) PdfLooks(pdf) { looks = false }
+        if (looks && pdf != null) {
+            // An Android that gives no words has none to show.
+            val words: (@Composable ColumnScope.() -> Unit) = { TextOptions(ferry, pdf.asText, pdf::showAsText) }
+            PdfLooks(pdf, words.takeIf { pdf.source?.reads == true }) { looks = false }
+        }
     }
     LaunchedEffect(at) { ferry.vaultFiles.used(locationId, archive?.path ?: at) }
     LaunchedEffect(at) { if (archive == null) quietly { ferry.core.noteRecent(locationId, at, isFolder = false) } }

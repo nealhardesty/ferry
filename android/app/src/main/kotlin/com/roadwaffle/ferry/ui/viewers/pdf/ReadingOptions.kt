@@ -29,17 +29,12 @@ internal class ReadingOptions(
     var scrollSpeed by mutableIntStateOf(30)
         private set
 
-    /** The size of the words in Show as Text, in percent of the system's. */
-    var textSize by mutableIntStateOf(100)
-        private set
-
     private val writing = Mutex()
 
     suspend fun load() {
         quietly { paper = ReadingPaper.of(core.settingText(PAPER)) }
         quietly { tapsEdges = core.settingBool(TAP_EDGES) }
         quietly { scrollSpeed = core.settingInt(SCROLL_SPEED).toInt().coerceIn(SPEEDS) }
-        quietly { textSize = core.settingInt(TEXT_SIZE).toInt().coerceIn(TEXT_SIZES) }
     }
 
     fun choose(wanted: ReadingPaper) {
@@ -61,11 +56,6 @@ internal class ReadingOptions(
         keep { core.setSettingInt(SCROLL_SPEED, scrollSpeed.toLong()) }
     }
 
-    fun sizeText(percent: Int) {
-        textSize = percent.coerceIn(TEXT_SIZES)
-        keep { core.setSettingInt(TEXT_SIZE, textSize.toLong()) }
-    }
-
     /** One after the other, and each writes what is chosen by then: the last choice is the one that is kept. */
     private fun keep(write: suspend () -> Unit) {
         scope.launch { writing.withLock { quietly { write() } } }
@@ -75,8 +65,6 @@ internal class ReadingOptions(
         private const val PAPER = "reading.paper"
         private const val TAP_EDGES = "reading.tap_edges"
         private const val SCROLL_SPEED = "reading.scroll_speed"
-        private const val TEXT_SIZE = "reading.text_size"
         val SPEEDS = 5..200
-        val TEXT_SIZES = 60..300
     }
 }

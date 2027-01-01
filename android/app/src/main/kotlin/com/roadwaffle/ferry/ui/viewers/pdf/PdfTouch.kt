@@ -34,8 +34,6 @@ internal class PdfTouches(
     private val reader: PdfReader,
     private val chrome: ViewerChrome?,
     private val context: Context,
-    /** A finger held on a page, and not on a link: on words, or on nothing. */
-    private val onHeld: (Spot) -> Unit = {},
 ) {
     /** A link first, then an edge that turns the page; else the bars go or come. [x] and [width] are the pane's, in dp. */
     suspend fun tap(
@@ -50,7 +48,7 @@ internal class PdfTouches(
         val link = spot?.let { reader.linkAt(it.page, it.x, it.y) }
         when {
             link?.page != null -> {
-                reader.go(link.page, leap = true)
+                reader.go(link.page, leap = true, down = link.down)
             }
 
             link?.uri != null -> {
@@ -65,14 +63,13 @@ internal class PdfTouches(
         }
     }
 
-    /** A link inside the document shows where it leads. Returns whether anything came of it. */
+    /**
+     * A link inside the document shows where it leads. Returns whether anything came of it. What is no link is words,
+     * which the layer over the page selects.
+     */
     suspend fun hold(spot: Spot): Boolean {
-        val link = reader.linkAt(spot.page, spot.x, spot.y)
-        if (link == null) {
-            onHeld(spot)
-            return false
-        }
-        reader.peek = PdfPeek(link.page ?: return false)
+        val link = reader.linkAt(spot.page, spot.x, spot.y)?.takeIf { it.page != null } ?: return false
+        reader.peekAt(link)
         return true
     }
 }
@@ -82,7 +79,8 @@ internal class PdfTouches(
 internal fun Modifier.touches(
     touches: PdfTouches,
     spotAt: (Offset) -> Spot?,
-    onDouble: (Offset) -> Unit,
+    /** Where on the screen, and on what page there. */
+    onDouble: (Offset, Spot?) -> Unit,
 ): Modifier {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -107,7 +105,7 @@ internal fun Modifier.touches(
                 }
             }
             detectTapGestures(
-                onDoubleTap = { if (!strays) doubled(it) },
+                onDoubleTap = { if (!strays) doubled(it, spot(it)) },
                 onLongPress = { at ->
                     val held = spot(at)
                     if (!strays && held != null) {

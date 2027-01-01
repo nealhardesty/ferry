@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import androidx.media3.common.Player
+import com.roadwaffle.ferry.ui.viewers.pdf.words.PhoneStage
 
 /**
  * Ferry asks for the phone's sound once, for all its players together. A player that asked by itself would
@@ -24,6 +25,7 @@ object Sound {
         player: Player,
     ): Boolean {
         players += player
+        PhoneStage.playerBegan()
         if (request != null) return true
         val ask =
             AudioFocusRequest

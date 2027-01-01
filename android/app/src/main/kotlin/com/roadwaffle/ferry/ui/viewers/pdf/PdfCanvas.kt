@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.ui.viewers.pdf.words.WordsLayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -84,6 +85,9 @@ import kotlin.math.roundToInt
 
 internal const val LARGEST = 8f
 private const val DOUBLE = 2.5f
+
+/** What is left beside a column that fills the width, in points. */
+private const val COLUMN_RIM = 8f
 private const val REST_MS = 150L
 
 /** One page of the document, as large as it is laid out. */
@@ -193,7 +197,7 @@ private fun PageView(
                     }
                 }
             },
-    )
+    ) { WordsLayer(reader.use, index, part, Modifier.matchParentSize()) }
 }
 
 private const val SHARPER = 1.05f
@@ -257,6 +261,21 @@ internal fun PdfScroll(
             list.requestScrollToItem(under.index, ((at.y - under.offset) * ratio - at.y).roundToInt())
         }
     }
+
+    /** The column a finger is in fills the width, and the line it touched stays under it. False where there is none. */
+    fun fitColumn(
+        at: Offset,
+        spot: Spot?,
+    ): Boolean {
+        val column = spot?.let { reader.columnAt(it.page, Offset(it.x, it.y)) } ?: return false
+        val part = reader.shown(spot.page)
+        val now = (part.width / (column.width + 2 * COLUMN_RIM)).coerceIn(1f, LARGEST)
+        val dots = width / part.width * now
+        reader.zoom = now
+        left = ((column.left - COLUMN_RIM - part.left) * dots).coerceIn(0f, width * (now - 1))
+        list.requestScrollToItem(spot.page, ((spot.y - part.top) * dots - at.y).roundToInt())
+        return true
+    }
     LaunchedEffect(width, reader.zoom) { left = left.coerceIn(0f, width * (reader.zoom - 1)) }
     LaunchedEffect(reader, list) {
         launch {
@@ -271,9 +290,11 @@ internal fun PdfScroll(
                 // A place that was found stands a little below the top.
                 val hit = reader.hits.getOrNull(reader.hit)?.takeIf { reader.finding && it.page == page }
                 val part = reader.shown(page)
-                val down =
+                val place =
                     hit?.at?.firstOrNull()?.let { (it.top - part.top) / part.width * width * reader.zoom - height / 4 }
-                        ?: 0f
+                        ?: jump.down?.let { (it - part.top) / part.width * width * reader.zoom - height / 12 }
+                // At the head of a page there is nothing of it above.
+                val down = place?.coerceAtLeast(0f) ?: 0f
                 try {
                     list.scrollToItem(page, down.roundToInt())
                 } catch (error: CancellationException) {
@@ -298,6 +319,24 @@ internal fun PdfScroll(
                 shown.lastOrNull { it.offset <= line }?.index
             }
         }.collect { at -> if (at != null && held == null) reader.arrived(at) }
+    }
+    // What is read aloud stays in sight; not while a finger moves the page.
+    LaunchedEffect(reader.speech.sentence) {
+        val spoken = reader.speech.sentence ?: return@LaunchedEffect
+        val text = reader.words.of(spoken.page) ?: return@LaunchedEffect
+        val marks = text.blocks[spoken.block].onPage(spoken.range).flatMap(text::marks)
+        if (marks.isEmpty() || list.isScrollInProgress) return@LaunchedEffect
+        val part = reader.shown(spoken.page)
+        val dots = width * reader.zoom / part.width
+        val top = (marks.minOf { it.top } - part.top) * dots
+        val bottom = (marks.maxOf { it.bottom } - part.top) * dots
+        val row =
+            list.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == spoken.page }
+                ?.offset
+        if (row != null && row + top >= height * 0.08f && row + bottom <= height * 0.75f) return@LaunchedEffect
+        held = spoken.page
+        list.animateScrollToItem(spoken.page, (top - height * 0.15f).roundToInt())
     }
     val scroll = reader.selfScroll
     LaunchedEffect(reader, scroll.isOn, scroll.isPaused) {
@@ -339,7 +378,11 @@ internal fun PdfScroll(
                     } while (event.changes.any { it.pressed })
                 }
             }.scrollable(sideways, Orientation.Horizontal, enabled = zoomed)
-            .touches(touches, ::spotAt) { larger(if (reader.zoom > 1f) 1f / reader.zoom else DOUBLE, it) },
+            .touches(touches, ::spotAt) { at, spot ->
+                if (reader.zoom > 1f || !fitColumn(at, spot)) {
+                    larger(if (reader.zoom > 1f) 1f / reader.zoom else DOUBLE, at)
+                }
+            },
     ) {
         LazyColumn(
             Modifier
@@ -374,7 +417,8 @@ private fun Modifier.wideAt(
     left: () -> Int,
 ) = layout { page, room ->
     val placed = page.measure(Constraints.fixed(width.roundToPx(), height.roundToPx()))
-    layout(room.maxWidth, placed.height) { placed.place(left(), 0) }
+    // Told of more height than there is room for, Compose would put it in the middle: half of the rest above the top.
+    layout(room.maxWidth, placed.height.coerceAtMost(room.maxHeight)) { placed.place(left(), 0) }
 }
 
 /** One page or two at a time, a swipe apart. */
@@ -464,6 +508,21 @@ private fun Spread(
         top = y.coerceIn(0f, (tall * now - height).coerceAtLeast(0f))
         reader.zoom = now
     }
+
+    /** The column a finger is in fills the width. False where there is none, and with two pages side by side. */
+    fun fitColumn(
+        at: Offset,
+        spot: Spot?,
+    ): Boolean {
+        val part = parts.singleOrNull() ?: return false
+        val column = spot?.let { reader.columnAt(it.page, Offset(it.x, it.y)) } ?: return false
+        val now = (width / (column.width + 2 * COLUMN_RIM) / scale).coerceIn(1f, LARGEST)
+        val dots = scale * now
+        left = ((column.left - COLUMN_RIM - part.left) * dots).coerceIn(0f, (wide * now - width).coerceAtLeast(0f))
+        top = ((spot.y - part.top) * dots - at.y).coerceIn(0f, (tall * now - height).coerceAtLeast(0f))
+        reader.zoom = now
+        return true
+    }
     val moving = rememberTransformableState { at, by, pan, _ -> move(by, at, pan) }
     val most = (wide * zoom - width).coerceAtLeast(0f)
     val lowest = (tall * zoom - height).coerceAtLeast(0f)
@@ -491,7 +550,9 @@ private fun Spread(
                 val leaves = if (pan.x > 0) left <= 0f else left >= most
                 zoom > 1f && !(abs(pan.x) > abs(pan.y) && leaves)
             })
-            .touches(touches, ::spotAt) { move(if (zoom > 1f) 1f / zoom else DOUBLE, it, Offset.Zero) },
+            .touches(touches, ::spotAt) { at, spot ->
+                if (zoom > 1f || !fitColumn(at, spot)) move(if (zoom > 1f) 1f / zoom else DOUBLE, at, Offset.Zero)
+            },
         AbsoluteAlignment.TopLeft,
     ) {
         for ((index, place) in places) {

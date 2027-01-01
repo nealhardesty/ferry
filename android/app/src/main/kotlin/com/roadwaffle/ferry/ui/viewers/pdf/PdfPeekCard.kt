@@ -79,7 +79,7 @@ internal fun PeekCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton({
                         reader.peek = null
-                        reader.go(peek.page, leap = true)
+                        reader.go(peek.page, leap = true, down = peek.down)
                     }) { Text(stringResource(R.string.reading_go_there)) }
                     if (onBeside != null) {
                         SymbolButton(R.drawable.ic_splitscreen_side, R.string.pane_open_other) {

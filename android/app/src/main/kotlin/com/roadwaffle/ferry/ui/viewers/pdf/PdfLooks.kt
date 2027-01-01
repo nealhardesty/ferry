@@ -85,12 +85,14 @@ internal fun PdfLooks(
         Choices(ReadingPaper.entries, options.paper, { it.words }, options::choose) { PaperPicture(it) }
         Note(stringResource(R.string.paper_note))
         words?.invoke(this)
+        // They are of the pages, and not of the words.
+        if (reader.asText) return@Column
         SectionTitle(R.string.reading_this_document)
         Toggle(R.string.pdf_trim, reader.trims, reader::trimMargins)
         if (reader.layout != ReadingLayout.CONTINUOUS) {
             Toggle(R.string.pdf_right_to_left, reader.rightToLeft, reader::turnRightToLeft)
             Toggle(R.string.reading_edges, options.tapsEdges, options::tapEdges)
-        } else if (!reader.asText) {
+        } else {
             ListItem(
                 modifier =
                     Modifier.clickable {

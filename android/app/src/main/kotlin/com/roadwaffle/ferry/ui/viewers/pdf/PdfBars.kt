@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.browse.MenuItem
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.viewers.pdf.words.PdfSpeech
 
 /** What one does with the document. How it looks is in Reading Options (SPEC §22.10). */
 @Composable
@@ -47,6 +48,12 @@ internal fun PdfMenu(
             reader.beginFinding()
         }
     }
+    if (finds && reader.speech.state == PdfSpeech.State.OFF) {
+        MenuItem(R.string.speech, R.drawable.ic_sound_on) {
+            onDone()
+            reader.speech.start(reader.page)
+        }
+    }
     if (reader.canBookmark) {
         val here = reader.bookmarkHere != null
         MenuItem(
@@ -57,7 +64,13 @@ internal fun PdfMenu(
             reader.bookmark(!here)
         }
     }
-    if (finds || reader.canBookmark) HorizontalDivider()
+    if (reader.inside != null) {
+        MenuItem(R.string.pdf_take, R.drawable.ic_draft) {
+            onDone()
+            reader.taking = true
+        }
+    }
+    if (finds || reader.canBookmark || reader.inside != null) HorizontalDivider()
 }
 
 /** Looks for words, in the place of the viewer's bar. */
