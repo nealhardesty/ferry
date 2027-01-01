@@ -91,7 +91,10 @@ impl Bench {
             .spawn()
             .unwrap();
         self.daemon = Some(Daemon(daemon));
-        until("the daemon listens", || self.socket().is_some());
+        // Answered, and not only named: a killed daemon's name stays.
+        until("the daemon answers", || {
+            self.run(&["daemon", "status"]).status == 0
+        });
     }
 
     /// Where the daemon listens, as it says beside the lock.

@@ -28,6 +28,10 @@ make daemon-test       # the three crates: units, every command both ways, the d
 - `tests/command_rules.rs` refuses what a command file may not use, and says what to use instead.
 - To try a command against a data folder of your own: `FERRY_DATA_DIR=/tmp/x FERRY_SECRETS=file`.
 
+A second user cannot be had in a test. By hand, in a Linux container on 2027-01-01: with the folder
+and the socket opened to everybody, another user's connection and root's were both closed without a
+word and noted in the log; root could not start a daemon (status 6).
+
 ## For the screen (step 4)
 
 `ferry_wire::connect(socket, version)`, then `Connection::watch()` and `Watching::next()`: each

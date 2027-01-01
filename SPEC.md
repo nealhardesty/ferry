@@ -3268,7 +3268,7 @@ Decided by the owner on 2027-01-01 (D-21). On a Mac, on Linux and in Windows thr
 
 There is no desktop app with windows. Previews, media, a PDF reader and a file manager are left to what the computer already has.
 
-**Nothing in this section is built yet** unless a part says "as built". The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
+**Built so far:** the lock and the daemon that carries out commands (§28.2 and §28.3, without `install`). `ferry` alone in a terminal still prints help, and nothing syncs by itself yet. Nothing else in this section is built. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
 
 ### 28.1 What it is for
 

@@ -217,14 +217,47 @@ fn a_daemon_killed_during_a_run_leaves_nothing_to_clean_up() {
     bench.run(&["daemon", "status"]).fails(25);
 
     bench.start_daemon();
-    until("it listens", || {
-        bench.run(&["daemon", "status"]).status == 0
-    });
     bench.run(&["sync", "run", "Pair"]).ok();
     assert_eq!(copied(&bench), 400);
     let runs = history(&bench);
     assert_eq!(runs[0]["result"], "done");
     assert_eq!(runs[1]["error_code"], "interrupted", "{runs:#?}");
+}
+
+/// P4, at many moments: while the run is compared, copies, and ends.
+#[test]
+fn a_daemon_killed_again_and_again_still_brings_everything_over() {
+    let mut bench = with_a_daemon();
+    add_a_sync(&bench, 200);
+    for delay in [0, 5, 15, 40, 80, 150, 300, 600] {
+        let run = bench.spawn(&["sync", "run", "Pair"]);
+        std::thread::sleep(Duration::from_millis(delay));
+        drop(bench.daemon.take());
+        let run = Bench::finish(run.wait_with_output().unwrap());
+        // Done by the daemon, or alone when it had not begun; or cut off.
+        assert!(
+            run.status == 0 || run.err.contains("cli.daemon.lost"),
+            "{}: {}",
+            run.status,
+            run.err
+        );
+        bench.start_daemon();
+        bench.run(&["daemon", "status"]).ok();
+    }
+    bench.run(&["sync", "run", "Pair"]).ok();
+    assert_eq!(copied(&bench), 200);
+    for index in 0..200 {
+        let name = format!("{}/{index}.bin", index % 20);
+        assert_eq!(
+            std::fs::read(bench.path("one").join(&name)).unwrap(),
+            std::fs::read(bench.path("two").join(&name)).unwrap(),
+        );
+    }
+    let names = |folder: &str| {
+        let list = bench.run(&["ls", &format!("{folder}:0"), "--json"]).ok();
+        list.json()["entries"].as_array().unwrap().len()
+    };
+    assert_eq!(names("One"), names("Two"), "nothing is left lying about");
 }
 
 #[test]

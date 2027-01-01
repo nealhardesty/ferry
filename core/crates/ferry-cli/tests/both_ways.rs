@@ -215,9 +215,11 @@ fn without_times(bench: &Bench, text: &str) -> String {
             ]
             .iter()
             .any(|end| key.contains(end))
-            && value
-                .trim_start_matches('"')
-                .starts_with(|c: char| c.is_ascii_digit())
+            // A file's number in the file system is not a number for JSON.
+            && (key.contains("store_id")
+                || value
+                    .trim_start_matches('"')
+                    .starts_with(|c: char| c.is_ascii_digit()))
         {
             out.push_str(key);
             out.push_str("\": <number>\n");
