@@ -1568,9 +1568,9 @@ An export is one JSON file with a format number. It holds connections, locations
 | Syncs | In full | Disabled until their folders are ready. The first run is a first run |
 | Web shares | In full | Disabled |
 | Repositories | Remote address and branch | Offered for cloning |
-| Secrets | Left out by default | Included only if the user sets a passphrase |
+| Secrets | The user's choice: in or out | With them, ready. Without, each is asked for on first use |
 
-When secrets are included the whole file is encrypted with the passphrase in the `age` format. Nothing is hand-built, and the file can be opened with the standard `age` tool.
+A passphrase is offered, and on to begin with. With one the whole file is encrypted in the `age` format. It can be skipped, with secrets in the file too (the owner, 2027-01-01); the switch then says that anyone who can open the file can use them. Nothing is hand-built, and the file can be opened with the standard `age` tool.
 
 ### 13.1 Phone to phone
 
@@ -3505,7 +3505,7 @@ The same without a screen: `ferry setup --yes`, and then the commands.
 
 Devices stay separate; only the setup is copied.
 
-- **Computer to computer:** copy `ferry.toml`, by hand, with Git, or `ferry config export`. Then `ferry secrets ask` goes through what is missing and asks for each. `ferry config export --with-secrets` makes one file encrypted with a passphrase instead, in the `age` format of §13.
+- **Computer to computer:** copy `ferry.toml`, by hand, with Git, or `ferry config export`. Then `ferry secrets ask` goes through what is missing and asks for each. `ferry config export --with-secrets` makes one file with everything instead, and asks for a passphrase to encrypt it with (§13); `--no-passphrase` leaves it readable, says so, and makes the file with mode 0600.
 - **Phone to computer, and back:** the export of §13. `ferry config import <file>` shows what the file has, lets each item be taken or left, and adds it to `ferry.toml`. A folder of the phone has no counterpart, so its syncs ask for a folder of this computer.
 - **Google Drive** needs a client ID for each kind of device (§8.5). Whether a sign-in made on the phone can be used here with the phone's own client ID is ⚠ V-55.
 - A sync that came from elsewhere starts as a first run. It deletes nothing (P8).

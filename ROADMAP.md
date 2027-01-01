@@ -456,16 +456,17 @@ phone or a deleted app.
 - **Where:** a folder the person picks once: in iCloud Drive, on a server, or any other location of Ferry's.
 - **When:** by itself after a change, at most once a day, and Back Up Now. The last few copies stay. Settings says when the
   last one was made, and when one failed.
-- **Passwords and sign-ins** only if a passphrase was set, and then the whole file is encrypted (SPEC §13). Without one the
-  file says which of them will be asked for again. The client ID is not a secret and is always in it.
+- **Passwords, sign-ins and SSH keys** are the person's choice, and so is the passphrase: two switches, *Include Passwords*
+  and *Protect with a Passphrase*, both on to begin with. **The passphrase can be skipped with the passwords still in the
+  file** (the owner, 2027-01-01). Then one line by the switch says what that means: anyone who can open the file can use
+  them. It is said there, and not asked again. Without the passwords, the file names what will be asked for, each SSH key
+  included, so that nobody counts on a copy that is not there. The client ID is not a secret and is always in it.
 - **Back again:** Restore from a Backup on the welcome screens and in Settings: pick the file, see what it holds, choose.
   Syncs come back switched off, and their first run is a first run, which deletes nothing (SPEC §7).
 - **Order:** the client ID, connections and settings first; it is the smallest part that saves the most work.
-- **SSH keys** follow the rule for passwords: in the file only with a passphrase. Without one, the backup names each key
-  that it does not hold, so that nobody counts on a copy that is not there.
-- **The passphrase** is typed twice when the backup is set up, and can be skipped. The device keeps it with its other
-  secrets, so that the copies made by themselves can be encrypted. Ferry says plainly that without it nobody can open the
-  file, and that it belongs in a password manager too.
+- **The passphrase** is typed twice when the backup is set up. With one, the whole file is encrypted (SPEC §13). The device
+  keeps it with its other secrets, so that the copies made by themselves can be encrypted. Ferry says plainly that without
+  it nobody can open the file, and that it belongs in a password manager too.
 - **A client ID belongs to one kind of device.** The file keeps each under its kind (iPhone and iPad, Android, computer).
   Restoring uses the one that fits, and passes the others on in the next backup, so that none is lost on the way.
 - **When it is built:** first after 0.13.0, beside the daemon (§4.4), decided by the owner on 2027-01-01. The core's half,
