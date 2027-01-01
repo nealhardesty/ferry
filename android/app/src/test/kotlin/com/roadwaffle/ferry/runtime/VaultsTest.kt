@@ -2,9 +2,11 @@ package com.roadwaffle.ferry.runtime
 
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.browse.FolderModel
+import com.roadwaffle.ferry.ui.syncs.SyncFolder
 import com.roadwaffle.ferry.ui.vaults.VaultFormState
 import com.roadwaffle.ferry.ui.vaults.VaultSigns
 import com.roadwaffle.ferry.ui.vaults.VaultsModel
+import com.roadwaffle.ferry.words.SyncStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -16,6 +18,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.ferry_ffi.BrowseMode
 import uniffi.ferry_ffi.BrowseRequest
+import uniffi.ferry_ffi.ItemKind
+import uniffi.ferry_ffi.SyncTrigger
 import java.io.File
 import kotlin.time.Duration.Companion.minutes
 
@@ -104,6 +108,46 @@ class VaultsTest : CoreFixture() {
             model.edit { it.copy(password = "correct horse") }
             model.done { openHere(phone, "Papers", "Papers", it) }
             assertTrue(core.vaults().single().unlocked)
+        }
+
+    @Test
+    fun `what waited for a vault goes on when it is opened, and no folder in it is written down`() =
+        runBlocking {
+            val phone = places.phone().id
+            val model = VaultsModel(core, places)
+            model.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
+            val inside = model.done { create(phone, "", it) }
+            places.reload()
+            assertTrue(places.state.value.mayRemember(phone))
+            assertFalse(places.state.value.mayRemember(inside))
+            assertFalse("a place that is not known", places.state.value.mayRemember(9999))
+
+            File(storage.root, "Letters").mkdirs()
+            val sync = newSync(SyncFolder(phone, "Letters"), SyncFolder(inside, ""))
+            waitForStatus(sync, SyncStatus.UpToDate)
+            core.updateSync(
+                sync,
+                core
+                    .sync(sync)
+                    .sync.settings
+                    .copy(triggers = listOf(SyncTrigger.OnOpen)),
+            )
+            val vault =
+                core
+                    .vaults()
+                    .single()
+                    .vault.id
+            core.lockVault(vault)
+            File(storage.root, "Letters/new.txt").writeText("new")
+            syncs.run(sync)
+            withTimeout(1.minutes) {
+                syncs.state.first { now -> now.sync(sync)?.let(now::status) is SyncStatus.Waiting }
+            }
+
+            model.edit { it.copy(password = "correct horse") }
+            model.done { unlock(vault, it) }
+            waitForStatus(sync, SyncStatus.UpToDate)
+            assertEquals(listOf("new.txt"), list(inside).filter { it.kind == ItemKind.FILE }.map { it.name })
         }
 
     @Test

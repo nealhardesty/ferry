@@ -4,6 +4,7 @@ import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.asFerry
 import com.roadwaffle.ferry.words.isCancelled
+import com.roadwaffle.ferry.words.waitingCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -22,6 +23,7 @@ import uniffi.ferry_ffi.RunTrigger
 import uniffi.ferry_ffi.SyncOverview
 import uniffi.ferry_ffi.SyncRunInterface
 import uniffi.ferry_ffi.SyncStanding
+import uniffi.ferry_ffi.SyncTrigger
 
 /** A run under way, as far as the screens show it. */
 data class LiveRun(
@@ -131,7 +133,11 @@ class Syncs(
                 reloads.trySend(Unit)
             }
 
-            is Event.SyncsChanged, is Event.Missed, is Event.VaultLocked, is Event.VaultUnlocked,
+            is Event.VaultUnlocked -> {
+                scope.launch { goOnUnlocked() }
+            }
+
+            is Event.SyncsChanged, is Event.Missed, is Event.VaultLocked,
             is Event.ConnectionStateChanged, is Event.EnvironmentChanged,
             -> {
                 reloads.trySend(Unit)
@@ -207,6 +213,20 @@ class Syncs(
     /** Runs what asks to run when Ferry opens (SPEC §5.3). */
     fun opened() {
         quietly { core.runDue(appOpened = true) }
+    }
+
+    /** What runs when Ferry opens and waited for a vault runs now that it is open, as on an iPhone. */
+    private suspend fun goOnUnlocked() {
+        places.reload()
+        reload()
+        val now = state.value
+        now.syncs
+            .filter { SyncTrigger.OnOpen in it.sync.settings.triggers && it.sync.settings.enabled }
+            .filter { sync ->
+                val status = now.status(sync)
+                status is SyncStatus.Waiting && waitingCode(status.detail) == "locked" &&
+                    places.state.value.lockedVault(sync) == null
+            }.forEach { quietly { core.startSync(it.sync.id, RunTrigger.ON_OPEN) } }
     }
 
     /** The two sides as a person knows them; several others are counted by the caller. */

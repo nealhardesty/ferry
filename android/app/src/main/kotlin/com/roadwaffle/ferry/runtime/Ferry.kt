@@ -54,7 +54,14 @@ class Ferry(
         Repositories(core, events, scope) { id, page ->
             Destination.pending.value = Destination.Repository(id, page)
         }
-    val transfers = Transfers(core, events, scope, Inbox.folder(context))
+    val transfers = 
+        Transfers(
+            core,
+            events,
+            scope,
+            Inbox.folder(context),
+            context.getSharedPreferences("transfers", Context.MODE_PRIVATE),
+        )
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
     val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)

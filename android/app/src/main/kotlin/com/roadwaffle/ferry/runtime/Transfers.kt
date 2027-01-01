@@ -1,5 +1,7 @@
 package com.roadwaffle.ferry.runtime
 
+import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,10 @@ data class TransfersState(
 
     /** The first large one that waits to be told that it may use mobile data (SPEC §9.7). */
     val mobileData: MobileDataQuestion? = active.firstNotNullOfOrNull { it.mobileData }
+
+    /** What could not be done and ended after [seen], the last time somebody looked. */
+    fun failedSince(seen: Long): List<TransferRecord> =
+        jobs.filter { it.state == TransferState.FAILED && (it.finishedMs ?: 0) > seen }
 }
 
 val TransferRecord.isActive: Boolean get() = state == TransferState.QUEUED || state == TransferState.RUNNING
@@ -46,9 +52,22 @@ class Transfers(
     private val events: Flow<Event>,
     private val scope: CoroutineScope,
     private val inbox: File,
+    private val kept: SharedPreferences? = null,
 ) {
     private val mutableState = MutableStateFlow(TransfersState())
     val state: StateFlow<TransfersState> = mutableState.asStateFlow()
+
+    private val mutableSeen = MutableStateFlow(kept?.getLong(SEEN, 0) ?: 0)
+
+    /** When the newest failure ended that somebody has looked at, across launches. */
+    val seen: StateFlow<Long> = mutableSeen.asStateFlow()
+
+    /** Somebody has seen what failed until now: it is said no more, and stays in the list. */
+    fun see() {
+        val newest = state.value.failedSince(seen.value).maxOfOrNull { it.finishedMs ?: 0 } ?: return
+        mutableSeen.value = newest
+        kept?.edit { putLong(SEEN, newest) }
+    }
 
     fun begin() {
         // From now on there is somebody who can answer.
@@ -200,6 +219,7 @@ class Transfers(
 
     private companion object {
         const val SHOWN = 100u
+        const val SEEN = "seen"
     }
 }
 

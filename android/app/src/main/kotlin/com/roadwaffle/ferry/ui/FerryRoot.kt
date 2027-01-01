@@ -445,7 +445,18 @@ private fun Main(
     val shown = current ?: if (shell.two) shell.tabOf(entry) else null
     val tabs: (@Composable () -> Unit)? =
         if (shown == null) {
-            null
+            // Deep in a folder there is no bar. What could not be copied is said there all the same.
+            val copies by ferry.transfers.state.collectAsStateWithLifecycle()
+            val seen by ferry.transfers.seen.collectAsStateWithLifecycle()
+            if (copies.active.isEmpty() && copies.failedSince(seen).isNotEmpty() && entry?.on<FolderRoute>() == true) {
+                {
+                    Box(Modifier.navigationBarsPadding()) {
+                        TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
+                    }
+                }
+            } else {
+                null
+            }
         } else {
             {
                 Column {

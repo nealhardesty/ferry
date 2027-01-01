@@ -30,6 +30,7 @@ import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Visibility
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.Decorated
+import com.roadwaffle.ferry.ui.transfers.ending
 import com.roadwaffle.ferry.ui.transfers.title
 import com.roadwaffle.ferry.ui.wide.Ending
 import kotlinx.coroutines.Job
@@ -236,13 +237,6 @@ private fun name(
         ?.sync
         ?.settings
         ?.name
-
-private fun TransferRecord.ending(context: Context): String =
-    when (state) {
-        TransferState.FAILED -> context.getString(R.string.spoken_transfer_failed, title(context))
-        TransferState.CANCELLED -> context.getString(R.string.spoken_transfer_stopped, title(context))
-        else -> title(context)
-    }
 
 /** Whether something reads the screen aloud: only then is there anybody to say it to. */
 private fun isSpoken(context: Context): Boolean =
