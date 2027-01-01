@@ -186,6 +186,18 @@ def conflicts() -> None:
         shell("input swipe 540 1700 540 900 300")
     see("Line by Line")
     picture("14-line-by-line")
+    try:
+        shell("wm size 2400x1800; wm density 320; cmd uimode night yes")
+        time.sleep(4)
+        for _ in range(4):
+            shell("input swipe 1700 600 1700 1500 300")
+        picture("14-wide-and-dark")
+        shell("wm size reset; wm density reset; cmd uimode night no; settings put system font_scale 2.0")
+        time.sleep(4)
+        picture("14-largest")
+    finally:
+        shell("wm size reset; wm density reset; cmd uimode night no; settings put system font_scale 1.0")
+    time.sleep(4)
     if content(f"{other}/keep.txt") != "stays" or not content(f"{other}/lines.txt"):
         raise Stopped("a version was replaced before anybody answered")
     for _ in range(5):

@@ -194,10 +194,19 @@ def channel() -> None:
     reach("Sounds and more")
     time.sleep(2)
     picture("11-android-page")
+    if shown("Show unused categories"):  # those that told nothing yet
+        tap("Show unused categories")
+        time.sleep(2)
+    if shown("Other") and not shown("A Sync Failed"):  # a group that is folded, on later ones
+        tap("Other")
     reach("A Sync Failed")
     time.sleep(2)
-    if "ChannelNotificationSettings" in shell("dumpsys activity activities | grep -i topResumed") or shown("Importance"):
-        go_back()
+    # Its own page, which begins with the switch for it.
+    switch = [n for n in nodes() if n.get("checkable") == "true"]
+    if not switch or switch[0].get("checked") != "true":
+        raise Stopped("Android's page of the kind has no switch that is on")
+    press(switch[0])
+    time.sleep(1)
     picture("12-android-channel")
     for _ in range(4):
         if shown("Tell me when"):
