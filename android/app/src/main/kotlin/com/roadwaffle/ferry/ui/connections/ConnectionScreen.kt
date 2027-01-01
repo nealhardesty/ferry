@@ -144,17 +144,20 @@ fun ConnectionScreen(
         }
         // Changed since it was last looked at here: whether it works now is the next question.
         var seen by rememberSaveable { mutableStateOf(record.updatedMs) }
+        val scroll = rememberScrollState()
         LaunchedEffect(record.updatedMs) {
             if (seen != record.updatedMs) {
                 seen = record.updatedMs
                 problem = null
                 withLocalNetwork(::test)
+                // The answer stands at the top, and Edit, which led here, far below it.
+                scroll.animateScrollTo(0)
             }
         }
         Column(
             Modifier
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(readable())
                 .testTag("connection"),
         ) {
