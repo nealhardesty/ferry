@@ -36,17 +36,9 @@ stand for several there; keep the two in agreement.
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
-| PDF: Reading Options in one sheet, paper in white, sepia, gray and black with pictures in their colors | SPEC §22.10. `reading.paper` takes the place of `reading.dark_pages`, which the core still declares for Android alone and copied into `reading.paper` once (migration 11). Move to `reading.paper`, then ask for `reading.dark_pages` to be taken out of the core. An app that does not know a value takes white | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: the line through the book, with the page's picture and chapter | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| Continue Reading at the top of Recents | SPEC §22.10. `readingUnderWay`, `removeReadingUnderWay`; The new fields of `ReadingPlace` (`asText`, `pages`, `lastSeen`) have defaults, so the reader there builds as it is; but `pages` must be given or nothing is listed, `lastSeen` (the last page on screen) says that a document is finished, and `asText` left out is stored as off. The pictures are the app's, in its cache, and go by `readingDocuments` and `forgetReadingPlace` | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: taps at the edges turn the page; Scroll by Itself | SPEC §22.10, `reading.tap_edges`, `reading.scroll_speed` | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: Show as Text | SPEC §22.10, with the rules by which lines become paragraphs. `ReadingPlace.asText` | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: Read Aloud, also with the screen locked | SPEC §22.10. The name on the lock screen, vaults and the player are the points to get right | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: Recognize Text in pages that are pictures | SPEC §22.10. On the device only; if Android cannot do that without a service, leave it out and say so | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: Save or Print Pages; Find and Read Aloud over selected words | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: two taps on a column; a finger held on a link shows where it leads | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: how much is left in the chapter | SPEC §22.10. `readingPace` counts and decides when there is enough to go by | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: a chapter or a link in the other pane; Notes Beside It | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
+| PDF: Recognize Text in pages that are pictures | SPEC §22.10. Google's recognizer reports its use to Google and cannot be told not to; another would add 13 MB of somebody's prebuilt code. One in the shared core would serve both apps | iPhone and iPad | Waits for the owner: left out until then, SPEC §20.5 |
+| PDF: Notes Beside It | SPEC §22.10 | iPhone and iPad | Waits for the text editor, rank 24 |
+| PDF: a selection over more than one page; Read Aloud from Here in Show as Text | SPEC §22.10 | iPhone and iPad | Open, small |
 
 ## Wanted on both, built on neither
 
@@ -58,6 +50,8 @@ stand for several there; keep the two in agreement.
 
 | What | Where | When |
 |---|---|---|
+| Android: Welcome, Diagnostics with Background Activity, the keys, what is felt and said at the end of a run, the drawings | SPEC §22.3, §22.6 to §22.8; [touches.md](touches.md) | 2027-01-01, with this row |
+| Android: the PDF reader's second part: contents with chapters, Reading Options and papers, the line through the book, turning at the edges, Scroll by Itself, what is left, the card of a link, Continue Reading, selecting, Show as Text, Read Aloud, Save or Print Pages | SPEC §22.10, §20.5; [pdf-reader.md](pdf-reader.md), [pdf-words.md](pdf-words.md), [pdf-file.md](pdf-file.md) | 2027-01-01, with this row |
 | Android: Settings as on iPhone: appearance, recents, a switch for each notification, the device's name | SPEC §18, §20.5, `ui/settings/` | 2027-01-01, with this row |
 | Android: a conflict's own screen, with both versions, a text line by line, and a question before one is deleted for good; the conflicts and problems of all syncs at the top of Syncs; a day of the trash put back at once | SPEC §6.7, `ui/syncs/ConflictScreen.kt` | 2027-01-01, with this row |
 | Android: Help | SPEC §22.5, `ui/help/` | 2027-01-01, with this row |

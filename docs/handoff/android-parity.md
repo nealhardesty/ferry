@@ -302,7 +302,7 @@ file and by its words, not read line by line or run.
 |---|---|---|---|---|
 | Pictures, with zoom | Yes | JPEG, PNG, GIF, WebP, HEIC, AVIF, BMP | – | Same |
 | SVG, TIFF, raw photos | SVG its own viewer; the rest as the system can | Another app | S | Later |
-| PDF | `Features/Viewers/`, SPEC §22.10 | `ui/viewers/pdf/`. No table of contents of the document's own; search, links and passwords from Android 15, or with Google's update of the system | – | Same |
+| PDF | `Features/Viewers/`, SPEC §22.10 | `ui/viewers/pdf/`. All of it but Recognize Text, Notes Beside It and a selection over more than one page; the words of a page from Android 15, or with Google's update of the system | – | Same |
 | Sound and video, played from the server | Yes. Picture in picture | Yes. Pauses when Ferry is left | S | Later |
 | Text and code | Editor, with colors and line numbers | Plain, to read and copy. An unknown extension goes to another app | L | 24 |
 | Very large text | Read page by page | *Not checked* beyond what the core's small read allows | S | Later |

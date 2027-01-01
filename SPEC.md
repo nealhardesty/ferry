@@ -2360,7 +2360,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Copying out of and into other apps | Files are shared through the system's sheet, and other apps can share files to Ferry, which asks where they go |
 | Settings | The accent color is the wallpaper's, and has no setting. The theme is set as the system's night mode for the app, so it holds from the first frame after a restart. The device name begins as the maker and model. Each kind of notification (§21.4) has a channel of its own: Ferry's switch decides whether Ferry says it, Android's whether it is shown, and a row whose channel is off says so and leads there. With Keep recents off nothing is listed; what was noted before is hidden and not erased. Show Vaults' Encrypted Files is not there, since the list of places leaves those out |
 | Help | Pages of its own on files on the phone, on reading, and on what differs from the iPhone; none on Shortcuts, iCloud Drive or sharing on your network (§22.5) |
-| Reading a PDF | As §22.10, drawn by Android's own reader. It gives no table of contents, so Contents has Pages and Bookmarks. Search, links and opening with a password need Android 15, or Android 12 to 14 with Google's update of the system (extension 13); where they are missing, search is not in the menu, a link is not followed, and a file with a password says that this Android cannot open it and offers another app |
+| Reading a PDF | As §22.10. Android's renderer draws the pages and gives the words. **Chapters, pictures, links and new documents come from Ferry's own reading of the file**, written from ISO 32000 (`ui/viewers/pdf/file/`), since Android gives no table of contents and passes over many links; where that cannot read a file there are no chapters, and pages cannot be saved. Search, selecting, Show as Text, Read Aloud and opening with a password need Android 15, or Android 12 to 14 with Google's update of the system (extension 13); where they are missing they are not offered, and a file with a password says that this Android cannot open it and offers another app. A held web link selects its words; the card is for links inside the document. Chapters offer the other pane only while two are shown. **Not there:** Recognize Text (the recognizer Google offers reports its use to Google and cannot be told not to), Notes Beside It (no editor yet), a selection over more than one page, and Read Aloud from Here in Show as Text |
 | Git on the phone's storage | A clone can go to **`Ferry/Repositories/`**, which other apps can see, or to Ferry's own storage. Android's shared storage has no symbolic links and no executable bit, takes `Readme` and `README` for one file, and cannot exchange two files in one step. Git keeps a link as a small text file there, and links and executable files stay what they are on the server |
 
 ---
@@ -2777,6 +2777,13 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 - The core's call: `reading_pace`, which adds and answers; with 0 pages it only answers.
 
 **With two panes** a chapter (hold it in Contents) or a link opens in the other pane, in the same document at that page. **Notes Beside It** opens `<name> notes.md` from the same folder in the other pane's editor, and makes it when it is first asked for: a plain file that syncs like any other.
+
+**On Android** (2027-01-01; what differs is in §20.5):
+
+- Reading aloud and Scroll by Itself end each other. When the app lock closes over a document, the document goes, and the voice with it.
+- The pictures of Continue Reading are protected by Android's own encryption of the phone and by nothing more.
+- A page saved into a new document keeps its links, its notes and the fields of a form, each field on its own. It loses its tags for screen readers, its place in articles and media that plays; a signature keeps its look and is not valid any more.
+- A page copied as a picture from a vault leaves Ferry's cache after ten minutes.
 
 ---
 
@@ -3243,3 +3250,12 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | A Compose `Surface` stretches what is in it: a line of 1 dp made only to be read aloud covered the whole window, and hid everything else from the screen reader | The accessibility tree, Android 17 emulator |
 | 2027-01-01 | Escape closes a Compose dialog but not a bottom sheet, and Android gives `onKeyShortcut` only the keys pressed with Ctrl | The walk through the keys |
 | 2027-01-01 | The core's log pads its levels with spaces (`INFO `), so a filter has to trim them | `LogLines.kt` |
+| 2027-01-01 | Android's PDF renderer follows a link that is an action and passes over one that only names its place (`/Dest`), which many documents have | `PdfFile.links` gives both; Android 17 |
+| 2027-01-01 | The text of a PDF page and `selectContent` do not count alike on Android: after each word parted at the end of a line, the number to ask for is two lower than the letter's place in the text. Words went missing until every letter was compared | `LetterPlaces`, Android 17 |
+| 2027-01-01 | One emoji on a PDF page makes Android give each letter as a line of its own | `PageRows`, Android 17 |
+| 2027-01-01 | Closing a file on the shared storage that was deleted meanwhile throws `EIO` on Android 17. Ferry ended with it while a PDF was open | `PdfBytes.close()`; the walk through the PDF reader |
+| 2027-01-01 | The buttons of headphones go to the app that last made a sound itself. A speech engine sounds in its own process, so they went nowhere until Ferry played half a second of silence | `PhoneStage.beHeard` |
+| 2027-01-01 | A speech engine that is only starting answers that it failed: it has to be asked again before the phone is said to have no voice | `PhoneVoice` |
+| 2027-01-01 | A Compose layout that says it is taller than its room is put in the middle of it, so a page made larger landed in the wrong place | `PdfCanvas.kt` |
+| 2027-01-01 | The system's bar over a selection is in no `uiautomator` dump: a walk has to press it by its place | `walk_pdf_words.py` |
+| 2027-01-01 | A trailing block goes to the last parameter of a Compose function, also to a new one. One more parameter at the end of `EmptyState` made four screens do at once, while drawing, what their button was for: no error, and no unit test saw it | `Common.kt`; found by walking the joined app |

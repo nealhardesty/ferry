@@ -22,8 +22,11 @@ A web page from a file cannot reach the internet and runs no scripts. **What Thi
 
 Tap the page to hide everything else, and tap again to bring it back. Tap the page number to go to a page. The file itself is never changed.
 
-- **Contents** has the small pages and your bookmarks. Android does not give Ferry a document's own table of contents.
-- **Find in Document** looks for words. It needs Android 15, or an older Android that Google Play has updated.
+- **Contents** has the document's own table of contents, where it has one, the small pages, and your bookmarks.
+- The line at the foot goes through the whole document. Slide a finger along it to see a page before you go there.
+- Hold a finger on a link inside the document to see where it leads.
+- Tap a column twice to make it as wide as the screen.
+- **Find in Document** looks for words. This, **Show as Text** and **Read Aloud** need Android 15, or an older Android that Google Play has updated.
 - **Add Bookmark** keeps the page you are at.
 - After a jump, **Back to Page 12** takes you back.
 - A PDF with a password asks for it each time. Ferry does not keep it.
@@ -45,7 +48,7 @@ Ferry remembers the page, the layout and the margins for each document.
 
 ### Continue Reading
 
-**Recents** begins with the documents you have begun and not finished. A tap opens the page you were at. Nothing from a vault is listed.
+**Recents** begins with the documents you have begun and not finished. A tap opens the page you were at. Swipe one away to take it off the list. Nothing from a vault is listed.
 
 ### Read Aloud
 
@@ -53,4 +56,4 @@ Ferry remembers the page, the layout and the margins for each document.
 
 ### Save or print some pages
 
-**Save or Print Pages** takes the pages you name, such as `3, 8-12`. It makes a new PDF beside the document, or prints them. It never writes over a file.
+**Save or Print Pages** takes the pages you name, such as `3, 8-12`. It makes a new PDF beside the document, or prints them. It never writes over a file. What the document's author does not allow is not offered.
