@@ -2901,6 +2901,12 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry due list\|run\|notices` | `list`: the status of every sync (§5.8) and what a background sync would run. `run` does what the app does when the system wakes it (§15.4): runs what is due, longest overdue first, until `--deadline <seconds>`, and prints what ran, what waits and why, and when to look again. `notices` prints, once, what the app would have notified about (§21.4). The device's state is stated with `--network wifi\|cellular\|wired\|other\|offline`, `--wifi <name>`, `--battery`, `--low-power` and `--tailscale <address>`; with none, the device is on power and on Wi-Fi. `--opened`, `--automation` and `--background` choose the kind of wake, and `--sync <sync>` names one sync |
 | `ferry diff` | Two text files, or with `--conflict <number>` a conflict's two versions, line by line (§6.22). Status 0 when they are the same, 24 when they differ or were not compared |
 | `ferry completions bash\|zsh\|fish` | A completion script |
+| `ferry status` | What needs somebody, each with its command, what waits, and whether the daemon runs (§28.8). `--short`, `--watch`, `--all` |
+| `ferry why <file>` | By which sync a file is synced and what was last done with it, or which rule leaves it out (§28.9) |
+| `ferry pause [<sync>] [for <time>]`, `ferry resume [<sync>]` | Hold all syncs, or one, and let them go on (§28.6) |
+| `ferry config path\|show\|check\|apply\|restore` | The setup file (§28.4): where it is, what it says, what is wrong with it, and using it |
+| `ferry secrets list\|ask` | Where passwords and keys are kept, which are missing, and giving them (§28.5) |
+| `ferry connection trust <connection>` | For a computer over SSH: says the fingerprint of its key, and accepts it with `--host-key` (§28.11) |
 | `ferry daemon run\|start\|stop\|restart\|status\|log` | The process that carries out the others, when one runs (§28.3) |
 
 - **A file or folder is written `<location>:<path>`**, the location by its name (case does not matter, and it must be unambiguous) or by its number, `#3` or `3`. A vault's inside is a location with the vault's name.
@@ -2918,7 +2924,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 |---|---|---|---|
 | 0 | Done | 7 | Conflict: something is in the way |
 | 1 | Internal error | 8 | Unsupported, or not built |
-| 2 | The command line was wrong | 9 | Corrupt data |
+| 2 | The command line was wrong | 9 | Corrupt data, or a setup file that cannot be used because of a mistake (§28.4) |
 | 3 | Sign-in or password refused | 10 | Out of space or quota |
 | 4 | The server could not be reached | 11 | Locked: a vault needs its password |
 | 5 | Not found | 12 | Busy: another ferry has the data folder open (§28.2). Nothing was done |
@@ -2934,7 +2940,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | 22 | Waiting | A store out of reach, a condition not met, or a vault that is locked (in the app, also one unlocked to skip unreadable entries, §10.4). Not a failure: the next run carries on |
 | 23 | Failed | The run could not be carried out |
 
-`ferry daemon status` answers 25 when no daemon runs. `ferry due run` answers with the worst of its runs, and 0 when nothing was due. `ferry diff` answers 24 when the two files differ, or were not compared because one is too large or not text.
+`ferry daemon status` answers 25 when no daemon runs. `ferry status` answers with the highest of 20, 21, 23 and 25 that applies (§28.8), and 0 when nothing needs anybody. `ferry due run` answers with the worst of its runs, and 0 when nothing was due. `ferry diff` answers 24 when the two files differ, or were not compared because one is too large or not text.
 
 - **A side of a sync may be a folder inside a location**: `ferry sync add Photos --hub Phone:Photos/2024 --to NAS:Backups/Phone`, and likewise `--add-target` and `--remove-target` (§6.21). A hub's folder must exist; a target's is made. `ferry location list` leaves such folders out; `--all` lists them.
 - **`ferry sync show` says why a run is waiting for approval**, each guard on a line, and when the next scheduled run is. `ferry sync history <sync> --run <id> --targets` shows how that run ended for each target.
@@ -3262,6 +3268,8 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-31 | **PDFKit's search for form fields stands still for good once very many documents are shown in a short time.** Each document waits for Vision on a thread of its own, and Vision needs one more of the same threads: with about 95 of them none went on, and every view and document stayed in memory. With a copy for each view thirty files were enough. What starts it is the view's own notification, `PDFViewVisiblePagesChanged`, which it asks for once, as it is made; `removeObserver` takes it away for good, and there is no other effect than that nothing is searched for forms and no words are read in pictures. So only a page without text, and the scroll, are shown by a view that reads, and at most 24 documents are read at once (`PDFSheet.mostRead`) | The page turner's test 105 times in one process, iPhone and iPad: 165 threads, the same ones in three samples. A trial app, iOS 27.3: 200 documents as they are, 269 threads and 194 documents still held after 40 s; 300 with the notification taken away, no search, 28 threads and none held. Not tried on a device |
 | 2027-01-01 | **Cutting a page that a `PDFView` shows can end the app a moment later.** `PDFPage.setBounds` makes PDFKit lay the view out once more, by a block put off on the main queue, and that block reads a null pointer where the view has gone by then (`-[PDFDocumentView layoutDocumentView]`, from `didRotatePageNotification:`). Ferry did that wherever Trim Margins was switched while a file was open, 0.12.0 too. So a document is cut only where no view has it, and the views get a new copy (`PDFCanvas.cut`) | Once in Ferry's own tests, iPhone simulator, iOS 27.3. A trial app that cut the pages and closed the window at once ended 3 times of 3; with the first document cut and a new copy given to the view it lived 3 times of 3, 240 views each |
 | 2027-01-01 | In Compose, a drag measured from the thing that is dragged is measured from something that moves under the finger: `draggable` on the line between two panes put it 128 px too far after one jump of 300 px, and 21 px short, the system's touch slop, after a slow one. The finger's place in the window, counted from where it came down, is exact in both | Measured with `input motionevent` on Android 17, before and after |
+| 2027-01-01 | **On Linux, looking at a watched file is told like a change to it.** `notify` 8 reports every opening and closing, so a program that reads what it watches whenever it is told of something starts itself again without end. With whole folders it is worse: each run opens all of them, and the system's queue overflows, which counts as "anything may have changed". `notify` 9 can be asked for changes alone (`EventKindMask`), and then the system does not send the rest | An idle daemon in a Linux container used almost two processors; with the openings left out none in 20 seconds. No test had seen it |
+| 2027-01-01 | **The first start of a newly built program can take a Mac a minute**, while the system checks it and the disk is busy. The second start takes milliseconds. A test that gives a new program a few seconds to answer fails only on the first run after a build | `ferry daemon run` in the tool's own tests on macOS, after a build and again |
 
 ---
 
@@ -3275,7 +3283,7 @@ Decided by the owner on 2027-01-01 (D-21). On a Mac, on Linux and in Windows thr
 
 There is no desktop app with windows. Previews, media, a PDF reader and a file manager are left to what the computer already has.
 
-**Built so far:** the lock and the daemon that carries out commands (§28.2 and §28.3, without `install`), and the setup file with `ferry config` and `ferry secrets` (§28.4, as far as it says). `ferry` alone in a terminal still prints help, and nothing syncs by itself yet. Nothing else in this section is built. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
+**Built so far:** the lock and the daemon that carries out commands (§28.2 and §28.3, without `install`), the setup file with `ferry config` and `ferry secrets` (§28.4, as far as it says), and syncs that run by themselves, with `ferry pause`, `ferry status` and `ferry why` (§28.6, §28.8 and the end of §28.9). `ferry` alone in a terminal still prints help. Repositories do not run by themselves yet (§28.7). A vault opens by itself for a run only after `ferry vault unlock <vault> --keep --unattended`: `unlock = "stored"` in the setup file does not do that yet, and with `"ask"` a vault does not stay unlocked between commands as §28.5 says (ROADMAP §4.4, step 6). Nothing else in this section is built. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
 
 ### 28.1 What it is for
 
@@ -3441,16 +3449,19 @@ As in §24.6, the place is chosen once and said out loud, never changed silently
 
 The rules are those of §5.3 to §5.7. What a computer adds:
 
-- **On change is real.** The daemon watches the folders of this computer and runs the sync once they have been quiet for five seconds. What a watcher reports is a hint; every run still compares everything.
-- **Folders that cannot be watched are looked at on a timer**, every 5 minutes unless the setup says otherwise: Windows folders seen from WSL2 (`/mnt/c`), network mounts, and any folder once the system has no watches left. The sync says so: "Checked every 5 minutes: Windows folders cannot be watched from here."
+- **On change is real.** The daemon watches the folders of this computer and runs the sync once they have been quiet for five seconds. What a watcher reports is a hint; every run still compares everything. When the system has lost count of the changes, everything is looked at.
+- **A folder that is never quiet** gets its run all the same, after 60 times the delay: five minutes. A file that is still being written is taken by a later run.
+- **What a sync writes does not start it again.** After a run, each reported path is compared with what that run left there. Only a difference counts, so a change that somebody makes during the run is not lost.
+- **Folders that cannot be watched are looked at on a timer**, every 5 minutes: Windows folders seen from WSL2 (`/mnt/c`), network mounts, and any folder once the system has no watches left. The sync says so: "Checked every 5 minutes: Windows folders cannot be watched from here."
 - **The other end** is looked at every 15 minutes, and through Google Drive's list of changes, which costs almost nothing.
 - **A new sync** therefore has `when = ["change", "every 15 minutes"]` unless it is given something else. Times (`"02:00"`), intervals and cron expressions (`"cron 0 3 * * 0"`) can be mixed.
-- **After sleep or a restart**, whatever was missed is one run, not one for each time missed.
+- **After sleep or a restart**, whatever was missed is one run, not one for each time missed. A server that did not answer before is tried again at once.
+- **A time of day is the local one**, also on the nights the clocks change: a time that comes twice runs once, and one that is left out runs at the next moment there is. A clock that is set back or ahead costs one run at most.
 - **Conditions** start out empty: any network, on battery too. `only_on_power = true` and `only_on_networks = [...]` exist for laptops.
-- **A disk that is not plugged in** makes its syncs wait. An empty folder where the disk should be does the same through the guard for an empty side (§6.9).
+- **A disk that is not plugged in** makes its syncs wait, and nothing is tried until it is back. Within a minute of that they run once. An empty folder where the disk should be is stopped by the guard for an empty side (§6.9).
 - **Up to three syncs run at once**, and never two that share a folder.
 
-`ferry pause [<sync>] [for 2h]` holds all syncs, or one, until the time is up or `ferry resume`. A pause outlasts a restart, and the screen and `ferry status` always show it.
+`ferry pause [<sync>] [for 2h]` holds all syncs, or one, until the time is up or `ferry resume`. A pause outlasts a restart, and the screen and `ferry status` always show it. A run under way ends first, and `ferry sync run` still works. The pause belongs to this computer and is not in the setup file. While all are paused, one alone cannot go on.
 
 ### 28.7 Git repositories
 
@@ -3476,7 +3487,7 @@ $ ferry status
 - **`--watch`** keeps it up to date. **`--json`** has everything.
 - **Exit status**: 0 when nothing needs anybody, 20 for problems or conflicts, 21 for needs approval, 23 for a failed run; the worst wins. Waiting is 0: it clears by itself. If no daemon runs, the first line says so, and the status is 25 if the setup has syncs that should be running.
 
-What counts as needing a person: a run that needs approval, a conflict, files that could not be copied in two runs in a row, a sign-in that was refused, a vault to unlock, a full disk, a mistake in the setup file, a repository that stopped, and anything that has waited for more than a day.
+What counts as needing a person: a run that needs approval, a conflict, files that could not be copied in two runs in a row, a sign-in that was refused, a vault to unlock, a full disk, a mistake in the setup file, a repository that stopped, and anything that has waited for more than a day. A setup file that is new to this computer needs one too, and `ferry status` names the syncs it would start. A refused sign-in counts as a failed run for the exit status; all the others without a status of their own count as problems. What is paused, and a sync whose disk is away, wait and need nobody.
 
 ### 28.9 The screen
 
@@ -3523,7 +3534,7 @@ Calm, and readable at 80 by 24. It is a view of the daemon: closing it stops not
 
 **When it opens**, the line under the tabs says what happened since it was last looked at: "Since yesterday 18:04: 31 runs, 412 files, 1 needs you".
 
-**`ferry why <file>`**, and Why? on the screen, answer the question every sync program leaves open: is this file synced, by which sync, what was last done with it and when; or, if not, which rule in which line of which file leaves it out.
+**`ferry why <file>`**, and Why? on the screen, answer the question every sync program leaves open: is this file synced, by which sync, what was last done with it and when; or, if not, which rule in which line of which file leaves it out. The file is given as a path of this computer or as `<location>:<path>`, and need not be there any more.
 
 ### 28.10 The first five minutes
 

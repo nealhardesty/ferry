@@ -348,7 +348,7 @@ Asked for on 2026-12-28 as an app for each desktop. **Changed by the owner on 20
 |---|---|---|
 | **1 · One owner** ✓ | The lock on the data folder; the daemon in the foreground; every command carried out by it, the same as alone | The tool's tests pass both ways; the test with many processes finds no second holder |
 | **2 · The setup file** ✓ | `ferry.toml`, read, checked, changed by commands, followed when it changes | The generated edits pass; no damage to the file removes a sync |
-| **3 · By itself** | Watching, schedules, sleep, pause, `ferry status`, `ferry why` | A folder's change reaches a server in under ten seconds; a day on the owner's Mac with no attention |
+| **3 · By itself**: built, the owner's day is to come | Watching, schedules, sleep, pause, `ferry status`, `ferry why` | A folder's change reaches a server in under ten seconds; a day on the owner's Mac with no attention |
 | **4 · The screen** | All six tabs, the forms, the first five minutes | Everything of SPEC §28.9 without leaving it, at 80×24 |
 | **5 · Keeps running** | `ferry daemon install` on Mac, Linux and WSL2; the places for secrets | It is there again after a restart on each of the three (V-51 to V-53) |
 | **6 · Vaults and Git** | `unlock`, `[repository]`, Drive without a browser | A server keeps an encrypted copy in a bucket through a restart (V-54) |

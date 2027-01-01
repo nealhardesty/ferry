@@ -1307,7 +1307,7 @@ flowchart LR
 |---|---|---|
 | `ferry-wire` | The messages on the socket, their framing, the socket itself, the calling side. No core types | (nothing in the workspace) |
 | `ferry-config` | `ferry.toml`: reading, checking, changing single lines, and turning it into calls on the core | `ferry-ffi` |
-| `ferry-daemon` | The lock, the socket's server, watchers, the clock, services, the state that the screen shows | `ferry-ffi`, `ferry-wire` |
+| `ferry-daemon` | The lock, the socket's server, watchers, the clock, services, running syncs by themselves, the state that the screen shows | `ferry-ffi`, `ferry-wire` |
 | `ferry-tui` | The screen. It sees the daemon and nothing else | `ferry-wire` |
 | `ferry-cli` | The program: its commands, and which of the above runs | All four, and `ferry-ffi` |
 
@@ -1378,12 +1378,14 @@ Each is a trait in `ferry-daemon` with one file for each system, and a stand-in 
 
 `unsafe` stays forbidden in all of these crates; what needs it comes from a library.
 
+Built so far is `ferry-daemon/src/system.rs`, with two traits. `Watching` watches folders, and knows beforehand which it cannot: by the kind of drive, from Linux's list of mounts or the Mac's "local" flag. `Circumstances` asks the system's own programs for power and the Wi-Fi name (`pmset`, `ipconfig`, `iwgetid`, `/sys/class/power_supply`), once a minute and only while a sync has a condition that needs the answer.
+
 ### 15.6 Libraries
 
 | | For | Licence |
 |---|---|---|
 | `ratatui` with `crossterm` | The screen | MIT |
-| `notify` | Watching folders | CC0-1.0, already allowed in `deny.toml` |
+| `notify` 9 | Watching folders. Version 8 cannot leave out openings on Linux (SPEC §27) | CC0-1.0, already allowed in `deny.toml` |
 | `toml_edit` | The setup file | MIT or Apache-2.0 |
 | A Secret Service client | The Linux keyring | To be chosen; must pass `make core-deny` and need no C library |
 
@@ -1398,3 +1400,14 @@ ptyro, another program by Ferry's owner, is the model for how this should feel: 
 - **The screen** is drawn into memory and compared with saved pictures in text, at 80×24 and 200×60, in colour and without. Another set drives the real program through a pseudo-terminal.
 - **Services** are tested where they exist: launchd on the Mac; systemd in a container; WSL2 by hand and by script on the Windows PC.
 - **Clock and sleep** come from a stand-in; no test waits for a real minute.
+
+### 15.8 Syncs that run by themselves
+
+The core decides what is due, and the daemon only when to ask. Three parts of `ferry-daemon`, and one of the core:
+
+- **`by_itself.rs`** is one loop. It looks when an event of the core says that something changed, when the next run or the end of a pause is due, and at least once a minute. A look asks `due_syncs` and starts up to three, none with a folder that a run under way has. The engine holds to the last rule by itself too, also for a folder within another.
+- **Sleep and a clock that is set** are seen the same way: the clock and the time that the computer was awake (`Instant` stands still while it sleeps) no longer differ by the same amount. Then the folders and the distance from UTC are looked at, and what waited for a server is tried at once.
+- **`folders.rs`** has the watched folders. It owns the watcher on a thread of its own, because a drive may hang, and gathers what it is told for 200 ms. Lost events, and more than 400 names at once, become "anything may have changed". Once a minute it looks whether each folder is there and still the same one, by device and inode: a watch on a disk that was pulled out tells nothing of the one that came in its place. A folder that is not there is reported to the core (`Core::note_away`), and its syncs rest.
+- **`ferry-ffi/src/by_itself.rs`** is what only a computer needs of the core: reports by path, pauses, and `why`. Nothing in it is exported to the apps. `Core::note_reported` waits until the sync's own run has ended and then asks the engine whether each path is as that run left it (`Engine::is_as_left`). That is why a run does not start the next one, without a list of its own writes and without a time in which changes are ignored.
+- **The setup file is read before the first run.** What it no longer has does not run once more.
+- **Vaults.** A vault that a command opened is locked when the last command ends, unless a sync is running; then when that has ended.

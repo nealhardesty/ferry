@@ -1,6 +1,7 @@
-# Handoff: the daemon (steps 1 and 2 of ROADMAP §4.4, "One owner" and "The setup file")
+# Handoff: the daemon (steps 1 to 3 of ROADMAP §4.4)
 
-What it does is SPEC §28.2 to §28.4, how it is built ARCHITECTURE §15.1 to §15.4. This is what
+What it does is SPEC §28.2 to §28.4, §28.6 and §28.8, how it is built ARCHITECTURE §15.1 to §15.5 and
+§15.8. This is what
 somebody who goes on with it needs besides.
 
 ## What exists
@@ -18,6 +19,11 @@ somebody who goes on with it needs besides.
 | The daemon following the file | `follow` in `ferry-cli/src/cmd/daemon.rs` |
 | `ferry config …`, `ferry secrets …` | `ferry-cli/src/cmd/{config,secrets}.rs` |
 | `ferry daemon …` | `ferry-cli/src/cmd/daemon.rs` |
+| Starting what is due, sleep, the clock | `ferry-daemon/src/by_itself.rs` |
+| Watching folders, looking at those that cannot be watched, disks that come and go | `ferry-daemon/src/folders.rs` |
+| What differs by system: the watcher, power, Wi-Fi, Tailscale | `ferry-daemon/src/system.rs` |
+| Reported paths, pauses, `why`, in the core | `ferry-ffi/src/by_itself.rs`, `ferry-engine/src/engine/one_path.rs` |
+| `ferry status`, `why`, `pause`, `resume` | `ferry-cli/src/cmd/{status,why,pause,resume}.rs` |
 
 ## Running and testing it
 
@@ -32,6 +38,8 @@ make daemon-test       # the four crates: units, every command both ways, the da
 - `tests/command_rules.rs` refuses what a command file may not use, and says what to use instead.
 - `ferry-config`'s tests make generated edits and random damage; `tests/setup.rs` of `ferry-cli`
   does what a person does, with the built program.
+- `tests/by_itself.rs` of `ferry-cli` is the daemon syncing by itself, as a process: a change to a
+  server and how long it took, folders changed in the file, pauses over a restart.
 - With `FERRY_DATA_DIR` the setup file is in that folder, so no test reaches a real one.
 - To try a command against a data folder of your own: `FERRY_DATA_DIR=/tmp/x FERRY_SECRETS=file`.
 
@@ -43,17 +51,25 @@ word and noted in the log; root could not start a daemon (status 6).
 
 `ferry_wire::connect(socket, version)`, then `Connection::watch()` and `Watching::next()`: each
 answer is the whole `State`. `SyncState` has the standing, the last and next run, the progress of a
-run, and `needs`: what needs a person, in words, with the command for it. Connections, vaults,
+run, and `needs`: what needs a person, in words, with the command for it. It also has `paused`, and
+`folders`: what to say about a folder that is not watched. Connections, vaults,
 repositories and history are not in it yet, and `browse` is not built: both belong to step 4.
 
 ## Unfinished, on purpose
 
 - `[repository.…]` and `keep_wsl_running` are checked and not followed (steps 6 and 5).
 - `ferry config export` and `import`, `ferry secrets move`, and the keyrings of Linux are not built.
-- `ferry status` is step 3; until then `ferry daemon status` and `ferry config check` say what is
-  wrong with the file and what waits.
 - A Google Drive connection in the file names its account, and waits until that is signed in.
-- The daemon starts nothing by itself. Schedules and watching are step 3.
+- No repository syncs by itself (step 6).
+- A vault opens for a run by itself only after `ferry vault unlock <vault> --keep --unattended`. The setup
+  file's `unlock = "stored"` keeps the password and does not set the second, and a vault opened by hand
+  locks when the last command ends and no sync runs (both step 6). Otherwise a sync with a vault waits,
+  and `ferry status` says which command to give.
+- `/mnt/c` in WSL2 is known by its kind of drive (`9p`), which is tested from a list of mounts and not
+  yet in WSL2. The same goes for network drives: none was mounted in a test.
+- The Wi-Fi name cannot be read on a Mac by a program without the permission for it. A sync with
+  `only_on_networks` then waits.
+- The other end is looked at every 15 minutes by a whole comparison, not by Drive's list of changes.
 - `install` and `uninstall` fail with status 8 and name step 5.
 - `daemon stop` does not wait for a whole file, only for the piece under way: the core has no "stop
   after this file". With a large file most of it is copied again by the next run.
@@ -92,3 +108,9 @@ repositories and history are not in it yet, and `browse` is not built: both belo
   file is touched by either; a sync, a connection and a vault are only ever set aside.
 - **The first start of a newly built program can take a Mac a minute**, while it checks it and the disk
   is busy. `start_daemon` in the tests waits for that before it starts to count.
+- **A missing top folder was a failed run, and settled the change.** So a disk that came back was not
+  synced until the next change. Its syncs now rest while it is away, and run once when it is back.
+- **A run opens every folder it compares.** With `notify` 8 on Linux that alone can overflow the system's
+  queue, which means "look at everything", which is the next run. Hence version 9, asked for changes only.
+- **When the clocks go back, every daily sync was owed a second time.** `LocalTime` in
+  `ferry-engine/src/schedule.rs` remembers the distance from UTC that was true before.
