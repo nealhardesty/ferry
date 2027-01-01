@@ -171,7 +171,7 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             }
             // Kept absolute, so the location means the same folder
             // whatever directory a later command is run from.
-            let absolute = std::path::absolute(&folder).map_err(|error| {
+            let absolute = std::path::absolute(app.at(&folder)?).map_err(|error| {
                 Failure::io("cli.location.folder", std::path::Path::new(&folder), &error)
             })?;
             LocationDraft {
@@ -250,7 +250,7 @@ async fn probe(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let target = app.target(&args.next("<location>")?).await?;
     args.done()?;
     let core = app.core().await?;
-    let summary = core.probe_location(target.location.id)?.wait().await?;
+    let summary = app.ended(core.probe_location(target.location.id)?).await?;
     app.out.result(&summary, |summary| {
         let rows: Vec<Vec<String>> = summary
             .lines

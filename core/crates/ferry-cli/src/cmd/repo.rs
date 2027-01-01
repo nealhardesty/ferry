@@ -267,12 +267,14 @@ impl App {
 
 /// A token for a repository or for GitHub, never from an argument.
 pub(crate) fn token(app: &App) -> Result<String, Failure> {
-    let token = prompt::secret(prompt::Source {
-        stdin: app.password_stdin,
-        env: ENV_ACCOUNT_TOKEN,
-        question: "Token",
-        confirm: false,
-    })?;
+    let token = prompt::secret(
+        app,
+        prompt::Source {
+            env: ENV_ACCOUNT_TOKEN,
+            question: "Token",
+            confirm: false,
+        },
+    )?;
     Ok(token.as_str().to_owned())
 }
 
@@ -388,10 +390,10 @@ async fn clone(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let core = app.core().await?;
     let run = core.clone_repo(request)?;
     let watching = core.subscribe(Arc::new(Watch {
-        out: app.out,
+        out: app.out.clone(),
         job: run.id(),
     }))?;
-    let repo = run.wait().await;
+    let repo = app.ended(run).await;
     watching.cancel();
     app.out.progress_done();
     app.out.result(&repo?, |repo| {
@@ -652,10 +654,10 @@ fn told(report: &RepoRunReport) -> String {
 async fn finish(app: &App, run: Arc<RepoRun>) -> Result<(), Failure> {
     let core = app.core().await?;
     let watching = core.subscribe(Arc::new(Watch {
-        out: app.out,
+        out: app.out.clone(),
         job: run.id(),
     }))?;
-    let report = run.wait().await;
+    let report = app.ended(run).await;
     watching.cancel();
     app.out.progress_done();
     let report = report?;

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferry_ffi::{ClashPolicy, ErrorKind, TransferRecord, TransferReport, TransferState};
+use ferry_ffi::{ClashPolicy, Core, ErrorKind, TransferRecord, TransferReport, TransferState};
 use serde::Serialize;
 
 use crate::app::App;
@@ -77,6 +77,19 @@ fn describe(imported: &Imported) -> String {
     text
 }
 
+/// Cancels the import when the command stops before its end.
+struct Stops {
+    core: Arc<Core>,
+    transfer: i64,
+}
+
+impl Drop for Stops {
+    fn drop(&mut self) {
+        // An error means that it has ended.
+        let _ = self.core.cancel_transfer(self.transfer);
+    }
+}
+
 async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let mut words = args.rest();
     let Some(destination) = words.pop() else {
@@ -104,13 +117,18 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let mut sources = Vec::new();
     for word in &words {
         let path = Path::new(word);
-        let whole = std::fs::canonicalize(path)
+        let whole = std::fs::canonicalize(app.at(path)?)
             .map_err(|error| Failure::io("cli.import.source", path, &error))?;
         sources.push(whole.to_string_lossy().into_owned());
     }
     let target = app.target(&destination).await?;
     let core = app.core().await?;
     let queued = core.queue_import(sources, target.location.id, target.path.clone(), clash)?;
+    // The queue is the core's: without this it would go on in a daemon.
+    let _stops = Stops {
+        core: Arc::clone(&core),
+        transfer: queued.id,
+    };
     let transfer = loop {
         let now = core.transfer(queued.id).await?;
         match now.state {
@@ -126,7 +144,7 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 now.current.clone().unwrap_or_default()
             ));
         }
-        std::thread::sleep(Duration::from_millis(40));
+        tokio::time::sleep(Duration::from_millis(40)).await;
     };
     app.out.progress_done();
     let imported = Imported {

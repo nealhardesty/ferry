@@ -68,7 +68,7 @@ async fn fetch_file(
 async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     app.skip_unreadable(&args);
     let target = app.target(&args.next("<location>:<path>")?).await?;
-    let local = PathBuf::from(args.maybe().unwrap_or_else(|| ".".to_owned()));
+    let local = app.at(args.maybe().unwrap_or_else(|| ".".to_owned()))?;
     args.done()?;
     let (recursive, force) = (args.has("recursive"), args.has("force"));
     let core = app.core().await?;

@@ -435,7 +435,7 @@ const fn side_word(side: Option<SyncSide>) -> &'static str {
 }
 
 /// Applies the flags `add` and `set` share to a draft.
-fn apply(draft: &mut SyncDraft, args: &Args) -> Result<(), Failure> {
+fn apply(app: &App, draft: &mut SyncDraft, args: &Args) -> Result<(), Failure> {
     if let Some(mode) = args.value("mode") {
         draft.mode = mode_of(mode)?;
     }
@@ -459,7 +459,7 @@ fn apply(draft: &mut SyncDraft, args: &Args) -> Result<(), Failure> {
     }
     if let Some(file) = args.value("filter-file") {
         let path = std::path::Path::new(file);
-        draft.filter_text = std::fs::read_to_string(path)
+        draft.filter_text = std::fs::read_to_string(app.at(path)?)
             .map_err(|error| Failure::io("cli.sync.filter-file", path, &error))?;
     }
     Ok(())
@@ -681,7 +681,7 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     }
     let mut draft = new_sync_draft(name, hub, targets, SyncMode::TwoWay);
     draft.include_git = args.has("include-git");
-    apply(&mut draft, &args)?;
+    apply(&app, &mut draft, &args)?;
     let SyncCreated { sync, warnings } = core.add_sync(draft).await?;
     let mut shown = shown(&core, sync).await?;
     for warning in warnings {
@@ -761,7 +761,7 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     if let Some(name) = args.value("name") {
         name.clone_into(&mut draft.name);
     }
-    apply(&mut draft, &args)?;
+    apply(&app, &mut draft, &args)?;
     match (
         args.has("review-first-run"),
         args.has("no-review-first-run"),
@@ -1081,8 +1081,11 @@ impl EventListener for Following {
 
 async fn finish_run(app: &App, name: &str, run: Arc<SyncRun>) -> Result<(), Failure> {
     let core = app.core().await?;
-    let subscription = core.subscribe(Arc::new(Following { out: app.out }))?;
-    let outcome = run.wait().await;
+    let subscription = core.subscribe(Arc::new(Following {
+        out: app.out.clone(),
+    }))?;
+    app.goes_on();
+    let outcome = app.ended(run).await;
     subscription.cancel();
     app.out.progress_done();
     let outcome = outcome?;

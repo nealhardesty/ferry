@@ -80,9 +80,9 @@ pub(crate) async fn is_folder(app: &App, target: &Target) -> Result<bool, Failur
     }
 }
 
-fn file_name(path: &Path) -> Result<String, Failure> {
-    let absolute =
-        std::fs::canonicalize(path).map_err(|error| Failure::io("cli.put.source", path, &error))?;
+fn file_name(app: &App, path: &Path) -> Result<String, Failure> {
+    let absolute = std::fs::canonicalize(app.at(path)?)
+        .map_err(|error| Failure::io("cli.put.source", path, &error))?;
     absolute
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -100,7 +100,7 @@ async fn send_file(
 ) -> Result<(), Failure> {
     let core = app.core().await?;
     let job = core.upload(
-        source.to_string_lossy().into_owned(),
+        app.at(source)?.to_string_lossy().into_owned(),
         location_id,
         path.clone(),
         force,
@@ -132,10 +132,11 @@ async fn send_tree(
     while let Some((folder, remote)) = folders.pop() {
         core.create_folder(location_id, remote.clone()).await?;
         total.folders += 1;
-        let mut entries: Vec<PathBuf> = std::fs::read_dir(&folder)
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(app.at(&folder)?)
             .map_err(|error| Failure::io("cli.put.source", &folder, &error))?
             .filter_map(Result::ok)
-            .map(|entry| entry.path())
+            // The name as it was typed, for what is said about it.
+            .map(|entry| folder.join(entry.file_name()))
             .collect();
         entries.sort();
         for entry in entries {
@@ -143,7 +144,7 @@ async fn send_tree(
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let kind = std::fs::symlink_metadata(&entry)
+            let kind = std::fs::symlink_metadata(app.at(&entry)?)
                 .map_err(|error| Failure::io("cli.put.source", &entry, &error))?
                 .file_type();
             let to = join(&remote, &name);
@@ -178,10 +179,10 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let mut total = FileReport::default();
     for word in &words {
         let source = Path::new(word);
-        let found = std::fs::metadata(source)
+        let found = std::fs::metadata(app.at(source)?)
             .map_err(|error| Failure::io("cli.put.source", source, &error))?;
         let to = if into {
-            target.child(&file_name(source)?)
+            target.child(&file_name(&app, source)?)
         } else {
             target.path.clone()
         };

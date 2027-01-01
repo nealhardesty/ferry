@@ -342,6 +342,7 @@ async fn create(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         lock_after_secs,
     };
     let status = core.create_vault(request).await?;
+    app.uses_vault(status.vault.id).await;
     let result = shown(&app, status, caution()).await?;
     app.out.result(&result, |result| {
         format!("created and unlocked\n{}", describe(result))
@@ -485,6 +486,7 @@ async fn unlock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         app.unlock(id).await?
     } else {
         let password = app.vault_password(&found.vault.name, false)?;
+        app.uses_vault(id).await;
         let status = core
             .unlock_vault(id, Some(password.as_str().to_owned()), false)
             .await?;
@@ -588,6 +590,7 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             password = Some(app.vault_password(&vault.name, false)?);
         }
     }
+    app.uses_vault(vault.id).await;
     let status = core
         .update_vault(
             vault.id,

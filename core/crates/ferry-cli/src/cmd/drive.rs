@@ -11,11 +11,10 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use ferry_ffi::{
-    AccountKind, AccountRecord, AccountState, DriveRedirect, DriveSignInDraft, ErrorKind,
+    AccountKind, AccountRecord, AccountState, Core, DriveRedirect, DriveSignInDraft, ErrorKind,
 };
 use serde::Serialize;
 
@@ -96,32 +95,25 @@ async fn account(app: &App, text: &str) -> Result<AccountRecord, Failure> {
         })
 }
 
-fn env(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
+fn env(app: &App, name: &str) -> Option<String> {
+    app.caller
+        .variable(name)
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
 }
 
-fn open_browser(url: &str) -> bool {
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    std::process::Command::new(opener)
-        .arg(url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
 /// Answers browsers on the loopback listener until one arrives with a
 /// query, which is Google's redirect, and returns that query.
-fn receive_redirect(listener: &TcpListener) -> std::io::Result<String> {
+async fn receive_redirect(listener: &TcpListener) -> std::io::Result<String> {
     loop {
-        let (mut socket, _) = listener.accept()?;
+        let (mut socket, _) = match listener.accept() {
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            accepted => accepted?,
+        };
+        socket.set_nonblocking(false)?;
         socket.set_read_timeout(Some(Duration::from_secs(10)))?;
         let mut request = Vec::new();
         let mut buffer = [0_u8; 2048];
@@ -153,13 +145,27 @@ fn receive_redirect(listener: &TcpListener) -> std::io::Result<String> {
     }
 }
 
+/// Gives up a sign-in that did not come to its end.
+struct Stops {
+    core: Arc<Core>,
+    sign_in: Option<u64>,
+}
+
+impl Drop for Stops {
+    fn drop(&mut self) {
+        if let Some(id) = self.sign_in {
+            self.core.cancel_drive_sign_in(id);
+        }
+    }
+}
+
 async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     let again = match args.value("account") {
         Some(text) => Some(account(&app, text).await?),
         None => None,
     };
-    let client_id = env(ENV_CLIENT_ID);
+    let client_id = env(&app, ENV_CLIENT_ID);
     if client_id.is_none() && again.is_none() {
         // Said loudly, and before anything is listened on or opened.
         return Err(Failure::new(
@@ -180,13 +186,19 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
             format!("could not listen on the loopback address: {error}"),
         )
     })?;
+    // Waited for in turns, so that the command can be stopped meanwhile.
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| Failure::new(ErrorKind::Internal, "cli.drive.listen", error))?;
     let port = listener
         .local_addr()
         .map_err(|error| Failure::new(ErrorKind::Internal, "cli.drive.listen", error))?
         .port();
     let begun = core
         .begin_drive_sign_in(DriveSignInDraft {
-            client_secret: client_id.as_ref().and_then(|_| env(ENV_CLIENT_SECRET)),
+            client_secret: client_id
+                .as_ref()
+                .and_then(|_| env(&app, ENV_CLIENT_SECRET)),
             client_id: client_id.unwrap_or_default(),
             redirect: DriveRedirect::Loopback { port },
             account_id: again.as_ref().map(|account| account.id),
@@ -194,7 +206,7 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
             keep: false,
         })
         .await?;
-    if args.has("no-browser") || !open_browser(&begun.url) {
+    if args.has("no-browser") || !app.caller.open(&begun.url) {
         app.out
             .note(&format!("Open this address to sign in:\n\n{}\n", begun.url));
     } else {
@@ -205,14 +217,13 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
     }
     app.out
         .note("Waiting for the sign-in to finish (up to five minutes)...");
-    let (send, receive) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = send.send(receive_redirect(&listener));
-    });
-    let query = match receive.recv_timeout(WAIT) {
+    let mut stops = Stops {
+        core: Arc::clone(&core),
+        sign_in: Some(begun.id),
+    };
+    let query = match tokio::time::timeout(WAIT, receive_redirect(&listener)).await {
         Ok(Ok(query)) => query,
         Ok(Err(error)) => {
-            core.cancel_drive_sign_in(begun.id);
             return Err(Failure::new(
                 ErrorKind::Internal,
                 "cli.drive.redirect",
@@ -220,7 +231,6 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
             ));
         }
         Err(_) => {
-            core.cancel_drive_sign_in(begun.id);
             return Err(Failure::new(
                 ErrorKind::Cancelled,
                 "cli.drive.timed-out",
@@ -228,6 +238,7 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
             ));
         }
     };
+    stops.sign_in = None;
     let signed_in = core.complete_drive_sign_in(begun.id, query).await?;
     app.out.result(&signed_in, |account| {
         format!(

@@ -5,7 +5,6 @@
 //! a piece at a time and is never written to this machine's disk, a
 //! vault's included. `ferry put` sends a file that is on disk already.
 
-use std::io::Read;
 use std::sync::Arc;
 
 use ferry_ffi::{ErrorKind, FileVersion, SaveMode, SaveResult};
@@ -109,16 +108,14 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let piece = usize::try_from(stream.piece_limit())
         .unwrap_or(1 << 20)
         .min(1 << 20);
-    let mut input = std::io::stdin().lock();
     loop {
         let mut bytes = vec![0_u8; piece];
         let mut filled = 0;
         // A pipe gives what it has: fill the piece before sending it.
         while filled < piece {
-            match input.read(&mut bytes[filled..]) {
+            match app.read(&mut bytes[filled..]) {
                 Ok(0) => break,
                 Ok(read) => filled += read,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(error) => {
                     stream.abort();
                     return Err(Failure::io(

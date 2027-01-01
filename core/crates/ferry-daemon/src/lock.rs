@@ -95,24 +95,20 @@ pub fn try_lock(data_dir: &Path, what: &str, version: &str) -> std::io::Result<T
     Ok(Tried::Ours(lock))
 }
 
-/// Who holds the lock on `data_dir`, without asking for it for longer than
-/// it takes to look. `None` when nobody does.
-///
-/// # Errors
-///
-/// As [`try_lock`]; a folder with no lock file yet is not an error.
-pub fn holder(data_dir: &Path) -> std::io::Result<Option<Option<Holder>>> {
-    let mut file = match open(data_dir, false) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    // Shared, so that two who only look never find each other.
-    match file.try_lock_shared() {
-        Ok(()) => Ok(None),
-        Err(TryLockError::WouldBlock) => Ok(Some(read(&mut file))),
-        Err(TryLockError::Error(error)) => Err(error),
-    }
+/// Who the lock's file names, whether or not it still holds the lock: a
+/// daemon is found by this, and proves itself by answering.
+#[must_use]
+pub fn last_holder(data_dir: &Path) -> Option<Holder> {
+    read(&mut File::open(data_dir.join(LOCK_FILE)).ok()?)
+}
+
+/// Whether somebody holds the lock on `data_dir` at this moment.
+#[must_use]
+pub fn is_held(data_dir: &Path) -> bool {
+    open(data_dir, false).is_ok_and(|file| {
+        // Shared, so that two who only look never find each other.
+        matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
+    })
 }
 
 impl DataLock {
@@ -120,12 +116,6 @@ impl DataLock {
     pub fn set_socket(&mut self, socket: &Path) {
         self.holder.socket = Some(socket.to_owned());
         self.write();
-    }
-
-    /// Since when it is held, in Unix milliseconds.
-    #[must_use]
-    pub const fn since_ms(&self) -> i64 {
-        self.holder.since_ms
     }
 
     /// Writes who holds it. In place, because the lock is on this very
@@ -155,7 +145,7 @@ mod tests {
     #[test]
     fn one_at_a_time_and_the_next_is_told_who() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(holder(dir.path()).unwrap().is_none());
+        assert!(!is_held(dir.path()) && last_holder(dir.path()).is_none());
         let Tried::Ours(mut lock) = try_lock(dir.path(), "ferry ls", "1").unwrap() else {
             panic!("nobody had it");
         };
@@ -168,10 +158,11 @@ mod tests {
         );
         assert_eq!(found.socket, None);
         lock.set_socket(Path::new("/s"));
-        let found = holder(dir.path()).unwrap().unwrap().unwrap();
+        assert!(is_held(dir.path()));
+        let found = last_holder(dir.path()).unwrap();
         assert_eq!(found.socket.as_deref(), Some(Path::new("/s")));
         drop(lock);
-        assert!(holder(dir.path()).unwrap().is_none());
+        assert!(!is_held(dir.path()) && last_holder(dir.path()).is_none());
         assert!(matches!(
             try_lock(dir.path(), "ferry rm", "1").unwrap(),
             Tried::Ours(_)
@@ -188,7 +179,7 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
         for left in ["{\"pid\":1", "nonsense", ""] {
             std::fs::write(&path, left).unwrap();
-            assert!(holder(dir.path()).unwrap().is_none());
+            assert!(!is_held(dir.path()) && last_holder(dir.path()).is_none());
             assert!(matches!(
                 try_lock(dir.path(), "a", "1").unwrap(),
                 Tried::Ours(_)

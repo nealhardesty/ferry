@@ -117,8 +117,9 @@ flowchart BT
     serve --> db
     mosh[ferry-mosh]
     ffi[ferry-ffi] --> vault & engine & ops & git & serve & mosh
-    daemon[ferry-daemon]
-    cli[ferry-cli] --> ffi & daemon
+    wire[ferry-wire]
+    daemon[ferry-daemon] --> ffi & wire
+    cli[ferry-cli] --> ffi & daemon & wire
     apps([iOS and Android apps]) -.-> ffi
 ```
 
@@ -133,8 +134,9 @@ flowchart BT
 | `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
 | `ferry-mosh` | A mosh client of Ferry's own, for a terminal that lives through sleep and changes of network. Knows nothing of SSH or files | (nothing in the workspace) | SSH |
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
-| `ferry-daemon` | The lock on the data folder (§15) | (nothing in the workspace) | Computer |
-| `ferry-cli` | Command-line build over the same API | `ferry-ffi`, `ferry-daemon` | 1 |
+| `ferry-wire` | What `ferry` and its daemon say to each other, and the socket they say it over (§15.3) | (nothing in the workspace) | Computer |
+| `ferry-daemon` | The lock on the data folder, the daemon's server, the state of every sync (§15) | `ferry-ffi`, `ferry-wire` | Computer |
+| `ferry-cli` | Command-line build over the same API; the daemon's program | `ferry-ffi`, `ferry-daemon`, `ferry-wire` | 1 |
 
 **This table is enforced.** `core/tests/tests/architecture.rs` reads every crate's manifest and fails when a dependency appears that the table does not allow. Changing the table is a design change: update this section and the test in one commit.
 
@@ -144,7 +146,7 @@ Why the graph is this shape:
 - `ferry-vault` depends only on `ferry-store` because a vault *is* a store. The engine never learns that one of its sides is encrypted.
 - `ferry-engine` and `ferry-ops` do not depend on each other. The engine is the automatic path and the operations queue is the manual one; they share stores and the database, not code paths, so a change to manual copying cannot change what sync does.
 - `ferry-git` knows a folder and its remote, not the database. Which location that is, whose token it uses and when it syncs by itself is `ferry-ffi`'s to know. It uses `ferry-store` for one thing: certificates and trust are set up in one place (§7.8).
-- Nothing but `ferry-ffi` sees everything, and nothing but `ferry-cli` and the apps sees `ferry-ffi`.
+- Nothing but `ferry-ffi` sees everything, and nothing sees `ferry-ffi` but the apps and the program for a computer, which is `ferry-cli` with `ferry-daemon`.
 
 ### 4.1 Runtime
 
@@ -1301,7 +1303,7 @@ flowchart LR
 
 | Crate | Responsibility | May depend on |
 |---|---|---|
-| `ferry-wire` | The messages on the socket, their framing, the socket itself. No core types | (nothing in the workspace) |
+| `ferry-wire` | The messages on the socket, their framing, the socket itself, the calling side. No core types | (nothing in the workspace) |
 | `ferry-config` | `ferry.toml`: reading, checking, changing single lines, and turning it into calls on the core | `ferry-ffi` |
 | `ferry-daemon` | The lock, the socket's server, watchers, the clock, services, the state that the screen shows | `ferry-ffi`, `ferry-config`, `ferry-wire` |
 | `ferry-tui` | The screen. It sees the daemon and nothing else | `ferry-wire` |
@@ -1311,29 +1313,41 @@ flowchart LR
 
 ### 15.2 A command in the daemon is the same code
 
-A command today is a function over `App`, which has the core, the output and the way to ask for a password. In the daemon it is *the same function* with an `App` whose core is the daemon's and whose output and questions go over the socket. So there is no second list of operations to keep up to date, and a new command works through the daemon on the day it is written.
+A command today is a function over `App`, which has the core, the output and the way to ask for a password. In the daemon it is *the same function* with an `App` whose core is the daemon's and whose output and questions go over the socket. What differs is behind one trait, `Caller` (`ferry-cli/src/caller.rs`): this process's terminal, or one at the other end of the socket. So there is no second list of operations to keep up to date, and a new command works through the daemon on the day it is written.
 
 What that asks of the commands, and a test holds them to:
 
-- they write only through `Out`, ask only through `prompt`, and read standard input only through `App`; never `println!`, `std::env::current_dir`, `std::env::var` or `std::process::exit`;
-- a relative path is resolved against the caller's folder, which `App` knows;
-- they stop when `App` says that the caller has gone.
+- they write only through `Out`, ask only through `prompt`, and read standard input, the environment and the folder only through `App`; never `println!`, `std::env::current_dir`, `std::env::var` or `std::process::exit`. `ferry-cli/tests/command_rules.rs` reads their files and refuses these;
+- a relative path is resolved against the caller's folder by `App::at`, and is still shown as it was typed;
+- they can be dropped at any `await`. That is how Ctrl-C, a caller that has gone and a daemon that stops end a command, alone and in the daemon alike. Dropping a handle of the core does not cancel its work, so a command waits for work with `App::ended`, which does, and the command ends once the work has wound down. The same test refuses a bare `.wait().await`;
+- a sync run is let go on when its terminal closes: `App::goes_on`.
+
+Each command has a thread of its own in the daemon, with the stack that a main thread has: commands are not `Send`, and they may block on a question. At most 64 run at once and the next wait.
+
+**Finding the daemon.** The lock file, `ferry.lock`, is never deleted. The lock is the system's, on the open file; what is written in the file only tells others who has it, and where its socket is. So a command finds the daemon whatever its own `XDG_RUNTIME_DIR` says, and believes nothing until the daemon has answered: a name left behind by one that was killed costs one refused connection. A command that is about to work alone and finds that a daemon got the lock first is given to that daemon, unless it has already read some of its input.
 
 ### 15.3 The messages
 
-Frames with a length in front and JSON inside, over a Unix socket in `$XDG_RUNTIME_DIR/ferry/`, or in the data folder where there is none. The folder is 0700, the socket 0600, and the daemon checks the user at the other end with the system as well.
+Frames with a length in front and JSON inside, over a Unix socket in `$XDG_RUNTIME_DIR/ferry/`, or in `run/` of the data folder where there is none, or in `/tmp/ferry-<user>/` when that path is too long for a socket (macOS allows 103 bytes). The folder is 0700, the socket 0600, and both ends ask the system which user is at the other: the daemon so that nobody else gives it commands, `ferry` so that nobody else is told a password.
 
 | From `ferry` | From the daemon |
 |---|---|
-| `hello` version, and which protocol | `hello` the same, or `other_version` |
-| `run` arguments, folder, whether it is a terminal, its size, the `FERRY_…` variables | `out`, `err` bytes · `ask` a question, hidden or not · `exit` status |
-| `input` bytes, `answer`, `stop` | |
+| `hello` version, and which protocol | `hello` the same, or `other_version`; `refused` and why |
+| `run` arguments, folder, whether it is a terminal, the `FERRY_…` variables with `HOME` and `XDG_DATA_HOME` | `started`, then `out` and `err` bytes, and at the end `exit` with the status |
+| `input` bytes | `want` so many bytes of standard input |
+| `answer` | `ask` a question whose answer is not shown |
+| `opened` | `open` an address in the browser of whoever asked |
+| `stop`: Ctrl-C | |
 | `watch` | `state` all of it once, and then each part that changed |
-| `browse` a folder, for choosing one | `entries` |
+| `shutdown` | `stopping`; the connection closes when the process has ended |
+| `browse` a folder, for choosing one (step 4) | `entries` |
 
 - **The screen does things with `run`**, as a shell would, and learns with `watch`. It has no message of its own for changing anything. That is what makes SPEC §28.1's second rule true by construction.
 - `state` is small, whole, and made from the core's events and the same records that `--json` prints. A screen that falls behind is sent the newest state, not every one between: a slow terminal never slows the daemon.
-- A frame is at most 1 MiB. Bytes of `cat` and `get` are cut into frames and wait for the reader.
+- A frame is at most 1 MiB, and a longer one is refused by its length alone. Output is cut into frames of 256 KiB and waits for the reader, except a line of progress, which is dropped when it cannot go at once.
+- **Standard input is asked for and never sent ahead.** `while read line; do ferry …; done` gives its input to the loop, and a `ferry` that had read ahead would end it after one line.
+- **`started` is said before anything is done.** A command whose daemon goes away before that can be given again without harm.
+- **`hello`, `other_version` and `shutdown` keep their form for ever**, so that any `ferry` can stop any daemon. Everything else may change with every version, because both ends are then the same one.
 
 ### 15.4 The setup file and the database
 

@@ -22,6 +22,8 @@ pub(crate) const EXIT_SYNC_WAITING: u8 = 22;
 pub(crate) const EXIT_SYNC_FAILED: u8 = 23;
 /// Two files were compared and are not the same.
 pub(crate) const EXIT_DIFFERENT: u8 = 24;
+/// No daemon is running, where one was asked after.
+pub(crate) const EXIT_NO_DAEMON: u8 = 25;
 
 /// Why a command stopped.
 #[derive(Debug)]
@@ -31,8 +33,13 @@ pub(crate) enum Failure {
     /// The core, a store or this machine refused.
     Core(FerryError),
     /// Another ferry has the data folder open, and it was waited for long
-    /// enough. Nothing was done; who it is, in words.
-    Busy(String),
+    /// enough, or it cannot be asked. Nothing was done: a code, and who it
+    /// is in words.
+    Busy(&'static str, String),
+    /// A daemon opened the data folder while this command was about to. Not
+    /// shown: the command is given to the daemon instead, unless it has
+    /// already read or written something.
+    DaemonCame,
     /// The command already printed what happened as its result (a failed
     /// connection test's report); only the exit status is left to give.
     Quiet(u8),
@@ -65,7 +72,7 @@ impl Failure {
         match self {
             Self::Usage(_) => EXIT_USAGE,
             Self::Core(error) => exit_for(error.kind()),
-            Self::Busy(_) => EXIT_BUSY,
+            Self::Busy(..) | Self::DaemonCame => EXIT_BUSY,
             Self::Quiet(status) => *status,
         }
     }
@@ -75,7 +82,8 @@ impl Failure {
         match self {
             Self::Usage(_) => "cli.usage".to_owned(),
             Self::Core(error) => error.detail().code,
-            Self::Busy(_) => "cli.busy".to_owned(),
+            Self::Busy(code, _) => (*code).to_owned(),
+            Self::DaemonCame => "cli.daemon.came".to_owned(),
             Self::Quiet(_) => String::new(),
         }
     }
@@ -83,7 +91,10 @@ impl Failure {
     /// What to tell a person, without the `ferry:` in front.
     pub(crate) fn text(&self) -> String {
         match self {
-            Self::Usage(text) | Self::Busy(text) => text.clone(),
+            Self::Usage(text) | Self::Busy(_, text) => text.clone(),
+            Self::DaemonCame => {
+                "a daemon has just opened the data folder: give the command again".to_owned()
+            }
             Self::Quiet(_) => String::new(),
             Self::Core(error) => {
                 let detail = error.detail();
@@ -115,6 +126,9 @@ impl Failure {
         Some(match code.as_str() {
             "cli.usage" => "Try 'ferry help'.",
             "cli.busy" => "--wait SECONDS waits longer.",
+            "cli.daemon.other-version" => {
+                "'ferry daemon restart' starts this version; what is under way goes on afterwards."
+            }
             "vault.locked" | "vault.password.needed" => {
                 "Give the password at the prompt, in FERRY_VAULT_PASSWORD, or on standard input \
                  with --password-stdin. 'ferry vault unlock NAME --keep' stores it so later \
@@ -202,6 +216,10 @@ pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
         EXIT_DIFFERENT,
         "'ferry diff' compared two files and they differ, or could not be compared as text",
     ),
+    (
+        EXIT_NO_DAEMON,
+        "'ferry daemon status': no daemon is running",
+    ),
     (130, "canceled"),
 ];
 
@@ -247,7 +265,7 @@ mod tests {
             assert!(seen.insert(status), "{kind:?} shares {status}");
             assert!(EXIT_TABLE.iter().any(|(listed, _)| *listed == status));
         }
-        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2 + 6);
+        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2 + 7);
     }
 
     #[test]

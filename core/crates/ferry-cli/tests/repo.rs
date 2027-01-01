@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -176,19 +178,12 @@ fn write(root: &Path, path: &str, text: &str) {
     std::fs::write(root.join(path), text).unwrap();
 }
 
-struct Bench {
-    dir: tempfile::TempDir,
-}
+struct Bench(common::Bench);
 
 impl Bench {
     fn ran(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_ferry"))
-            .args(args)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .env("HOME", self.dir.path())
-            .env("FERRY_DATA_DIR", self.dir.path().join("data"))
-            .env("FERRY_SECRETS", "file")
+        self.0
+            .command(args)
             .env("FERRY_ACCOUNT_TOKEN", TOKEN)
             .output()
             .unwrap()
@@ -223,9 +218,7 @@ impl Bench {
 fn a_repository_from_clone_to_the_way_out_of_a_conflict() {
     let server = Server::start();
     server.commit("a.txt", "one\n");
-    let bench = Bench {
-        dir: tempfile::tempdir().unwrap(),
-    };
+    let bench = Bench(common::Bench::new());
     assert!(bench.ok(&["repo", "list"]).contains("no repositories"));
     bench.exits(3, &["repo", "clone", &server.url(), "--user", "nobody"]);
     let repo = bench.json(&["repo", "clone", &server.url(), "--user", USER]);

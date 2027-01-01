@@ -2,20 +2,30 @@
 //! name a location, a connection or a vault on a command line.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use ferry_daemon::lock::{self, DataLock, Holder, Tried};
 use ferry_ffi::{
-    BuildInfo, ConnectionRecord, Core, CoreConfig, ErrorKind, Event, EventListener, FerryError,
-    FileJob, FileReport, LocationKind, LocationRecord, Services, VaultStatus,
+    BuildInfo, ConnectionRecord, Core, CoreConfig, DeviceEnvironment, ErrorKind, Event,
+    EventListener, FerryError, FileJob, FileReport, LocationKind, LocationRecord, Services,
+    StartReport, VaultStatus,
 };
 
+use ferry_wire::{ConnectError, Connection};
+use tokio::sync::OwnedMutexGuard;
+use zeroize::Zeroizing;
+
 use crate::args::Args;
+use crate::caller::Caller;
 use crate::fail::Failure;
 use crate::out::{self, Out};
 use crate::prompt::{self, Secret, Source};
 use crate::secrets::Choice;
+use crate::through;
+use crate::within::Within;
 
 /// The environment variable that names the data directory.
 pub(crate) const ENV_DATA_DIR: &str = "FERRY_DATA_DIR";
@@ -32,23 +42,122 @@ pub(crate) const ENV_ACCOUNT_TOKEN: &str = "FERRY_ACCOUNT_TOKEN";
 pub(crate) struct App {
     /// Where results go.
     pub out: Out,
-    /// Where the database is.
+    /// Who gave the command: their terminal, folder and environment.
+    pub caller: Arc<dyn Caller>,
+    /// Where the database is, as it was given.
     pub data_dir: PathBuf,
-    /// Which secret store was chosen.
+    /// Which secret store is used.
     pub secrets: Choice,
+    /// It was asked for, and is not only the default.
+    pub secrets_chosen: bool,
     /// `--password-stdin` was given.
     pub password_stdin: bool,
     /// `--skip-unreadable` was given to a command that reads
     /// ([`App::skip_unreadable`]).
-    skip_unreadable: std::sync::atomic::AtomicBool,
+    skip_unreadable: AtomicBool,
     /// What this is, for another ferry that finds the data folder open:
     /// `ferry sync run`.
     what: String,
-    /// How long another ferry is waited for.
-    wait: Duration,
+    /// How long another ferry is waited for, and since when.
+    pub wait: Duration,
+    since: Instant,
     /// Held from before the core starts until after it has stopped.
     lock: Mutex<Option<DataLock>>,
     core: OnceLock<Arc<Core>>,
+    /// The daemon this runs in, if it does.
+    within: Option<Arc<Within>>,
+    /// Standard input that was read and not yet used.
+    input: Mutex<Zeroizing<Vec<u8>>>,
+    /// Some of the caller's input was used up, so the command cannot be
+    /// given a second time.
+    touched: AtomicBool,
+    /// What this command has to put back when it ends.
+    left: Mutex<Left>,
+    abandon: AtomicBool,
+}
+
+/// What a command in a daemon leaves behind for [`App::finish`] to put
+/// right. A command alone ends its process, which does the same.
+#[derive(Default)]
+struct Left {
+    /// Work that was told to stop and has not ended.
+    endings: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
+    /// The vaults it uses.
+    vaults: Vec<i64>,
+    /// The device's circumstances before it stated others.
+    device: Option<(DeviceEnvironment, OwnedMutexGuard<()>)>,
+}
+
+/// How long stopped work is waited for.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How long the core itself is waited for when work did not stop in time.
+const LAST: Duration = Duration::from_secs(5);
+
+/// How much of standard input is read at once when less would do.
+const READ_AT_ONCE: usize = 256 * 1024;
+
+fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A piece of the core's work that can be stopped and waited for.
+pub(crate) trait Work: Send + Sync + 'static {
+    /// What it comes to.
+    type Report: Send;
+    /// Asks it to stop.
+    fn cancel(&self);
+    /// Waits for its end.
+    fn report(
+        self: Arc<Self>,
+    ) -> Pin<Box<dyn Future<Output = Result<Self::Report, FerryError>> + Send>>;
+}
+
+/// Every kind of work has the same calls, and UniFFI has no traits.
+macro_rules! work {
+    ($($name:ident => $report:ident),* $(,)?) => {
+        $(impl Work for ferry_ffi::$name {
+            type Report = ferry_ffi::$report;
+            fn cancel(&self) {
+                self.cancel();
+            }
+            fn report(
+                self: Arc<Self>,
+            ) -> Pin<Box<dyn Future<Output = Result<Self::Report, FerryError>> + Send>> {
+                Box::pin(async move { self.wait().await })
+            }
+        })*
+    };
+}
+
+work! {
+    ConnectionTestRun => ConnectionReport,
+    DueRun => DueReport,
+    FileJob => FileReport,
+    ProbeRun => ProbeSummary,
+    RepoCloneRun => RepoRecord,
+    RepoRun => RepoRunReport,
+    SelfTestRun => SelfTestReport,
+    SyncRun => RunOutcome,
+}
+
+/// Stops a piece of work if it is let go of before it has ended.
+struct Stops<'a, W: Work> {
+    app: &'a App,
+    work: Arc<W>,
+    ended: bool,
+}
+
+impl<W: Work> Drop for Stops<'_, W> {
+    fn drop(&mut self) {
+        if !self.ended {
+            self.work.cancel();
+            let ending = Arc::clone(&self.work).report();
+            guard(&self.app.left).endings.push(Box::pin(async move {
+                let _ = ending.await;
+            }));
+        }
+    }
 }
 
 /// How long another ferry is waited for when nothing is said.
@@ -56,6 +165,10 @@ const WAIT: Duration = Duration::from_secs(10);
 
 /// How often a data folder that is open elsewhere is asked for again.
 const ASK_AGAIN: Duration = Duration::from_millis(25);
+
+/// The least that is waited, whatever `--wait` says: somebody who only
+/// looks at the lock holds it for a moment too.
+const LEAST: Duration = Duration::from_millis(100);
 
 /// After how long it is worth saying what is waited for.
 const SAY_SO: Duration = Duration::from_secs(1);
@@ -77,9 +190,10 @@ pub(crate) const SKIP_UNREADABLE: crate::args::Flag = crate::args::Flag::switch(
 
 /// Where ferry keeps its data when it is not told: the platform's place
 /// for an application's own files.
-fn default_data_dir() -> Result<PathBuf, Failure> {
+fn default_data_dir(caller: &dyn Caller) -> Result<PathBuf, Failure> {
     let home = || {
-        std::env::var_os("HOME")
+        caller
+            .variable("HOME")
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| {
@@ -91,7 +205,10 @@ fn default_data_dir() -> Result<PathBuf, Failure> {
     if cfg!(target_os = "macos") {
         return Ok(home()?.join("Library/Application Support/ferry-cli"));
     }
-    match std::env::var_os("XDG_DATA_HOME").filter(|dir| !dir.is_empty()) {
+    match caller
+        .variable("XDG_DATA_HOME")
+        .filter(|dir| !dir.is_empty())
+    {
         Some(dir) => Ok(PathBuf::from(dir).join("ferry")),
         None => Ok(home()?.join(".local/share/ferry")),
     }
@@ -99,7 +216,7 @@ fn default_data_dir() -> Result<PathBuf, Failure> {
 
 /// This machine's distance from UTC now, in minutes east, as `date`
 /// says it: conflict copies and trash folders are named by local time.
-fn utc_offset_minutes() -> Option<i32> {
+pub(crate) fn utc_offset_minutes() -> Option<i32> {
     let output = std::process::Command::new("date")
         .arg("+%z")
         .output()
@@ -120,37 +237,163 @@ fn utc_offset_minutes() -> Option<i32> {
 }
 
 impl App {
-    /// Reads the global flags and the environment.
-    /// `what` is the command's name.
-    pub(crate) fn new(what: &str, args: &Args) -> Result<Self, Failure> {
-        let data_dir = match args.value("data-dir").map(PathBuf::from).or_else(|| {
-            std::env::var_os(ENV_DATA_DIR)
-                .filter(|d| !d.is_empty())
-                .map(PathBuf::from)
-        }) {
-            Some(dir) => dir,
-            None => default_data_dir()?,
+    /// Reads the global flags and the caller's environment. `what` is the
+    /// command's name; `within` the daemon it runs in, if it does; `since`
+    /// the moment it was given, from which `--wait` counts.
+    pub(crate) fn new(
+        what: &str,
+        args: &Args,
+        caller: &Arc<dyn Caller>,
+        within: Option<Arc<Within>>,
+        since: Instant,
+    ) -> Result<Self, Failure> {
+        let given = |name: &str| caller.variable(name).filter(|value| !value.is_empty());
+        let data_dir = match args
+            .value("data-dir")
+            .map(str::to_owned)
+            .or_else(|| given(ENV_DATA_DIR))
+        {
+            Some(dir) => PathBuf::from(dir),
+            None => default_data_dir(caller.as_ref())?,
         };
-        let env = std::env::var(ENV_SECRETS).ok();
+        let chosen = given(ENV_SECRETS);
         let secrets =
-            Choice::from(args.value("secrets"), env.as_deref()).map_err(Failure::usage)?;
+            Choice::from(args.value("secrets"), chosen.as_deref()).map_err(Failure::usage)?;
+        let secrets_chosen = args.value("secrets").is_some_and(|name| !name.is_empty())
+            || (args.value("secrets").is_none() && chosen.is_some());
+        let secrets = match &within {
+            Some(within) if secrets_chosen && within.secrets != secrets => {
+                return Err(Failure::usage(format!(
+                    "the daemon keeps secrets in '{}' and this command asks for '{}': leave it \
+                     out, or 'ferry daemon restart --secrets {}'",
+                    within.secrets.name(),
+                    secrets.name(),
+                    secrets.name()
+                )));
+            }
+            Some(within) => within.secrets,
+            None => secrets,
+        };
         Ok(Self {
-            out: Out::new(args.has("json")),
+            out: Out::new(args.has("json"), Arc::clone(caller)),
+            caller: Arc::clone(caller),
             data_dir,
             secrets,
+            secrets_chosen,
             password_stdin: args.has("password-stdin"),
-            skip_unreadable: std::sync::atomic::AtomicBool::new(false),
-            what: format!("ferry {what}"),
+            skip_unreadable: AtomicBool::new(false),
+            what: if what == "daemon run" {
+                "ferry daemon".to_owned()
+            } else {
+                format!("ferry {what}")
+            },
             wait: args.number("wait")?.map_or(WAIT, Duration::from_secs),
+            since,
             lock: Mutex::new(None),
             core: OnceLock::new(),
+            within,
+            input: Mutex::default(),
+            touched: AtomicBool::new(false),
+            left: Mutex::default(),
+            abandon: AtomicBool::new(false),
         })
+    }
+
+    /// A path as the caller means it: a relative one is in the folder the
+    /// command was typed in, wherever this process is.
+    pub(crate) fn at(&self, path: impl AsRef<Path>) -> Result<PathBuf, Failure> {
+        let path = path.as_ref();
+        if path.is_absolute() {
+            return Ok(path.to_owned());
+        }
+        self.caller
+            .folder()
+            .map(|folder| folder.join(path))
+            .ok_or_else(|| {
+                Failure::new(
+                    ErrorKind::NotFound,
+                    "cli.folder",
+                    format!(
+                        "{}: the folder the command was typed in is gone, or its name is not \
+                         text. Give a whole path",
+                        path.display()
+                    ),
+                )
+            })
+    }
+
+    /// The data folder as the system knows it. It must be there.
+    pub(crate) fn whole_data_dir(&self) -> Result<PathBuf, Failure> {
+        std::fs::canonicalize(self.at(&self.data_dir)?)
+            .map_err(|error| Failure::io("cli.data-dir", &self.data_dir, &error))
+    }
+
+    /// Who the lock's file names, held or not ([`lock::last_holder`]).
+    pub(crate) fn last_holder(&self) -> Option<Holder> {
+        lock::last_holder(&self.at(&self.data_dir).ok()?)
+    }
+
+    /// Whether another ferry has the data folder open at this moment.
+    pub(crate) fn is_locked(&self) -> bool {
+        self.at(&self.data_dir).is_ok_and(|dir| lock::is_held(&dir))
+    }
+
+    /// Writes beside the lock where this daemon listens.
+    pub(crate) fn say_where(&self, socket: &Path) {
+        if let Some(lock) = guard(&self.lock).as_mut() {
+            lock.set_socket(socket);
+        }
+    }
+
+    /// The daemon that has the data folder open and can carry this command
+    /// out. `None` when there is none, or none that answers yet: then the
+    /// lock decides.
+    pub(crate) async fn daemon(&self) -> Result<Option<Connection>, Failure> {
+        let Some(socket) = self.last_holder().and_then(|holder| holder.socket) else {
+            return Ok(None);
+        };
+        match through::connect(&socket).await {
+            Ok((_, connection)) => Ok(Some(connection)),
+            Err(ConnectError::OtherVersion(other)) => {
+                // Let go of before the person is asked, who may take long.
+                let info = other.0.clone();
+                drop(other);
+                crate::cmd::daemon::meet_another_version(self, &info).await?;
+                match self.last_holder().and_then(|holder| holder.socket) {
+                    Some(socket) => Ok(through::connect(&socket)
+                        .await
+                        .ok()
+                        .map(|(_, connection)| connection)),
+                    None => Ok(None),
+                }
+            }
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Gives a daemon that does not answer a moment, for as long as
+    /// `--wait` says.
+    pub(crate) async fn wait_for_daemon(&self) -> Result<(), Failure> {
+        if self.since.elapsed() >= self.wait.max(LEAST) {
+            return Err(self.busy(self.last_holder().as_ref()));
+        }
+        tokio::time::sleep(ASK_AGAIN).await;
+        Ok(())
+    }
+
+    fn busy(&self, holder: Option<&Holder>) -> Failure {
+        Failure::Busy(
+            "cli.busy",
+            format!(
+                "{} has the data folder open, and one ferry at a time can. Nothing was done",
+                named(holder)
+            ),
+        )
     }
 
     /// Takes the lock on the data folder, waiting for whoever has it
     /// (SPEC §28.2).
     async fn take_lock(&self, dir: &Path) -> Result<DataLock, Failure> {
-        let started = Instant::now();
         let mut said = false;
         loop {
             let tried = lock::try_lock(dir, &self.what, &BuildInfo::current().summary());
@@ -159,15 +402,19 @@ impl App {
                 Ok(Tried::Theirs(holder)) => holder,
                 Err(error) => return Err(Failure::io("cli.lock", dir, &error)),
             };
-            let name = named(holder.as_ref());
-            if started.elapsed() >= self.wait {
-                return Err(Failure::Busy(format!(
-                    "{name} has the data folder open, and one ferry at a time can. Nothing was done"
-                )));
+            if holder
+                .as_ref()
+                .is_some_and(|holder| holder.socket.is_some())
+            {
+                return Err(Failure::DaemonCame);
             }
-            if !said && started.elapsed() >= SAY_SO {
+            if self.since.elapsed() >= self.wait.max(LEAST) {
+                return Err(self.busy(holder.as_ref()));
+            }
+            if !said && self.since.elapsed() >= SAY_SO {
                 said = true;
-                self.out.note(&format!("waiting for {name}"));
+                self.out
+                    .note(&format!("waiting for {}", named(holder.as_ref())));
             }
             tokio::time::sleep(ASK_AGAIN).await;
         }
@@ -176,14 +423,16 @@ impl App {
     /// The core, started on first use: a command that needs none (help,
     /// completions) never creates a data directory.
     pub(crate) async fn core(&self) -> Result<Arc<Core>, Failure> {
+        if let Some(within) = &self.within {
+            return Ok(Arc::clone(&within.core));
+        }
         if let Some(core) = self.core.get() {
             return Ok(Arc::clone(core));
         }
         make_private_dir(&self.data_dir)?;
-        let dir = std::fs::canonicalize(&self.data_dir)
-            .map_err(|error| Failure::io("cli.data-dir", &self.data_dir, &error))?;
+        let dir = self.whole_data_dir()?;
         let lock = self.take_lock(&dir).await?;
-        *self.lock.lock().unwrap_or_else(PoisonError::into_inner) = Some(lock);
+        *guard(&self.lock) = Some(lock);
         let text = |path: PathBuf| path.to_string_lossy().into_owned();
         let config = CoreConfig {
             documents_dir: text(dir.join("documents")),
@@ -202,17 +451,144 @@ impl App {
         Ok(Arc::clone(self.core.get_or_init(|| core)))
     }
 
-    /// Stops the core, if a command started it: vaults lock, connections
-    /// close, the database is closed cleanly.
+    /// What starting the core found. In a daemon only the first command
+    /// that asks is told, as it would be alone.
+    pub(crate) async fn start_report(&self) -> Result<StartReport, Failure> {
+        Ok(match &self.within {
+            Some(within) => within.start_report(),
+            None => self.core().await?.start_report(),
+        })
+    }
+
+    /// Ends the command, however it came to its end: work it stopped winds
+    /// down, and the vaults it used lock. Alone, the core stops: vaults
+    /// lock, connections close, the database is closed cleanly.
     pub(crate) async fn finish(&self) {
+        let left = std::mem::take(&mut *guard(&self.left));
+        let ending = async {
+            for ending in left.endings {
+                ending.await;
+            }
+        };
+        let _ = tokio::time::timeout(PATIENCE, ending).await;
+        if let Some(within) = &self.within {
+            for vault in left.vaults {
+                within.vaults.end(vault);
+            }
+            if let Some((before, _stated)) = left.device {
+                within.core.report_environment(before);
+            }
+        }
         if let Some(core) = self.core.get() {
-            core.stop().await;
+            if self.abandon.load(Ordering::SeqCst) {
+                let _ = tokio::time::timeout(LAST, core.stop()).await;
+            } else {
+                core.stop().await;
+            }
         }
         // Only now may another ferry open the folder.
-        self.lock
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        guard(&self.lock).take();
+    }
+
+    /// The daemon itself: it is stopped by its own care, not by letting go
+    /// of it in the middle.
+    pub(crate) fn winds_down_itself(&self) -> bool {
+        self.what == "ferry daemon"
+    }
+
+    /// Something was told to stop and did not: [`App::finish`] must not
+    /// wait for it either.
+    pub(crate) fn abandon(&self) {
+        self.abandon.store(true, Ordering::SeqCst);
+    }
+
+    /// Waits for a piece of the core's work. If the command stops first,
+    /// so does the work, and [`App::finish`] waits for it to wind down.
+    pub(crate) async fn ended<W: Work>(&self, work: Arc<W>) -> Result<W::Report, FerryError> {
+        let mut stops = Stops {
+            app: self,
+            work: Arc::clone(&work),
+            ended: false,
+        };
+        let report = work.report().await;
+        stops.ended = true;
+        report
+    }
+
+    /// From here on the work goes on when the terminal closes (SPEC §28.2):
+    /// a sync run that was started is finished.
+    pub(crate) fn goes_on(&self) {
+        self.caller.go_on();
+    }
+
+    /// States the device's circumstances for as long as this command runs.
+    pub(crate) async fn state_device(&self, device: DeviceEnvironment) -> Result<(), Failure> {
+        let core = self.core().await?;
+        if let Some(within) = &self.within {
+            let alone = Arc::clone(&within.device).lock_owned().await;
+            guard(&self.left).device = Some((core.environment(), alone));
+        }
+        core.report_environment(device);
+        Ok(())
+    }
+
+    /// Counts this command as one that uses a vault, before it is unlocked
+    /// in whatever way: in a daemon it locks again when the last such
+    /// command ends.
+    pub(crate) async fn uses_vault(&self, vault_id: i64) {
+        let Some(within) = &self.within else {
+            return;
+        };
+        if guard(&self.left).vaults.contains(&vault_id) {
+            return;
+        }
+        within
+            .vaults
+            .begin(vault_id, self.skip_unreadable.load(Ordering::Relaxed))
+            .await;
+        guard(&self.left).vaults.push(vault_id);
+    }
+
+    /// Whether the command can be given again from the start: none of the
+    /// caller's input was used up.
+    pub(crate) fn can_be_given_again(&self) -> bool {
+        !self.touched.load(Ordering::SeqCst)
+    }
+
+    /// Reads standard input into `to`, and says how much. Nothing at its
+    /// end.
+    pub(crate) fn read(&self, to: &mut [u8]) -> std::io::Result<usize> {
+        let mut input = guard(&self.input);
+        if input.is_empty() {
+            self.touched.store(true, Ordering::SeqCst);
+            *input = self.caller.read(to.len().clamp(1, READ_AT_ONCE))?;
+        }
+        let some = input.len().min(to.len());
+        to[..some].copy_from_slice(&input[..some]);
+        input.drain(..some);
+        Ok(some)
+    }
+
+    /// Reads one line of standard input, its end included.
+    pub(crate) fn read_line(&self) -> std::io::Result<Zeroizing<String>> {
+        let mut line = Zeroizing::new(Vec::new());
+        let mut input = guard(&self.input);
+        loop {
+            if input.is_empty() {
+                self.touched.store(true, Ordering::SeqCst);
+                *input = self.caller.read(READ_AT_ONCE)?;
+            }
+            let end = input.iter().position(|byte| *byte == b'\n');
+            let some = end.map_or(input.len(), |at| at + 1);
+            line.extend_from_slice(&input[..some]);
+            input.drain(..some);
+            if end.is_some() || some == 0 {
+                break;
+            }
+        }
+        std::str::from_utf8(&line)
+            .map(|text| Zeroizing::new(text.to_owned()))
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "it is not text"))
     }
 
     /// The location called `text`: its name, or its number.
@@ -294,8 +670,7 @@ impl App {
     /// so this is the only place the choice can have an effect.
     pub(crate) fn skip_unreadable(&self, args: &crate::args::Args) {
         if args.has(SKIP_UNREADABLE.name) {
-            self.skip_unreadable
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.skip_unreadable.store(true, Ordering::Relaxed);
         }
     }
 
@@ -306,13 +681,12 @@ impl App {
     /// terminal.
     pub(crate) async fn unlock(&self, vault_id: i64) -> Result<VaultStatus, Failure> {
         let core = self.core().await?;
+        self.uses_vault(vault_id).await;
         let status = core.vault(vault_id).await?;
         if status.unlocked {
             return Ok(status);
         }
-        let skip = self
-            .skip_unreadable
-            .load(std::sync::atomic::Ordering::Relaxed);
+        let skip = self.skip_unreadable.load(Ordering::Relaxed);
         match core.unlock_vault(vault_id, None, skip).await {
             Ok(status) => return Ok(status),
             Err(error) if error.detail().code == "vault.password.needed" => {}
@@ -331,23 +705,25 @@ impl App {
         } else {
             format!("Password for the vault \"{name}\"")
         };
-        prompt::secret(Source {
-            stdin: self.password_stdin,
-            env: ENV_VAULT_PASSWORD,
-            question: &question,
-            confirm: new,
-        })
+        prompt::secret(
+            self,
+            Source {
+                env: ENV_VAULT_PASSWORD,
+                question: &question,
+                confirm: new,
+            },
+        )
     }
 
     /// Waits for a file job, showing how far it has got on a terminal.
     pub(crate) async fn wait(&self, job: Arc<FileJob>) -> Result<FileReport, Failure> {
         let core = self.core().await?;
         let listener = Arc::new(Progress {
-            out: self.out,
+            out: self.out.clone(),
             job: job.id(),
         });
         let subscription = core.subscribe(listener)?;
-        let report = job.wait().await;
+        let report = self.ended(job).await;
         subscription.cancel();
         self.out.progress_done();
         Ok(report?)

@@ -9,6 +9,9 @@
 //! exit statuses are part of Ferry's public surface (SPEC §24.3): removing
 //! one, or changing what it means, is a major version.
 //!
+//! A command runs in this process, or in the daemon when one has the data
+//! folder open (SPEC §28.2), by the same function either way.
+//!
 //! Each command is its own file, `src/cmd/<name>.rs`, registered in
 //! [`COMMANDS`] below, so several people can add commands without editing
 //! the same lines (AGENTS.md). The table drives parsing, help and the
@@ -19,23 +22,30 @@
 
 mod app;
 mod args;
+mod caller;
 mod cmd;
 mod fail;
 mod out;
 mod prompt;
 mod secrets;
+mod through;
+mod within;
 
 use std::future::Future;
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Instant;
 
-use ferry_ffi::BuildInfo;
+use ferry_ffi::{BuildInfo, ErrorKind};
 
 use crate::app::App;
 use crate::args::{Args, Flag, GLOBAL};
+use crate::caller::{Caller, Stop, ThisTerminal};
 use crate::fail::Failure;
 use crate::out::Out;
+use crate::through::Outcome;
+use crate::within::Within;
 
 /// What a command returns while it runs.
 pub(crate) type Run = Pin<Box<dyn Future<Output = Result<(), Failure>>>>;
@@ -113,7 +123,13 @@ pub(crate) const COMMANDS: &[&Command] = &[
     &cmd::settings::COMMAND,
     &cmd::errors::COMMAND,
     &cmd::completions::COMMAND,
+    &cmd::daemon::COMMAND,
 ];
+
+/// The commands that are always carried out here and never by a daemon: one
+/// that is about the daemon, and two that open nothing and may run in every
+/// new shell.
+const HERE: &[&str] = &["daemon", "completions", "errors"];
 
 fn version() -> String {
     format!("ferry {}\n", BuildInfo::current())
@@ -315,52 +331,147 @@ fn action_names(command: &Command) -> String {
         .join(", ")
 }
 
-/// Runs the tool and returns its exit status.
-fn run(raw: &[String]) -> u8 {
-    // Enough to report a failure in the right form before the line is
-    // fully read.
-    let json = raw
-        .iter()
+/// A command line's name, for the log and the lock: `sync run`. What is
+/// not a command has none.
+fn name_of(raw: &[String]) -> String {
+    match read(raw) {
+        Ok(Asked::Run(name, _, _)) => name,
+        _ => "help".to_owned(),
+    }
+}
+
+/// Enough to report a failure in the right form before the line is fully
+/// read.
+fn wants_json(raw: &[String]) -> bool {
+    raw.iter()
         .take_while(|word| *word != "--")
-        .any(|word| word == "--json");
-    let asked = match read(raw) {
-        Ok(read) => read,
-        Err(failure) => {
-            Out::new(json).failure(&failure);
-            return failure.exit();
+        .any(|word| word == "--json")
+}
+
+/// Runs an action to its end, or until the caller stops it, and puts right
+/// what it leaves behind. The same in a process of its own and in a daemon.
+async fn perform(app: &Arc<App>, action: &Action, args: Args) -> Result<(), Failure> {
+    let result = {
+        let work = (action.run)(Arc::clone(app), args);
+        tokio::select! {
+            biased;
+            stop = app.caller.stopped(), if !app.winds_down_itself() => Err(match stop {
+                Stop::Person => Failure::Quiet(fail::exit_for(ErrorKind::Cancelled)),
+                Stop::Daemon => Failure::new(
+                    ErrorKind::Cancelled,
+                    "cli.daemon.stopped",
+                    "the daemon stopped before the command had ended. A sync goes on with its \
+                     next run",
+                ),
+            }),
+            result = work => result,
         }
     };
-    let (what, action, args) = match asked {
-        Asked::Text(text) => {
-            Out::new(json).text(&text);
-            return 0;
-        }
-        Asked::Run(what, action, args) => (what, action, args),
-    };
-    let app = match App::new(&what, &args) {
-        Ok(app) => Arc::new(app),
-        Err(failure) => {
-            Out::new(json).failure(&failure);
-            return failure.exit();
-        }
-    };
-    let out = app.out;
-    let running = Arc::clone(&app);
-    let outcome = ferry_ffi::runtime::block_on(async move {
-        let result = (action.run)(Arc::clone(&running), args).await;
-        running.finish().await;
-        Ok(result)
-    });
-    let result = match outcome {
-        Ok(result) => result,
-        Err(error) => Err(Failure::Core(error)),
-    };
+    app.finish().await;
+    result
+}
+
+/// Ends a command: says how it failed, if it did, and returns its status.
+fn close(out: &Out, result: Result<(), Failure>) -> u8 {
     match result {
         Ok(()) => 0,
         Err(failure) => {
             out.failure(&failure);
             failure.exit()
         }
+    }
+}
+
+/// Carries out a command line inside a daemon.
+pub(crate) fn carry_out(raw: &[String], caller: &Arc<dyn Caller>, within: &Arc<Within>) -> u8 {
+    let out = Out::new(wants_json(raw), Arc::clone(caller));
+    let result = read(raw).and_then(|asked| {
+        let (what, action, args) = match asked {
+            Asked::Text(text) => {
+                out.text(&text);
+                return Ok(());
+            }
+            Asked::Run(what, action, args) => (what, action, args),
+        };
+        if what.starts_with("daemon") {
+            return Err(Failure::usage("a daemon cannot be asked about daemons"));
+        }
+        let within = Some(Arc::clone(within));
+        let app = Arc::new(App::new(&what, &args, caller, within, Instant::now())?);
+        ferry_ffi::runtime::block_on(async move { Ok(perform(&app, action, args).await) })?
+    });
+    close(&out, result)
+}
+
+/// Runs a command typed in this process's terminal: by the daemon when one
+/// runs, and otherwise here, with the data folder locked (SPEC §28.2).
+async fn run_typed(
+    raw: &[String],
+    what: &str,
+    action: &'static Action,
+    args: Args,
+    terminal: &Arc<ThisTerminal>,
+) -> Result<u8, Failure> {
+    let since = Instant::now();
+    let here = HERE.contains(&what.split(' ').next().unwrap_or_default());
+    let caller: Arc<dyn Caller> = Arc::clone(terminal) as _;
+    loop {
+        let app = Arc::new(App::new(what, &args, &caller, None, since)?);
+        if !here && let Some(connection) = app.daemon().await? {
+            match through::run(connection, raw).await {
+                Outcome::Ended(status) => return Ok(status),
+                Outcome::NotBegun => app.wait_for_daemon().await?,
+                Outcome::Refused(why) => {
+                    return Err(Failure::new(
+                        ErrorKind::Internal,
+                        "cli.daemon.refused",
+                        format!("the daemon refused the command: {why}"),
+                    ));
+                }
+                Outcome::Lost => {
+                    return Err(Failure::new(
+                        ErrorKind::Internal,
+                        "cli.daemon.lost",
+                        "the daemon went away before the command had ended. A sync goes on with \
+                         its next run; look before giving another command again",
+                    ));
+                }
+            }
+            continue;
+        }
+        let interrupts = tokio::spawn({
+            let terminal = Arc::clone(terminal);
+            async move {
+                while tokio::signal::ctrl_c().await.is_ok() {
+                    terminal.interrupt();
+                }
+            }
+        });
+        let result = perform(&app, action, args.clone()).await;
+        interrupts.abort();
+        match result {
+            Err(Failure::DaemonCame) if app.can_be_given_again() => app.wait_for_daemon().await?,
+            result => return Ok(close(&app.out, result)),
+        }
+    }
+}
+
+/// Runs the tool and returns its exit status.
+fn run(raw: &[String]) -> u8 {
+    let terminal = Arc::new(ThisTerminal::default());
+    let out = Out::new(wants_json(raw), Arc::clone(&terminal) as _);
+    let result = read(raw).and_then(|asked| match asked {
+        Asked::Text(text) => {
+            out.text(&text);
+            Ok(0)
+        }
+        Asked::Run(what, action, args) => ferry_ffi::runtime::block_on(async {
+            Ok(run_typed(raw, &what, action, args, &terminal).await)
+        })?,
+    });
+    match result {
+        Ok(status) => status,
+        Err(failure) => close(&out, Err(failure)),
     }
 }
 

@@ -3,6 +3,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ferry_ffi::{Core, PlayableFile};
+
 use crate::app::App;
 use crate::args::{Args, Flag};
 use crate::fail::Failure;
@@ -45,19 +47,32 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     app.out.result(&playing, |playing| playing.url.clone());
     app.out.note("serving until interrupted (Ctrl-C)");
     // The command is the player's screen: keep the address alive, the way
-    // an app does while a paused player is showing.
-    let every = Duration::from_secs((playing.idle_seconds / 3).max(1));
+    // an app does while a paused player is showing, and take it back at
+    // the end, however that comes.
+    let served = Served { core, playing };
+    let every = Duration::from_secs((served.playing.idle_seconds / 3).max(1));
     let started = Instant::now();
     let mut renewed = Instant::now();
     loop {
         if limit.is_some_and(|limit| started.elapsed() >= limit) {
-            core.play_release(playing.registration);
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(200));
+        tokio::time::sleep(Duration::from_millis(200)).await;
         if renewed.elapsed() >= every {
-            core.play_renew(playing.registration)?;
+            served.core.play_renew(served.playing.registration)?;
             renewed = Instant::now();
         }
+    }
+}
+
+/// An address that is served until this is dropped.
+struct Served {
+    core: Arc<Core>,
+    playing: PlayableFile,
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        self.core.play_release(self.playing.registration);
     }
 }

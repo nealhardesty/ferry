@@ -11,10 +11,26 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+/// Whether the tests run with a daemon that carries their commands out:
+/// those that `through_daemon.rs` takes from other files.
+pub const THROUGH_A_DAEMON: bool = matches!(module_path!().as_bytes(), [b't', b'h', b'r', ..]);
+
 /// One installation: a data directory, a folder to be a location, and a
 /// folder of ordinary files.
 pub struct Bench {
+    // Before the folder, so that it has ended when the folder goes.
+    pub daemon: Option<Daemon>,
     pub dir: tempfile::TempDir,
+}
+
+/// A daemon of a test, which ends with it however the test ends.
+pub struct Daemon(pub Child);
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// What one command did.
@@ -58,7 +74,31 @@ impl Bench {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("plain")).unwrap();
-        Self { dir }
+        let mut bench = Self { daemon: None, dir };
+        if THROUGH_A_DAEMON {
+            bench.start_daemon();
+        }
+        bench
+    }
+
+    /// Runs a daemon until the end of the test. While it runs no command
+    /// can work by itself: the daemon has the data folder.
+    pub fn start_daemon(&mut self) {
+        let daemon = self
+            .command(&["daemon", "run"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        self.daemon = Some(Daemon(daemon));
+        until("the daemon listens", || self.socket().is_some());
+    }
+
+    /// Where the daemon listens, as it says beside the lock.
+    pub fn socket(&self) -> Option<PathBuf> {
+        let said = std::fs::read(self.path("data/ferry.lock")).ok()?;
+        let said: Value = serde_json::from_slice(&said).ok()?;
+        said["socket"].as_str().map(PathBuf::from)
     }
 
     pub fn path(&self, name: &str) -> PathBuf {

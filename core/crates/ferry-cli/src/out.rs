@@ -1,48 +1,44 @@
 //! Everything the tool writes to the terminal goes through here.
 //!
-//! One module, so that `--json` is honoured by every command the same way,
-//! and so that a closed pipe (`ferry ls … | head`) ends the tool quietly
-//! instead of with a panic.
+//! One module, so that `--json` is honoured by every command the same way.
+//! Where the bytes go is the caller's to say ([`crate::caller`]): this
+//! process's terminal, or one at the other end of the daemon's socket.
 
-use std::io::{IsTerminal, Write};
+use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::caller::Caller;
 use crate::fail::Failure;
 
 /// Where results go, and in which form.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Out {
     json: bool,
-}
-
-/// Writes to standard output. A reader that went away is not an error
-/// worth a message: the tool just stops.
-fn stdout(bytes: &[u8]) {
-    let mut out = std::io::stdout().lock();
-    if out.write_all(bytes).and_then(|()| out.flush()).is_err() {
-        std::process::exit(0);
-    }
-}
-
-fn stderr(text: &str) {
-    let mut err = std::io::stderr().lock();
-    let _ = err.write_all(text.as_bytes());
-    let _ = err.flush();
+    caller: Arc<dyn Caller>,
 }
 
 impl Out {
-    pub(crate) const fn new(json: bool) -> Self {
-        Self { json }
+    pub(crate) fn new(json: bool, caller: Arc<dyn Caller>) -> Self {
+        Self { json, caller }
+    }
+
+    /// Whether `--json` was given.
+    pub(crate) const fn is_json(&self) -> bool {
+        self.json
+    }
+
+    fn err(&self, text: &str) {
+        self.caller.err(text.as_bytes());
     }
 
     /// A command's result: `value` as JSON with `--json`, and otherwise
     /// what `human` makes of it.
-    pub(crate) fn result<T: Serialize>(self, value: &T, human: impl FnOnce(&T) -> String) {
+    pub(crate) fn result<T: Serialize>(&self, value: &T, human: impl FnOnce(&T) -> String) {
         if self.json {
             match serde_json::to_string_pretty(value) {
-                Ok(text) => stdout(format!("{text}\n").as_bytes()),
-                Err(error) => stderr(&format!(
+                Ok(text) => self.caller.out(format!("{text}\n").as_bytes()),
+                Err(error) => self.err(&format!(
                     "ferry: the result could not be written: {error}\n"
                 )),
             }
@@ -51,45 +47,45 @@ impl Out {
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
             }
-            stdout(text.as_bytes());
+            self.caller.out(text.as_bytes());
         }
     }
 
     /// Text for a person, whatever the mode: help, completions.
-    pub(crate) fn text(self, text: &str) {
-        stdout(text.as_bytes());
+    pub(crate) fn text(&self, text: &str) {
+        self.caller.out(text.as_bytes());
     }
 
     /// File content, exactly as it is.
-    pub(crate) fn bytes(self, bytes: &[u8]) {
-        stdout(bytes);
+    pub(crate) fn bytes(&self, bytes: &[u8]) {
+        self.caller.out(bytes);
     }
 
     /// Something worth saying beside the result, on standard error. Not
     /// said with `--json`, where standard error carries only a failure.
-    pub(crate) fn note(self, text: &str) {
+    pub(crate) fn note(&self, text: &str) {
         if !self.json {
-            stderr(&format!("{text}\n"));
+            self.err(&format!("{text}\n"));
         }
     }
 
     /// A line that replaces itself, for progress. Only on a terminal.
-    pub(crate) fn progress(self, text: &str) {
-        if !self.json && std::io::stderr().is_terminal() {
-            stderr(&format!("\r\x1b[2K{text}"));
+    pub(crate) fn progress(&self, text: &str) {
+        if !self.json && self.caller.shows_progress() {
+            self.caller.progress(format!("\r\x1b[2K{text}").as_bytes());
         }
     }
 
     /// Clears what [`Out::progress`] left.
-    pub(crate) fn progress_done(self) {
-        if !self.json && std::io::stderr().is_terminal() {
-            stderr("\r\x1b[2K");
+    pub(crate) fn progress_done(&self) {
+        if !self.json && self.caller.shows_progress() {
+            self.err("\r\x1b[2K");
         }
     }
 
     /// A failure, on standard error: a sentence, or with `--json` one
     /// object `{"error": {…}}` with the same fields the API's error has.
-    pub(crate) fn failure(self, failure: &Failure) {
+    pub(crate) fn failure(&self, failure: &Failure) {
         if matches!(failure, Failure::Quiet(_)) {
             return;
         }
@@ -99,19 +95,23 @@ impl Out {
                     "kind": "usage", "code": "cli.usage", "retryable": false,
                     "waiting": false, "path": null, "message": text,
                 }),
-                Failure::Busy(text) => serde_json::json!({
-                    "kind": "busy", "code": "cli.busy", "retryable": true,
+                Failure::Busy(code, text) => serde_json::json!({
+                    "kind": "busy", "code": code, "retryable": true,
                     "waiting": true, "path": null, "message": text,
                 }),
                 Failure::Core(error) => serde_json::to_value(error).unwrap_or_default(),
+                Failure::DaemonCame => serde_json::json!({
+                    "kind": "busy", "code": failure.code(), "retryable": true,
+                    "waiting": true, "path": null, "message": failure.text(),
+                }),
                 Failure::Quiet(_) => serde_json::Value::Null,
             };
             let object = serde_json::json!({ "error": error, "exit": failure.exit() });
-            stderr(&format!("{object}\n"));
+            self.err(&format!("{object}\n"));
         } else {
-            stderr(&format!("ferry: {}\n", failure.text()));
+            self.err(&format!("ferry: {}\n", failure.text()));
             if let Some(hint) = failure.hint() {
-                stderr(&format!("{hint}\n"));
+                self.err(&format!("{hint}\n"));
             }
         }
     }

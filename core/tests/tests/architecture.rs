@@ -35,8 +35,9 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "ferry-mosh",
         ],
     ),
-    ("ferry-daemon", &[]),
-    ("ferry-cli", &["ferry-ffi", "ferry-daemon"]),
+    ("ferry-wire", &[]),
+    ("ferry-daemon", &["ferry-ffi", "ferry-wire"]),
+    ("ferry-cli", &["ferry-ffi", "ferry-daemon", "ferry-wire"]),
 ];
 
 fn crates_dir() -> PathBuf {
@@ -114,13 +115,14 @@ fn no_crate_depends_on_one_it_may_not() {
 
 #[test]
 fn the_apps_link_exactly_one_crate() {
-    // Only ferry-cli (and, later, the apps) may depend on ferry-ffi, and
-    // ferry-ffi is the only crate that may see everything.
+    // Only the apps and the program for a computer, ferry-cli with its
+    // daemon, may depend on ferry-ffi, and ferry-ffi is the only crate that
+    // may see everything.
     for (name, deps) in actual() {
-        if name != "ferry-cli" {
+        if name != "ferry-cli" && name != "ferry-daemon" {
             assert!(
                 !deps.contains("ferry-ffi"),
-                "{name} depends on ferry-ffi; only the command-line tool and the apps may"
+                "{name} depends on ferry-ffi; only the apps, ferry-cli and ferry-daemon may"
             );
         }
     }
@@ -129,7 +131,7 @@ fn the_apps_link_exactly_one_crate() {
 #[test]
 fn the_storage_layer_knows_nothing_above_it() {
     let deps = actual();
-    for leaf in ["ferry-store", "ferry-db", "ferry-mosh"] {
+    for leaf in ["ferry-store", "ferry-db", "ferry-mosh", "ferry-wire"] {
         assert!(
             deps[leaf].is_empty(),
             "{leaf} must not depend on any other Ferry crate, but depends on {:?}",

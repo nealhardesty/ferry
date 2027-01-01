@@ -86,9 +86,9 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         other => return Err(Failure::usage(format!("--kind {other}: google or github"))),
     };
     let token = if app.password_stdin {
-        Some(prompt::from_stdin()?.as_str().to_owned())
+        Some(prompt::from_stdin(&app)?.as_str().to_owned())
     } else {
-        std::env::var(ENV_ACCOUNT_TOKEN).ok()
+        app.caller.variable(ENV_ACCOUNT_TOKEN)
     };
     let draft = AccountDraft {
         kind,

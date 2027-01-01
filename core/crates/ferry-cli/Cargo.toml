@@ -30,15 +30,19 @@ ssh = ["ferry-ffi/ssh"]
 # The API, as the apps use it (ARCHITECTURE §4). Of the core itself the tool
 # may use nothing else.
 ferry-ffi = { path = "../ferry-ffi", default-features = false }
-# The lock on the data folder.
+# The lock on the data folder, and the daemon's server.
 ferry-daemon = { path = "../ferry-daemon" }
+# What is said over the daemon's socket.
+ferry-wire = { path = "../ferry-wire" }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
+tokio-util = { workspace = true }
 zeroize = { workspace = true }
 # Turning the terminal's echo off for a password, without writing `unsafe`.
-rustix = { workspace = true, features = ["termios"] }
+rustix = { workspace = true, features = ["process", "termios"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+

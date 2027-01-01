@@ -76,7 +76,7 @@ pub(crate) const GLOBAL: &[Flag] = &[
 ];
 
 /// A parsed command line: what was given without a flag, and the flags.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Args {
     positional: VecDeque<String>,
     values: BTreeMap<&'static str, String>,

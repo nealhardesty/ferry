@@ -363,17 +363,19 @@ async fn accept_host_key(ssh: &mut SshSettings, given: Option<&str>) -> Result<(
 /// Reads the private key a person names, asking for its passphrase when it
 /// has one.
 fn read_identity(app: &App, file: &str) -> Result<ferry_ffi::SshKey, Failure> {
-    let text = std::fs::read_to_string(file)
+    let text = std::fs::read_to_string(app.at(file)?)
         .map_err(|error| Failure::usage(format!("--identity {file}: {error}")))?;
     let text = zeroize::Zeroizing::new(text);
     match ssh_read_key(text.as_str().to_owned(), None) {
         Err(error) if error.detail().code == "connection.ssh.key.passphrase" => {
-            let passphrase = prompt::secret(Source {
-                stdin: app.password_stdin,
-                env: ENV_CONNECTION_SECRET,
-                question: &format!("Passphrase of {file}"),
-                confirm: false,
-            })?;
+            let passphrase = prompt::secret(
+                app,
+                Source {
+                    env: ENV_CONNECTION_SECRET,
+                    question: &format!("Passphrase of {file}"),
+                    confirm: false,
+                },
+            )?;
             Ok(ssh_read_key(
                 text.as_str().to_owned(),
                 Some(passphrase.as_str().to_owned()),
@@ -399,12 +401,14 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let secret = if identity.is_some() {
         identity
     } else if wants_secret && !args.has("no-secret") {
-        let secret = prompt::secret(Source {
-            stdin: app.password_stdin,
-            env: ENV_CONNECTION_SECRET,
-            question: &format!("Password or secret key for \"{name}\""),
-            confirm: false,
-        })?;
+        let secret = prompt::secret(
+            &app,
+            Source {
+                env: ENV_CONNECTION_SECRET,
+                question: &format!("Password or secret key for \"{name}\""),
+                confirm: false,
+            },
+        )?;
         Some(secret.as_str().to_owned())
     } else {
         None
@@ -417,7 +421,9 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     };
     let core = app.core().await?;
     if !args.has("no-test") {
-        let report = core.test_connection_draft(draft.clone())?.wait().await?;
+        let report = app
+            .ended(core.test_connection_draft(draft.clone())?)
+            .await?;
         if !report.ok {
             app.out.note(describe_report(&report).trim_end());
             app.out.note("not saved: --no-test saves it anyway");
@@ -469,7 +475,9 @@ async fn test(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let connection = app.connection(&args.next("<connection>")?).await?;
     args.done()?;
     let core = app.core().await?;
-    let report = core.test_connection(connection.id).await?.wait().await?;
+    let report = app
+        .ended(core.test_connection(connection.id).await?)
+        .await?;
     app.out.result(&report, describe_report);
     // The report is the result either way; the status says which it was.
     match (report.ok, report.failure) {

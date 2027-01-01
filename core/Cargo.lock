@@ -964,11 +964,13 @@ dependencies = [
  "async-trait",
  "ferry-daemon",
  "ferry-ffi",
+ "ferry-wire",
  "rustix",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
  "zeroize",
 ]
 
@@ -976,9 +978,13 @@ dependencies = [
 name = "ferry-daemon"
 version = "0.12.0"
 dependencies = [
+ "ferry-ffi",
+ "ferry-wire",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -1194,6 +1200,20 @@ dependencies = [
  "subtle",
  "tokio",
  "unicode-normalization",
+ "zeroize",
+]
+
+[[package]]
+name = "ferry-wire"
+version = "0.12.0"
+dependencies = [
+ "data-encoding",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
  "zeroize",
 ]
 

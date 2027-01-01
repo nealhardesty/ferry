@@ -6,6 +6,7 @@ pub(crate) mod cat;
 pub(crate) mod completions;
 pub(crate) mod connection;
 pub(crate) mod cp;
+pub(crate) mod daemon;
 pub(crate) mod diff;
 pub(crate) mod doctor;
 pub(crate) mod drive;

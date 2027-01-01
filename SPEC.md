@@ -2894,13 +2894,16 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry due list\|run\|notices` | `list`: the status of every sync (§5.8) and what a background sync would run. `run` does what the app does when the system wakes it (§15.4): runs what is due, longest overdue first, until `--deadline <seconds>`, and prints what ran, what waits and why, and when to look again. `notices` prints, once, what the app would have notified about (§21.4). The device's state is stated with `--network wifi\|cellular\|wired\|other\|offline`, `--wifi <name>`, `--battery`, `--low-power` and `--tailscale <address>`; with none, the device is on power and on Wi-Fi. `--opened`, `--automation` and `--background` choose the kind of wake, and `--sync <sync>` names one sync |
 | `ferry diff` | Two text files, or with `--conflict <number>` a conflict's two versions, line by line (§6.22). Status 0 when they are the same, 24 when they differ or were not compared |
 | `ferry completions bash\|zsh\|fish` | A completion script |
+| `ferry daemon run\|start\|stop\|restart\|status\|log` | The process that carries out the others, when one runs (§28.3) |
 
 - **A file or folder is written `<location>:<path>`**, the location by its name (case does not matter, and it must be unambiguous) or by its number, `#3` or `3`. A vault's inside is a location with the vault's name.
 - **A password is never an argument**, because arguments are visible to every user of the machine. It is asked for on the terminal without echo, or read from `FERRY_VAULT_PASSWORD`, or from standard input with `--password-stdin`. A connection's secret likewise, from `FERRY_CONNECTION_SECRET`.
-- **Each command unlocks a vault for itself** and the vault is locked again when the command ends: nothing stays unlocked between commands, because nothing stays running. `ferry vault unlock --keep` stores the password in the secret store so later commands do not ask; `ferry vault lock` forgets it.
+- **Each command unlocks a vault for itself** and the vault is locked again when the command ends: nothing stays unlocked between commands. Without a daemon nothing stays running; with one (§28.2) a vault is locked when the last command that uses it ends. `ferry vault unlock --keep` stores the password in the secret store so later commands do not ask; `ferry vault lock` forgets it.
 - **Creating or adding a vault prints the unaudited notice** (§10.6), and `ferry vault notices` prints all of them. With `--json` the notices are in the result.
 - **Where secrets are kept is never a silent fallback**: `--secrets keychain` (the login keychain, through `/usr/bin/security`; the default on macOS), `--secrets file` (`secrets.json` in the data folder, mode 0600, refused if anyone else can read it), or `--secrets memory` (forgotten when the command ends). `FERRY_SECRETS` sets it. Where there is no keychain nothing is the default: a command that needs a secret fails with `cli.secrets.unchosen` and says how to choose.
 - **The data folder** is `--data-dir` or `FERRY_DATA_DIR`; otherwise `~/Library/Application Support/ferry-cli` on macOS and `$XDG_DATA_HOME/ferry-cli` elsewhere. It is created with mode 0700.
+- **One ferry at a time has the data folder open** (§28.2). A command waits up to ten seconds for another, or as long as `--wait SECONDS` says, and then ends with status 12, naming who has it. `--wait 0` does not wait. When the other one is a daemon there is nothing to wait for: it carries the command out.
+- **Ctrl-C stops a command cleanly**: work under way winds down first, between two pieces of a file, and nothing half-copied is left under a real name. The status is 130. A second Ctrl-C does not wait.
 - **`--json`** makes every command print one JSON value on standard output. A failure prints `{"error":{"kind","code","retryable","waiting","path","message"},"exit":N}` on standard error.
 - **Exit statuses** are part of the public surface (§24.3):
 
@@ -2924,7 +2927,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | 22 | Waiting | A store out of reach, a condition not met, or a vault that is locked (in the app, also one unlocked to skip unreadable entries, §10.4). Not a failure: the next run carries on |
 | 23 | Failed | The run could not be carried out |
 
-`ferry due run` answers with the worst of its runs, and 0 when nothing was due. `ferry diff` answers 24 when the two files differ, or were not compared because one is too large or not text.
+`ferry daemon status` answers 25 when no daemon runs. `ferry due run` answers with the worst of its runs, and 0 when nothing was due. `ferry diff` answers 24 when the two files differ, or were not compared because one is too large or not text.
 
 - **A side of a sync may be a folder inside a location**: `ferry sync add Photos --hub Phone:Photos/2024 --to NAS:Backups/Phone`, and likewise `--add-target` and `--remove-target` (§6.21). A hub's folder must exist; a target's is made. `ferry location list` leaves such folders out; `--all` lists them.
 - **`ferry sync show` says why a run is waiting for approval**, each guard on a line, and when the next scheduled run is. `ferry sync history <sync> --run <id> --targets` shows how that run ended for each target.
@@ -3297,11 +3300,19 @@ Five rules settle what the rest leaves open:
 
 **Who does the work.** One process at a time has the data folder open, held by a lock on `ferry.lock` in it. The system lets go of the lock when a process ends, however it ends. (Before there was one, a second command took the first one's run for one left behind by a process that had been killed, ended it as interrupted, and the first command failed.)
 
-- **A daemon runs:** every command is carried out *by the daemon*, with its output, its questions and its exit status passed through to the terminal that asked. The commands, their flags, their JSON and their statuses do not change.
-- **No daemon runs:** the command takes the lock and does the work itself, as today. Nothing is started behind anyone's back.
+- **A daemon runs:** every command is carried out *by the daemon*, with its output, its questions and its exit status passed through to the terminal that asked. The commands, their flags, their JSON and their statuses do not change. Three are never given to it: `daemon`, which is about it, and `errors` and `completions`, which open nothing.
+- **No daemon runs:** the command takes the lock and does the work itself. Nothing is started behind anyone's back.
 - **Another command has the lock:** it says which, and waits up to ten seconds, or as long as `--wait` says. Then status 12, *busy*.
 
 A command given to the daemon keeps the folder it was typed in, so relative paths mean what they say. Ctrl-C stops the command, not the daemon. Closing the terminal stops a command that was printing, but not a sync run that it started.
+
+What differs in a daemon, all of it because one core stays open:
+
+- **Secrets are in one place**, the daemon's. A command that names another with `--secrets` or `FERRY_SECRETS` is refused and told how to go on; one that names none uses the daemon's.
+- **A vault is open for the commands that use it**, and locked when the last of them ends. Another command of the same user can use it meanwhile without the password. A command with `--skip-unreadable` and one without never have a vault open together: the later one waits (§10.4).
+- **`ferry due --network …` and its like** state the device's circumstances for the whole core, so two such commands take turns, and what was true before is put back.
+- **Folders that no sync uses any more** (§6.21) go at the earliest an hour after they were made. Alone they go at the next command, because each starts the core.
+- **If the daemon is killed**, a command that it had not begun is done anyway, by the next daemon or alone. One that had begun ends with status 1, `cli.daemon.lost`, because nobody can say how far it came.
 
 ### 28.3 The daemon
 
@@ -3309,10 +3320,10 @@ A command given to the daemon keeps the folder it was typed in, so relative path
 |---|---|
 | `ferry daemon install` | Starts the daemon now and at every login or start of the computer, in the way that computer has (below). Run again, it repairs what is there |
 | `ferry daemon uninstall` | Undoes exactly that. Setup, history and files stay |
-| `ferry daemon start`, `stop`, `restart` | `stop` lets the file under way finish, for up to 30 seconds, and ends the runs as interrupted; the next run carries on (§7, P4) |
-| `ferry daemon run` | Runs it in the foreground, for a container or a supervisor of one's own |
-| `ferry daemon status` | Running or not, since when, which version, started by what |
-| `ferry daemon log [--follow]` | The log of §14.6, with the same rule: no secret and no file content |
+| `ferry daemon start`, `stop`, `restart` | `start` puts it in the background and returns once it answers; started twice, it is one daemon. `stop` stops what is under way between two pieces of a file, waits for it up to 30 seconds, and returns once the daemon has gone. Nothing half-copied is left under a real name, and the next run carries on (§7, P4). `restart` keeps secrets where they were |
+| `ferry daemon run` | Runs it in the foreground, for a container or a supervisor of one's own. Ctrl-C, `SIGTERM` and `SIGHUP` do what `stop` does |
+| `ferry daemon status` | Running or not (status 25), since when, which version, started by what, where secrets are kept |
+| `ferry daemon log [--follow]` | The log of §14.6, with the same rule: no secret and no file content. Each command is in it by its name alone, never with its arguments |
 
 | Computer | What `install` uses | To know |
 |---|---|---|
@@ -3322,9 +3333,11 @@ A command given to the daemon keeps the folder it was typed in, so relative path
 | WSL2 without systemd | A Windows task at login that starts it | `install` says what it will make, and asks first |
 | Anything else | Nothing | It prints the one line, `ferry daemon run`, to put into whatever starts programs there |
 
+`install` and `uninstall` are step 5 of ROADMAP §4.4; until then they fail with status 8 and say so.
+
 It never runs as root. Asked to, it refuses, and says why: files would belong to the wrong user.
 
-**A new version.** A command that finds a daemon of another version says so, and offers to restart it. Runs under way end as with `stop`.
+**A new version.** A command that finds a daemon of another version does nothing, says so, and on a terminal offers to restart it and then goes on. Without a terminal, or with `--json`, the status is 12 and the code `cli.daemon.other-version`. Runs under way end as with `stop`. `ferry daemon stop`, `restart` and `status` work with a daemon of any version.
 
 **What it costs when idle** is a target to measure, not a promise: under 40 MB of memory, and no work at all between events beyond one look at the clock a minute.
 
@@ -3518,7 +3531,7 @@ Native Windows comes later, and is kept possible: the socket, the service, the w
 
 ### 28.13 Public surface
 
-Added to §24.3: the setup file's format and its `version`, the daemon's commands, `ferry status` with its JSON and statuses, and status 12. The messages between `ferry` and its daemon are *not* public; the two are always the same version.
+Added to §24.3: the setup file's format and its `version`, the daemon's commands, `ferry status` with its JSON and statuses, `--wait`, and the statuses 12 and 25. The messages between `ferry` and its daemon are *not* public; the two are always the same version.
 
 ### 28.14 Left out on purpose
 

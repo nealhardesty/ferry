@@ -48,13 +48,15 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     let core = app.core().await?;
     let database = core.database_report(args.has("full")).await?;
-    let self_test = core.self_test(SelfTestOptions::default())?.wait().await?;
+    let self_test = app
+        .ended(core.self_test(SelfTestOptions::default())?)
+        .await?;
     let sound = database.sound && self_test.passed;
     let report = Report {
         build: BuildInfo::current(),
         data_dir: app.data_dir.to_string_lossy().into_owned(),
         secret_store: app.secrets.name(),
-        start: core.start_report(),
+        start: app.start_report().await?,
         backends: core.backends(),
         accounts: core.accounts().await?.len(),
         connections: core.connections().await?.len(),

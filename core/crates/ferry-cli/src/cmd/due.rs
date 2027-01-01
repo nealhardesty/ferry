@@ -272,7 +272,7 @@ fn describe_wake(
 async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     let core = app.core().await?;
-    core.report_environment(device(&args)?);
+    app.state_device(device(&args)?).await?;
     let wake = core.due_report(request(&app, &args).await?).await?;
     let names = names(&core).await?;
     let standings = core
@@ -328,12 +328,13 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
 async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     let core = app.core().await?;
-    core.report_environment(device(&args)?);
+    app.state_device(device(&args)?).await?;
     let request = request(&app, &args).await?;
     // Nothing stays unlocked between commands, so a sync through a vault
     // waits for it unless its password is kept ('ferry vault unlock
     // --keep'); nobody is asked for one here, as nobody would be at night.
-    let report = core.run_due_until(request)?.wait().await?;
+    app.goes_on();
+    let report = app.ended(core.run_due_until(request)?).await?;
     let names = names(&core).await?;
     app.out
         .result(&report, |report| describe_wake(report, &names, false));
@@ -376,7 +377,7 @@ fn describe_notice(notice: &NoticeRecord) -> String {
 async fn notices(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     let core = app.core().await?;
-    core.report_environment(device(&args)?);
+    app.state_device(device(&args)?).await?;
     // Standing is what notices that a sync has become overdue.
     core.sync_standings().await?;
     let taken = core.take_notices(100).await?;

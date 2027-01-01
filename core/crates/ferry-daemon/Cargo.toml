@@ -1,6 +1,6 @@
 [package]
 name = "ferry-daemon"
-description = "The process that owns the data folder"
+description = "The process that owns the data folder: the lock, the server behind the socket, the state a screen shows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,8 +12,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ferry-ffi = { path = "../ferry-ffi", default-features = false }
+ferry-wire = { path = "../ferry-wire" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tokio-util = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["io-util"] }

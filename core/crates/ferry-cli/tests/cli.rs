@@ -4,137 +4,25 @@
 //! a script at a shell would see, exit statuses included. A new process
 //! for each command is also what proves that nothing a vault needs is
 //! kept in memory between them.
+//!
+//! `through_daemon.rs` runs all of it a second time, with a daemon.
 
 // A test may unwrap: a panic is how it fails.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::path::Path;
+use std::process::{Command, Stdio};
 
+use common::{Bench, THROUGH_A_DAEMON, until};
 use serde_json::Value;
 
 const PASSWORD: &str = "correct horse battery staple";
 
-/// One installation: a data directory, a folder to be a location, and a
-/// folder of ordinary files.
-struct Bench {
-    dir: tempfile::TempDir,
-}
-
-/// What one command did.
-struct Ran {
-    status: i32,
-    out: String,
-    err: String,
-    raw: Vec<u8>,
-}
-
-impl Ran {
-    fn json(&self) -> Value {
-        serde_json::from_str(&self.out)
-            .unwrap_or_else(|error| panic!("not JSON ({error}):\n{}\n{}", self.out, self.err))
-    }
-
-    fn error(&self) -> Value {
-        let value: Value = serde_json::from_str(&self.err)
-            .unwrap_or_else(|error| panic!("the failure is not JSON ({error}):\n{}", self.err));
-        value["error"].clone()
-    }
-
-    #[track_caller]
-    fn ok(self) -> Self {
-        assert_eq!(self.status, 0, "failed:\n{}\n{}", self.out, self.err);
-        self
-    }
-
-    #[track_caller]
-    fn fails(self, status: i32) -> Self {
-        assert_eq!(
-            self.status, status,
-            "stdout:\n{}\nstderr:\n{}",
-            self.out, self.err
-        );
-        self
-    }
-}
-
 impl Bench {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("plain")).unwrap();
-        Self { dir }
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name)
-    }
-
-    fn text(&self, name: &str) -> String {
-        self.path(name).to_string_lossy().into_owned()
-    }
-
-    /// A command with a clean environment: only what the test gives.
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ferry"));
-        command
-            .args(args)
-            .env_clear()
-            .env("FERRY_DATA_DIR", self.path("data"))
-            .env("FERRY_SECRETS", "file")
-            .env("HOME", self.path("home"))
-            .current_dir(self.dir.path())
-            .stdin(Stdio::null());
-        command
-    }
-
-    fn finish(output: Output) -> Ran {
-        Ran {
-            status: output.status.code().unwrap_or(-1),
-            out: String::from_utf8_lossy(&output.stdout).into_owned(),
-            err: String::from_utf8_lossy(&output.stderr).into_owned(),
-            raw: output.stdout,
-        }
-    }
-
-    /// Runs with no password available from anywhere.
-    fn run(&self, args: &[&str]) -> Ran {
-        Self::finish(self.command(args).output().unwrap())
-    }
-
-    /// Runs with the password in the environment.
-    fn with_password(&self, password: &str, args: &[&str]) -> Ran {
-        let mut command = self.command(args);
-        command.env("FERRY_VAULT_PASSWORD", password);
-        Self::finish(command.output().unwrap())
-    }
-
-    /// Runs with `text` on standard input.
-    fn with_stdin(&self, text: &str, args: &[&str]) -> Ran {
-        let mut child = self
-            .command(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(text.as_bytes())
-            .unwrap();
-        Self::finish(child.wait_with_output().unwrap())
-    }
-
-    fn write(&self, name: &str, content: &[u8]) -> String {
-        let path = self.path(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, content).unwrap();
-        path.to_string_lossy().into_owned()
-    }
-
     /// A device location called `Disk`, and a vault `Papers` inside it.
     fn with_vault(extra: &[&str]) -> Self {
         let bench = Self::new();
@@ -160,7 +48,7 @@ fn files_under(root: &Path) -> BTreeMap<String, Vec<u8>> {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 stack.push(path);
-            } else {
+            } else if path.is_file() {
                 let relative = path
                     .strip_prefix(root)
                     .unwrap()
@@ -243,7 +131,7 @@ fn version_help_and_a_wrong_command() {
     bench.run(&["--secrets", "nonsense", "doctor"]).fails(2);
     bench.run(&["--secrets=nonsense", "doctor"]).fails(2);
     // Nothing above needed the core, so no data directory was made.
-    assert!(!bench.path("data").exists());
+    assert!(THROUGH_A_DAEMON || !bench.path("data").exists());
 }
 
 #[test]
@@ -1236,6 +1124,11 @@ fn a_file_in_a_vault_is_served_on_loopback_while_the_command_runs() {
 
     child.kill().unwrap();
     child.wait().unwrap();
+    if THROUGH_A_DAEMON {
+        until("the address dies with the command", || {
+            std::net::TcpStream::connect(host).is_err()
+        });
+    }
     assert!(
         std::net::TcpStream::connect(host).is_err(),
         "the address dies with the command"
@@ -1258,7 +1151,10 @@ fn what_is_not_built_says_so_and_completions_cover_every_command() {
     let fresh = Bench::new();
     let drive = fresh.run(&["drive", "login", "--json"]).fails(3);
     assert_eq!(drive.error()["code"], "cli.drive.client-id.missing");
-    assert!(!fresh.path("data").exists(), "nothing was created");
+    assert!(
+        THROUGH_A_DAEMON || !fresh.path("data").exists(),
+        "nothing was created"
+    );
     assert_eq!(
         bench.run(&["drive", "status", "--json"]).ok().json(),
         serde_json::json!([])
@@ -1904,10 +1800,12 @@ fn a_sync_between_folders_inside_locations_adds_no_place_and_says_why_it_stopped
     let held = bench.run(&["location", "remove", "A", "--json"]).fails(7);
     assert_eq!(held.error()["code"], "location.in-use");
     // The sync gone, its folders are nobody's, and go by themselves; the
-    // files stay.
+    // files stay. They go when the core starts, and an hour after they were
+    // made: a daemon's core started before.
     bench.run(&["sync", "remove", "P"]).ok();
+    let all: &[&str] = if THROUGH_A_DAEMON { &[] } else { &["--all"] };
     let left = bench
-        .run(&["location", "list", "--all", "--json"])
+        .run(&[&["location", "list", "--json"], all].concat())
         .ok()
         .json();
     assert_eq!(left.as_array().unwrap().len(), 2, "{left}");

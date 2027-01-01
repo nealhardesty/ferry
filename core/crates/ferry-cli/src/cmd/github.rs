@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use ferry_ffi::GitHubSignIn;
+
 use crate::app::App;
 use crate::args::{Args, Flag};
 use crate::fail::Failure;
@@ -67,6 +69,16 @@ async fn about(app: Arc<App>, args: Args) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Ends a sign-in that the command does not wait for any more. One that has
+/// ended is not touched by it.
+struct Stops(Arc<GitHubSignIn>);
+
+impl Drop for Stops {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
 async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     let core = app.core().await?;
@@ -83,6 +95,7 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
             sign_in.url(),
             sign_in.user_code()
         ));
+        let _stops = Stops(Arc::clone(&sign_in));
         sign_in.wait().await?
     };
     app.out.result(&account, |account| {
