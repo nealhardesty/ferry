@@ -170,6 +170,9 @@ def find() -> None:
     walk.typed("harbourmaster")
     see("1 of 1")
     wait("the page without words to be said", lambda: shown("1 page has no text that can be searched"))
+    notice = wait("where it is said", lambda: [n for n in nodes() if "no text that can be searched" in words(n)])[0]
+    if "mInputShown=true" in shell("dumpsys input_method") and int(re.findall(r"\d+", notice.get("bounds"))[3]) > size()[1] * 0.68:
+        raise Stopped("it is said under the keyboard")
     picture("01-found")
     tap("Close")
     see("Contents")
@@ -261,10 +264,12 @@ def as_text() -> None:
     see("A Quiet Harbour")
     # Drawn line by line, left and right in turn, and read one column after the other.
     see("The first column is read from its top to where it ends, far down the page, before anything else is.")
-    for _ in range(8):
+    wide, high = size()
+    for _ in range(16):
         if shown("It may be a picture."):
             break
-        walk_pdf.swipe("up")
+        # Slowly, or it flies past the page, which is short.
+        shell(f"input swipe {wide // 2} {high * 6 // 10} {wide // 2} {high * 4 // 10} 900")
         time.sleep(0.7)
     see("There is no text on this page. It may be a picture.")
     picture("08-no-text")

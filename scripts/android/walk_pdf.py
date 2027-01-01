@@ -247,6 +247,8 @@ def looks(*entries: str, name: str = "") -> None:
 
 def open_(name: str) -> None:
     launch()
+    # Going back from a screen that is still empty would leave Ferry.
+    wait("Ferry's first screen", lambda: [n for n in nodes() if n.get("package") == walk.PACKAGE and words(n)])
     for _ in range(6):
         if any(words(n) == "Browse" for n in nodes()) and any(words(n) == "This Phone" for n in nodes()):
             break
