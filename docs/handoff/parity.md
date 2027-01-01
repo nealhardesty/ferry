@@ -24,7 +24,7 @@ stand for several there; keep the two in agreement.
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
 | Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did, in some folders every time; the list there now begins with a line that is always present (`FolderScreen.kt`) | A fault seen on Android | Open; to be looked at |
-| A file opened from Recents or Favorites can be swiped on from, through the folder it is in, and a long press there offers Show in Folder. `RecentsView.swift` opens the file alone; for Favorites, look | SPEC §16.2, "The next file". On Android both do | Android, 2026-12-30 | Open, small |
+| A file opened from Recents or Favorites can be swiped on from, through the folder it is in, and a long press there offers Show in Folder. `RecentsView.swift` opens the file alone; for Favorites, look | SPEC §16.2, "The next file". On Android both do | Android, 2026-12-30 | Taken, 2027-01-01, branch `ios-recents` |
 | Look whether a tall picture in medium icons is soft: a thumbnail of 256 pixels, cut to a square, has fewer dots than a square of 104 points | On Android the 1,024 pixel one is asked for there, for files on the device only, where it costs no transfer | Seen on Android, 2026-12-30 | Open; to be looked at |
 
 ## Android owes (the Windows machine)
@@ -48,7 +48,7 @@ stand for several there; keep the two in agreement.
 
 | Wanted | Behavior | State |
 |---|---|---|
-| Files over SSH: browse and sync, then a terminal, then mosh | ROADMAP §4.7 | The core is the Mac's, after the PDF reader; nothing begun |
+| Files over SSH: browse and sync, a terminal, and mosh | ROADMAP §4.7; the design and the names of the API: [ssh.md](ssh.md) | Begun on the Mac, 2027-01-01, branch `ssh`. The core first; Android can build on it as soon as it is on `master` |
 
 ## Settled
 

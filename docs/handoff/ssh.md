@@ -1,0 +1,82 @@
+# Handoff: a computer over SSH (files, terminal, mosh)
+
+Begun 2027-01-01 by the supervisor on the Mac. The owner: "implement all of them fully", mosh included. What is wanted:
+ROADMAP §4.7. This page is the design the parts are built to, so that they can be built at the same time. Where the code and this
+page disagree, correct the page in the same commit.
+
+## What was tried first, 2027-01-01
+
+`russh` 0.67.1 and `russh-sftp` 4.0.0 (Apache-2.0), against OpenSSH in a container:
+
+- Both compile for iPhone and for Android (arm64) with the features `aws-lc-rs`, `cipher-aes-ctr`, `cipher-aes-gcm`, `kex-dh`,
+  `kex-ecdh`, `kex-mlkem`, `key-ecdsa`, `key-rsa`, `key-encryption`. Every licence they bring is already allowed.
+- A wrong password is refused, the right one taken. 128 MB with 32 requests under way: 84 MB/s read, 54 MB/s written, on loopback.
+- OpenSSH's `rename` refuses an existing name (status `Failure`, with no reason given); `posix-rename@openssh.com` replaces it.
+- OpenSSH offers `statvfs`, `fsync`, `limits` (261,120 bytes for a read or a write), `copy-data`, `hardlink`, `lsetstat`. None may be assumed.
+
+## The parts
+
+| Part | Where | Branch |
+|---|---|---|
+| Store, connection, keys, terminal channel, the API to the apps, CLI, containers | `ferry-store/src/backend/ssh/`, `ferry-ffi`, `ferry-cli`, `scripts/stores/` | `ssh` |
+| mosh: study, then a client | a crate of its own, `ferry-mosh` | `ssh-mosh` |
+| Forms, key screens and terminal on iPhone and iPad | `apple/` | `ssh-ios` |
+| The same on Android | `android/` | the Windows machine |
+
+## Decisions
+
+1. **One kind of connection, `Ssh`,** called "Computer over SSH" in the apps. It has files (SFTP), a terminal, and mosh.
+2. **One connection to the computer** carries every location on it and its terminals, as an all-shares SMB connection does
+   (`registry.rs`). It is made on first use, shared, and made again when it is lost.
+3. **Where paths begin:** the home folder (the default), or the whole computer (`/`), or a folder that is named. Changing it is refused while a
+   sync or a vault uses the connection, for the reason SMB's share has (`connection.ssh.folder.in-use`).
+4. **Signing in:** a password, which also answers a server's keyboard-interactive question when it asks for one thing only; or a private key.
+   An imported key is read in the forms OpenSSH, PKCS#8 and PEM; its passphrase is asked for once, and the key is then kept without it, in the
+   platform's secret store, as a password is (SPEC §25). Ferry makes Ed25519 keys. The public half is not secret, stands in the settings,
+   and can be copied at any time. One secret for a connection: the password or the key. Neither is ever returned or logged.
+5. **Whose computer it is:** nothing is sent, no user name and no password, before the person has accepted the server's key. The accepted key stands in the
+   settings. No key accepted: `store.ssh.host-key.unknown`. Another key than the accepted one: `store.ssh.host-key.changed`, kind `Auth`, never
+   retried, and everything stops until the person decides. The apps show both fingerprints, `SHA256:…` as `ssh` shows them.
+   A server with keys of several types is asked for the accepted type first, so a new type beside the old one is no change.
+6. **Abilities are asked for, never assumed.** Writes go to a temporary name beside the file and are renamed into place: with
+   `posix-rename` where offered. Without it a replacement cannot be atomic, and the store says so. A new name is taken with the plain rename, which refuses an
+   existing one. Reads and writes keep several requests under way, sized by `limits`.
+7. **Links** are reported, not followed (SPEC §6). Times are whole seconds. Free room by `statvfs`. Copying on the server by `copy-data`.
+   No lasting number for a file, and no feed of changes.
+8. **Names that are not UTF-8** are left out of a listing and counted, never guessed at and never written to.
+
+## What the apps get
+
+Names are fixed here; the Rust documentation in the code is the full text. Everything is additive.
+
+```
+ConnectionKind::Ssh
+ConnectionSettings::Ssh { ssh: SshSettings }
+SshSettings { host, away_host?, port = 22, user, sign_in: SshSignIn, public_key?, host_key?, folder?, mosh: bool = false }
+SshSignIn { Password, Key }
+SshHostKey { key, kind, fingerprint }          // key goes into SshSettings.host_key
+SshKey { private_key, public_key, fingerprint, kind }   // private_key goes into ConnectionDraft.secret and nowhere else
+
+ssh_host_key(host, port) -> SshHostKey          // contacts the server, signs in to nothing
+ssh_make_key(comment) -> SshKey
+ssh_read_key(text, passphrase?) -> SshKey        // connection.ssh.key.passphrase, .key.wrong-passphrase, .key.unreadable
+
+Core::terminal_support(connection_id) -> TerminalSupport { shell, mosh }
+Core::open_terminal(connection_id, folder?, TerminalSize { columns, rows }) -> TerminalSession
+TerminalSession: next_output() -> bytes? (waits; none when it has ended), send(bytes), resize(size), close(),
+                 state() -> TerminalState { Connecting, Open, Waiting { since }, Ended { exit_status?, error? } }, over_mosh()
+```
+
+- `folder` is a path of the connection, as Browse has it. The shell starts there; a name can hold anything, so it is quoted in one place, with tests.
+- **What is typed or shown is never logged, kept, or put in an error.**
+- `Waiting` is mosh's: no word from the computer lately, and the session goes on. Plain SSH ends instead.
+- Output has a limit: an app that does not read makes the server wait, and memory does not grow.
+
+## mosh: written by us, and how
+
+**Nobody who works on it, agents included, reads the source of mosh or of a client made from it,** nor writes down what they may
+remember of it. Allowed: the published paper, the manual pages, the RFCs, and what an unchanged `mosh-server` sends to a session of our own, whose
+key we have. Everything learned is written in `docs/handoff/ssh-mosh.md` with how it was learned.
+
+`ferry-mosh` knows nothing of SSH or of files: it is given an address, a port, a key and a socket, and gives bytes for a terminal. `ferry-ffi` starts
+`mosh-server` over the SSH connection and hands it over. When there is no `mosh-server`, or its UDP port does not answer, Ferry uses SSH and says so once.
