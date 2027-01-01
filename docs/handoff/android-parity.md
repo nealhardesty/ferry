@@ -42,7 +42,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 12 | Markdown and HTML shown as pages | M | **Done** 2026-12-30 |
 | 13 | App Lock, and fingerprint or face for vaults | L | **Done** 2026-12-30. Not tried with a real finger or face |
 | 14 | Drag and drop | M | **Done** 2026-12-29 between folders, panes and locations; out to other apps 2026-12-30. Neither files from another app nor files to one: tried |
-| 15 | Path bar, the "last known contents" banner with Try Again, the folder's count and free space | S | Small, seen all day |
+| 15 | Path bar, the "last known contents" banner with Try Again, the folder's count and free space | S | **Done** 2027-01-01 |
 | 16 | Settings: appearance, recents, vault locking, each notification, device name | M | Most of iOS's settings have no screen on Android. Transfers and thumbnails have, since 2026-12-30 |
 | 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | Conflicts are rare, and choosing blind is risky |
 | 18 | Help | M | The 18 pages are Markdown already. Each needs an Android reading |
@@ -98,8 +98,8 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Sort by name, date, size, kind; folders first | `FolderScreen.swift` | `ui/browse/FolderSort.kt` | – | Same |
 | Thumbnails | `Services/ThumbnailStore.swift` | `runtime/Thumbnails.kt`, `ui/browse/FileIcon.kt`. Not of office documents: Android draws none | – | Same |
 | Show or hide hidden files | Menu; remembered for each location | The same | – | Same |
-| Path bar: tap a folder above, long press copies the path | `FolderViews.swift` | The folders above are behind the title. The full path is in Get Info, to copy | – | Same act |
-| Item count, hidden count, free space, "Read-only" under the list | `FolderViews.swift` | None | S | 15 |
+| Path bar: tap a folder above, long press copies the path | `FolderViews.swift` | `ui/browse/FolderHead.kt`. In a short pane, and on a phone on its side, the folders above are behind the title, as on iPhone, with Copy Path under them. At the top of a place there is no path to show | – | Same |
+| Item count, hidden count, free space, "Read-only" under the list | `FolderViews.swift` | The same, in one line | – | Same |
 | Pull to refresh | Yes | Yes | – | Same |
 | Swipe actions: Delete and Move, Rename | `FolderViews.swift` | None. All are in the row's menu | S | Later |
 | Recent folders on the Browse home | `BrowseHomeView.swift` | None. In Recents only | S | Later |
@@ -149,8 +149,8 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Not on this device: dimmed, opens from its source | Yes | The word only | S | 2 |
 | All shares of a server: only what a share allows is offered | `ShareLevel.swift` | Yes | – | Same |
 | "Choose One Share" when a server does not list its shares | A button on the error | Words only | S | 3 |
-| Offline: old contents dimmed, a banner, Try Again | `Shared/Files/ListStates.swift` | Old contents stay and the error is a row. Not dimmed, no button, and it does not say the list is old | S | 15 |
-| Empty folder | Says why (hidden files, bucket), offers Add Files | One line | S | 15 |
+| Offline: old contents dimmed, a banner, Try Again | `Shared/Files/ListStates.swift` | The same. A refused sign-in has its Sign In in the banner too | – | Same |
+| Empty folder | Says why (hidden files, bucket), offers Add Files | The same. Add Files is in the folder's menu too | – | Same |
 | Errors with the next step as a button: Unlock, Sign In, Try Again | `Shared/Setup/ProblemAlert.swift` | Unlock and Sign In where a folder could not be listed. Words and OK in a dialog | S | 9 |
 | Hidden from Other Apps said on the folder | A line under the path bar | In the list of locations only | S | Later |
 

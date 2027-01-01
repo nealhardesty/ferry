@@ -32,8 +32,6 @@ stand for several there; keep the two in agreement.
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
-| Look whether a screen's controls at its foot (a slideshow's, a form's button) stand clear of the bottom bar in a lower pane, and whether search keeps its cursor when the keyboard makes the pane low | The same place in the SPEC. Both were wrong on iPhone and iPad and are mended | Faults seen on iPhone and iPad | Search in a low pane keeps its cursor (walked 2026-12-31). The controls at the foot: open, to be looked at |
-| Look whether the divider between two panes loses the first movement of a quick drag, and then trails behind the finger | On iPhone and iPad it counted from where the drag was recognized, and a slow machine lost 26 of 40 points; it now counts from where the finger came down (`PaneDivider.swift`) | Seen on iPhone, 2026-12-31 | Open, small; to be looked at |
 | PDF: Reading Options in one sheet, paper in white, sepia, gray and black with pictures in their colors | SPEC §22.10. `reading.paper` takes the place of `reading.dark_pages`, which the core still declares for Android alone and copied into `reading.paper` once (migration 11). Move to `reading.paper`, then ask for `reading.dark_pages` to be taken out of the core. An app that does not know a value takes white | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
 | PDF: the line through the book, with the page's picture and chapter | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
 | Continue Reading at the top of Recents | SPEC §22.10. `readingUnderWay`, `removeReadingUnderWay`; The new fields of `ReadingPlace` (`asText`, `pages`, `lastSeen`) have defaults, so the reader there builds as it is; but `pages` must be given or nothing is listed, `lastSeen` (the last page on screen) says that a document is finished, and `asText` left out is stored as off. The pictures are the app's, in its cache, and go by `readingDocuments` and `forgetReadingPlace` | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
@@ -56,6 +54,9 @@ stand for several there; keep the two in agreement.
 
 | What | Where | When |
 |---|---|---|
+| Android: the path bar, the banner over contents from last time with Try Again, what a folder adds up to, and an empty folder that says why and offers Add Files | SPEC §16.2, §16.4, `ui/browse/FolderHead.kt` | 2027-01-01, with this row |
+| Android: the divider between two panes is where the finger is. It trailed by 8 dp in a slow drag and ran 48 dp ahead in a quick one | SPEC §16.1, §27, `ui/wide/Panes.kt` | 2027-01-01, with this row |
+| Android: what stands at the foot of a lower pane is clear of the bottom bar. Seen on the longest form and a PDF; there is no slideshow yet to look at | SPEC §16.1 | 2027-01-01, with this row |
 | Android sorts a folder by name, date, size or kind | SPEC §17.4 | 2026-12-29, 6fa2143 |
 | Sorting, or another view, leaves the switch for hidden files as it is, at the top of a location and in a vault. Mended in the core (`set_folder_view`), so Android no longer has to send the switch along | SPEC §17.4 | 2026-12-29, with this row |
 | iPhone and iPad: Delete says how many files a folder holds, and how much | SPEC §9.1 | 2026-12-30, with this row |

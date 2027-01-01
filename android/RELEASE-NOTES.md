@@ -1,6 +1,14 @@
 **Ferry 0.11.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
 
+### After 0.11.0
+
+- **The path to a folder** is under its title: tap a part to go there, press and hold to copy all of it.
+- **When a server cannot be reached,** the folder says that it shows what was there last time, and offers Try Again.
+- Under a folder's files: how many there are, how many are hidden, and the room left.
+- **Add Files,** in a folder's menu and in an empty folder. A place you cannot write to no longer offers what would fail.
+- Fixed: the line between two panes ran ahead of a quick finger and trailed behind a slow one.
+
 ### New in 0.11.0
 
 - **Fixed: an open file from a vault stayed readable after the vault locked,** and a vault whose password Ferry kept

@@ -25,11 +25,12 @@ make android-walk                   Ferry from a fresh install, by itself. It st
 Then branch from `master` and begin with "What is next". `make doctor` says what is missing. Correct the guide's ⚠
 marks as you pass them. All of the above but `git-stores-up` has been done under WSL2, with the emulator inside it.
 
-## Where it stands, 2026-12-31
+## Where it stands, 2027-01-01
 
 **Ferry 0.11.0 for Android is on GitHub** (`apk-v0.11.0`), signed with the owner's key. New in it: thumbnails, the Icons view,
 the swipe to the next file, the question before a large copy on mobile data, the PDF reader, everyday file work, zips,
-one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. Nothing was built after it yet.
+one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. Rank 15 came after it, and no release
+has it. `VERSION` is 0.12.0 now, so the next Android release is 0.12.0.
 
 **0.10.0 has two faults of privacy, mended in 0.11.0:** an open file stayed readable after its vault locked, and a vault whose
 password was kept opened by an empty field. Whoever has 0.10.0 should update.
@@ -115,6 +116,15 @@ published. Two tries before had stopped: a command of Android's shell hung when 
 in logcat, in the process `cmd`; start the emulator anew), and `git_clone` began where `s3` had left the Browse tab, which is
 mended. `phone_restarts` needs `change_while_closed` before it, so name both in `ONLY`.
 
+**Rank 15, 2027-01-01, under WSL2** (a debug build, Android 17, x86_64), with the steps `path_bar`, `under_the_list`,
+`empty_folder` and `server_away` (airplane mode) new in the standard walk, and the divider measured in the panes' walk:
+the standard walk but `LONG`, in three parts; folding; the panes; the PDF reader; file work; one-tap sync; App Lock. All
+passed. A share that cannot be written to (`ferry-ro` of `make stores-up`) was tried by hand: it says *Read-only* and offers
+no New Folder, New File or Add Files. Not tried: a bucket's empty folder, the banner with Sign In in it, Android 12 to 16, a real phone. The stops on the way were the walks' own: two begun in the same second took the
+same name and one cleaned up the other's folder on the server (names now hold the emulator's number), and `late_press`
+took the parent's name leaving the screen for a folder opened, but the path bar keeps it there. `mobile_data` needs
+`ask_while_closed` before it, which opens Ferry again.
+
 **A fault found so, and mended:** a script in an HTML file could send by WebRTC with the internet switched off (SPEC §27,
 2026-12-31). No release had that viewer before 0.11.0, which has it mended. **The emulator's fault, not Ferry's:** films recorded on the emulator with
 Android 17 say "Ferry cannot show this file" there, because its decoder fails; the same files play on Android 12.
@@ -159,7 +169,9 @@ Android 17 say "Ferry cannot show this file" there, because its decoder fails; t
 9. Thumbnails and icons (5), the next file in a viewer (6), the PDF reader, Get Info, Duplicate and archives (7), a sync
    from a folder in one tap (8), looking into a sync before and after it runs (9): done 2026-12-30.
 10. **App Lock, and a fingerprint for vaults** (13): done 2026-12-30.
-11. Sync options (11) and Markdown (12): done 2026-12-30. Then 15 to 23.
+11. Sync options (11) and Markdown (12): done 2026-12-30.
+12. **The path bar, contents from last time, and what a folder adds up to** (15): done 2027-01-01, with the steps of
+    `walk_folder.py` in the standard walk. Then 16 to 23, and the PDF reader's second part (`parity.md`).
 
 **Open faults:** paths in lower case in Review Changes
 (`android-parity.md`, "Faults"); shared storage that once said a repository was not there (V-49, ROADMAP §3: a log
