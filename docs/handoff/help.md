@@ -31,7 +31,14 @@
 - `make android-help-changes`: which iPhone pages changed since Android's were written. After reading one and putting
   Android's right: `make android-help-changes READ=<page>`. It never fails a build.
 
+## What surprised us
+
+- A dump of the screen (`uiautomator`) has a paragraph but not the links in it, so the walk presses a link by its place.
+- Widening the window put Settings on top of a page opened from it. `Shell.openSettings` now leaves an open page alone.
+
 ## Unfinished
+
+- Not tried: TalkBack itself, Help beside two panes, a foldable really unfolding, a real phone.
 
 - Passages about the PDF reader's second part and the screen of one conflict were written from SPEC §22.10 and the
   iPhone's words, before those were in the app. Read `reading.md` and `conflicts.md` against the app once they are.

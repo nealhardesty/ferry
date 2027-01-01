@@ -11,6 +11,7 @@ tablet. The helpers are walk.py's. It uninstalls PACKAGE first, and puts the emu
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -51,6 +52,15 @@ def gone(text: str) -> None:
     wait(f"“{text}” to be gone", lambda: not is_there(text))
 
 
+def link(text: str) -> None:
+    """Presses a link at the end of a paragraph. A dump of the screen has the paragraph and not the links in it, so this
+    presses the paragraph's last line, a little in from the left: right for the two links below on a phone."""
+    paragraph = wait(f"a paragraph with “{text}”", lambda: [n for n in nodes() if text in (n.get("text") or "")])[0]
+    left, _, _, bottom = map(int, re.findall(r"\d+", paragraph.get("bounds", "")))
+    shell(f"input tap {left + 200} {bottom - 30}")
+    time.sleep(1)
+
+
 def open_help() -> None:
     walk.tab("Settings")
     reach("Help")
@@ -86,6 +96,8 @@ def summary(page: str) -> str:
 
 
 def search() -> None:
+    if not is_there("Search Help"):
+        open_help()
     for _ in range(4):
         shell("input swipe 540 900 540 2000 200")
     tap("Search Help")
@@ -94,9 +106,9 @@ def search() -> None:
     picture("02-found")
     shell("input keyevent KEYCODE_ENTER")  # puts the keyboard away
     tap(title("vaults"))
-    see(title("vaults"))
-    # It opens at the words and not at the top.
+    # It opens at the words and not at the top, and the bar says which page it is.
     see("A fingerprint or your face")
+    see(title("vaults"))
     picture("03-found-in-page")
     go_back()
     see("fingerprint")
@@ -111,11 +123,13 @@ def search() -> None:
 
 def links() -> None:
     """From a page to another, to a screen of Ferry, and back to where one was."""
+    if not is_there("Search Help"):  # when this step is taken alone
+        open_help()
     tap(title("connections"))
-    tap("Open Add Location")
+    link("Open Add Location")
     see("Windows or NAS Share (SMB)")
     go_back()
-    tap("Files on this phone")
+    link("Files on this phone")
     see(title("phone"))
     see(summary("phone"))
     go_back()
