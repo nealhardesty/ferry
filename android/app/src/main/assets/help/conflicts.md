@@ -8,7 +8,9 @@ A conflict is a file that changed in both folders since the last run.
 
 It does so by itself. One keeps its name. The other is put beside it, with a name that says where it is from and when, such as:
 
-`notes (conflict, This Phone, 2026-12-22 14.32).md`
+`notes (conflict, Google Pixel 9, 2026-12-22 14.32).md`
+
+The name of the phone is **Device name** in Settings, where you can change it.
 
 Both are then synced like any other file, so both folders have both. Nothing is lost. Look at the two when you have time, and delete the one you do not need.
 
