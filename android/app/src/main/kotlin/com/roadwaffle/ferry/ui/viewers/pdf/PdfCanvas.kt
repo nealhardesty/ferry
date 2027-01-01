@@ -427,7 +427,8 @@ private fun Modifier.wideAt(
     left: () -> Int,
 ) = layout { page, room ->
     val placed = page.measure(Constraints.fixed(width.roundToPx(), height.roundToPx()))
-    layout(room.maxWidth, placed.height) { placed.place(left(), 0) }
+    // Told of more height than there is room for, Compose would put it in the middle: half of the rest above the top.
+    layout(room.maxWidth, placed.height.coerceAtMost(room.maxHeight)) { placed.place(left(), 0) }
 }
 
 /** One page or two at a time, a swipe apart. */

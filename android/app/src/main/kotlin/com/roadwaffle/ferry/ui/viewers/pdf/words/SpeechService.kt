@@ -13,7 +13,9 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -46,6 +48,7 @@ internal class PhoneStage private constructor(
     private var sound: AudioFocusRequest? = null
     private var listens = false
     private var isSpeaking = false
+    private var silence: AudioTrack? = null
     val isOn get() = session != null
     var speech: PdfSpeech? = null
         private set
@@ -61,6 +64,7 @@ internal class PhoneStage private constructor(
             listens = true
         }
         awake.acquire(LONGEST_MS)
+        beHeard()
         if (session == null) session = MediaSession(context, "Ferry").apply { setCallback(buttons) }
         show(isSpeaking = true)
         try {
@@ -117,7 +121,37 @@ internal class PhoneStage private constructor(
         context.stopService(Intent(context, SpeechService::class.java))
     }
 
+    /**
+     * The buttons of headphones go to the app that made a sound last. The voice is another app's, so that without a
+     * sound of its own Ferry would never be asked: half a second of silence is one (SPEC §27, 2027-01-01).
+     */
+    private fun beHeard() {
+        silence?.release()
+        silence =
+            runCatching {
+                AudioTrack
+                    .Builder()
+                    .setAudioAttributes(PhoneVoice.SPOKEN)
+                    .setAudioFormat(
+                        AudioFormat
+                            .Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SILENCE_BYTES)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build(),
+                    ).setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(SILENCE_BYTES)
+                    .build()
+                    .apply {
+                        write(ByteArray(SILENCE_BYTES), 0, SILENCE_BYTES)
+                        play()
+                    }
+            }.getOrNull()
+    }
+
     private fun rest() {
+        silence?.release()
+        silence = null
         if (awake.isHeld) awake.release()
         if (listens) context.unregisterReceiver(unplugged)
         listens = false
@@ -289,6 +323,9 @@ internal class PhoneStage private constructor(
         private const val NEXT = "com.roadwaffle.ferry.speech.NEXT"
         private const val TOGGLE = "com.roadwaffle.ferry.speech.TOGGLE"
         private const val STOP = "com.roadwaffle.ferry.speech.STOP"
+
+        /** Half a second of 16 bits at 8000 a second. */
+        private const val SILENCE_BYTES = 8_000
         private const val PAUSED_MS = 600_000L
 
         /** A night's reading, and not for ever should something go wrong. */

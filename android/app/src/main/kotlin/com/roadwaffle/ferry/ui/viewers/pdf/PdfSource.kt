@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.core.graphics.createBitmap
+import com.roadwaffle.ferry.ui.viewers.pdf.words.LetterPlaces
 import com.roadwaffle.ferry.ui.viewers.pdf.words.PageLetters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -217,9 +218,13 @@ internal class PdfSource private constructor(
             size: Size,
             select: (SelectionBoundary, SelectionBoundary) -> PageSelection?,
         ) = PageLetters(text, size).also { page ->
+            fun at(place: Int) =
+                if (place in text.indices) select(SelectionBoundary(place), SelectionBoundary(place + 1)) else null
+
+            val places = LetterPlaces(text) { at(it)?.selectedTextContents?.joinToString("") { part -> part.text } }
             for (index in text.indices) {
                 if (text[index].isWhitespace()) continue
-                val letter = select(SelectionBoundary(index), SelectionBoundary(index + 1)) ?: continue
+                val letter = at(places.of(index)) ?: continue
                 val box =
                     letter.selectedTextContents
                         .firstOrNull()

@@ -31,6 +31,54 @@ internal class PageLetters(
     fun foot(index: Int): Offset? = feet[index]
 }
 
+/**
+ * Which number a letter of the text has where the renderer is asked for its place.
+ *
+ * The two are not counted alike: after a word that is parted at the end of a line, each letter is asked for under a
+ * number that is two lower, and after two such words four lower (SPEC §27, 2027-01-01). The renderer says which
+ * letter it found, and that is believed before any rule: where it is another one, the next that fit are looked for.
+ */
+internal class LetterPlaces(
+    private val text: String,
+    /** The letter that the renderer has under a number. */
+    private val said: (Int) -> String?,
+) {
+    private var apart = 0
+
+    /** To be asked for each letter in turn. */
+    fun of(index: Int): Int {
+        if (!fits(index, apart)) {
+            (1..FAR)
+                .asSequence()
+                .flatMap { sequenceOf(apart - it, apart + it) }
+                .firstOrNull { fits(index, it) && fitsOn(index, it) }
+                ?.let { apart = it }
+        }
+        return index + apart
+    }
+
+    private fun fits(
+        index: Int,
+        apart: Int,
+    ) = said(index + apart)?.contains(text[index]) == true
+
+    /** One letter that is the same says little: those after it must be too. */
+    private fun fitsOn(
+        index: Int,
+        apart: Int,
+    ) = (index + 1..text.lastIndex)
+        .asSequence()
+        .filterNot { text[it].isWhitespace() }
+        .take(SURE)
+        .all { fits(it, apart) }
+
+    private companion object {
+        /** A few line ends at once, such as those of a narrow column. */
+        const val FAR = 8
+        const val SURE = 4
+    }
+}
+
 /** How the words of a page stand on it: a table printed along the long side is read with the head to the side. */
 internal enum class Turn {
     NONE,

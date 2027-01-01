@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 import walk
 import walk_pdf
@@ -66,7 +67,8 @@ def story() -> bytes:
             "Kaffee und sah auf das Meer.",
         ),
         lines(60, 700, "The ferry came in the end, and it was late. Nobody was angry."),
-        lines(60, 700, "This is the last page of the story. It is a short one."),
+        # Long enough that the voice is still on it while the walk looks.
+        lines(60, 700, *(f"This is sentence number {n} of the last page, and it says nothing new at all." for n in range(1, 31))),
     ]
     count = len(pages)
     kids = b" ".join(b"%d 0 R" % (10 + n) for n in range(count))
@@ -93,6 +95,21 @@ def story() -> bytes:
 
 def shown(part: str) -> bool:
     return any(part in words(n) for n in nodes())
+
+
+def floating(text: str) -> ET.Element:
+    """A button of the system's bar over a selection, which is a window of its own: a plain dump leaves it out."""
+
+    def find():
+        if "dumped to" not in shell("timeout 20 uiautomator dump --windows /sdcard/walk.xml"):
+            return None
+        try:
+            every = ET.fromstring(shell("cat /sdcard/walk.xml")).iter("node")
+        except ET.ParseError:
+            return None
+        return [n for n in every if words(n) == text] or None
+
+    return wait(f"“{text}” over the selection", find)[0]
 
 
 def gives_words() -> bool:
@@ -157,22 +174,19 @@ def select() -> None:
     """A long press takes a word, a handle takes more, and the system's bar has Ferry's buttons too."""
     x, y = on_page(1, 92, 693)
     shell(f"input swipe {x} {y} {x} {y} 900")
-    wait("the word to be selected", lambda: shown("Copy"))
+    floating("Copy")
     picture("02-selected")
     # The right handle hangs under the end of the word.
-    ex, ey = on_page(1, 126, 687)
     d = walk_pictures.dp(11)
+    ex, ey = on_page(1, 126, 687)
     tx, ty = on_page(1, 255, 687)
     shell(f"input swipe {ex + d} {ey + d} {tx + d} {ty + d} 800")
     time.sleep(1)
     picture("03-more-selected")
-    press(see("Copy"))
+    press(floating("Copy"))
     time.sleep(1)
     shell(f"input swipe {x} {y} {x} {y} 900")
-    see("Share")
-    if not shown("Find in Document"):
-        press(see("More options"))
-    press(see("Find in Document"))
+    press(floating("Find in Document"))
     see("1 of 3")
     if not shown("harbour"):
         raise Stopped("the word that was selected is not looked for")
@@ -209,9 +223,24 @@ def wide_row() -> list[tuple[int, int, int]]:
     return [min((tuple(data[(y * width + x) * 4 : (y * width + x) * 4 + 3]) for y in rows), key=sum) for x in range(width)]
 
 
+def options(entry: str) -> None:
+    """One that leaves the menu open, since there is more to choose."""
+    bars_back()
+    press(walk.top_button("More"))
+    press(see(entry))
+
+
 def as_text() -> None:
     """Its words without the page, in a size of one's own, and the same when it is opened again."""
-    menu("Show as Text")
+    options("Show as Text")
+    see("100 %")
+    walk.go_back()
+    # It begins at the page one was on.
+    for _ in range(4):
+        if shown("A Quiet Harbour"):
+            break
+        walk_pdf.swipe("down")
+        time.sleep(0.5)
     see("A Quiet Harbour")
     if not shown("the old harbourmaster drank his coffee in the small Café at the end of the pier."):
         raise Stopped("the lines were not put together")
@@ -260,6 +289,10 @@ def aloud() -> None:
     # By the lock screen's own buttons, with the screen off.
     shell("input keyevent POWER")
     time.sleep(1)
+    shell("cmd media_session dispatch pause")
+    wait("the headphones' button to pause it", lambda: not is_playing())
+    shell("cmd media_session dispatch play")
+    wait("it to go on from there", is_playing)
     for _ in range(3):
         shell("cmd media_session dispatch next")
         time.sleep(1.5)
@@ -290,6 +323,36 @@ def aloud() -> None:
     wait("the buttons of the lock screen to go", lambda: not media())
     if any(words(n) == "Pause" for n in nodes()):
         raise Stopped("its buttons are still there")
+
+
+def looks() -> None:
+    """Dark, on its side, and with the largest text: pictures to look at, and the buttons must all be there."""
+    try:
+        shell("cmd uimode night yes; settings put system font_scale 2.0")
+        opened()
+        menu("Read Aloud")
+        if shown("This Phone Has No Voice"):
+            tap("Cancel")
+            return
+        for button in ("Speed", "Pause", "Sleep Timer", "Stop Reading Aloud"):
+            see(button)
+        picture("12-dark-large")
+        shell("settings put system user_rotation 1")
+        time.sleep(3)
+        see("Pause")
+        picture("13-sideways-large")
+        press(see("Stop Reading Aloud"))
+        options("Show as Text")
+        walk.go_back()
+        time.sleep(1)
+        picture("14-text-sideways")
+        shell("settings put system user_rotation 0")
+        time.sleep(3)
+        picture("15-text-dark-large")
+        options("Show as Text")
+        walk.go_back()
+    finally:
+        shell("cmd uimode night no; settings put system font_scale 1.0; settings put system user_rotation 0")
 
 
 def leaving() -> None:
@@ -352,7 +415,7 @@ def main() -> int:
     os.makedirs(PICTURES, exist_ok=True)
     if not gives_words():
         print("    skipped: this Android may not say what the words of a PDF are (SPEC §20.5)")
-    steps = [find, select, column, as_text, aloud, leaving, in_a_vault]
+    steps = [find, select, column, as_text, aloud, looks, leaving, in_a_vault]
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]
@@ -375,6 +438,7 @@ def main() -> int:
             stopped.append(name)
             print(f"ferry: the walk stopped at {name}: {error}. The screen: {PICTURES}/failed-{name}.png", file=sys.stderr)
     if stopped:
+        print(f"ferry: {len(steps) - len(stopped)} of {len(steps)} steps went well; not {', '.join(stopped)}", file=sys.stderr)
         return 1
     print(f"    walked: Android {shell('getprop ro.build.version.release').strip()}. The pictures are in {PICTURES}")
     return 0

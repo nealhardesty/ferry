@@ -217,4 +217,23 @@ class PageTextTest {
         assertTrue(Printed().lines("Chapter").read().isReadable)
         assertTrue(Printed().read().isEmpty)
     }
+
+    @Test
+    fun `letters are found where the renderer counts on without the end of a line`() {
+        val text = "the old harbour-\r\nmaster was at the re-\r\nstaurant, and so on\r\nwith it"
+        // As Android 17 counts: a line end after a hyphen has no number.
+        val counted = text.replace("-\r\n", "-")
+        val places = LetterPlaces(text) { counted.getOrNull(it)?.toString() }
+        for (index in text.indices.filterNot { text[it].isWhitespace() }) {
+            assertEquals("$index", text[index], counted[places.of(index)])
+        }
+        assertEquals(counted.lastIndex, places.of(text.lastIndex))
+    }
+
+    @Test
+    fun `a letter that the renderer calls something else does not lead the rest astray`() {
+        val text = "the office was not open"
+        val places = LetterPlaces(text) { if (it == 5) "\uFB01" else text.getOrNull(it)?.toString() }
+        for (index in text.indices.filterNot { text[it].isWhitespace() }) assertEquals(index, places.of(index))
+    }
 }
