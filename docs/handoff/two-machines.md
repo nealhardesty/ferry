@@ -51,6 +51,12 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 | Reading a repository first finishes a branch switch that was cut off | Its screen shows the unfinished state until the next Sync | **Done in the core, 2026-12-30**, for every platform: `repo_status` finishes it first, but not while another git is at work there (SPEC §11.2). Nothing to do in the apps. Tested on a Mac with a note of a move and half of its files, and on Android with Ferry ended in the middle: `git_killed` passes whole, 2026-12-30 |
 | The reference model in `ferry-engine/tests/model.rs` knows what a version tag says | The Nightly of 2026-12-31 failed (issue 16; `make test-scenarios ONLY=1798717051 CONFIG=release`, and it fails the same way on the PC). **The engine kept its rule, the model does not know it; nothing was lost.** Add-only, the target's version wins: on the target `d1/a.txt` was moved away, Ferry copied it there again, that copy was moved away too, and the first one was moved back. Its bytes, size and time are those of the snapshot, its version tag is not. SPEC §6.20, 1 lets the tag decide, so the engine takes the file for changed, and with the hub's changed too it is a conflict and the target's stays. The model compares bytes only and expects the hub's file there | **Done, 2026-12-31**, with this row: the model knows a file by its identity too, that seed is a test of its own, and 21,000 histories pass. SPEC §6.1 now says what §6.20 says. The engine is unchanged |
 
+**For the Windows machine, 2027-01-01: a new kind of connection is coming, `ConnectionKind.SSH`.** Its API is on the branch `ssh` since
+9e5c2c5, and `docs/handoff/ssh.md` there is the design. An exhaustive `when` over `ConnectionKind` or `ConnectionSettings` does not compile without the new
+case. So that Android never fails on `master`: merge `ssh` into your branch now and add the cases, with the form and the terminal to follow, or tell us
+here that the Mac should add the bare cases itself when it merges. Nothing connects yet: every call answers `store.backend.not-built`.
+mosh has been studied with success (`docs/handoff/ssh-mosh.md` on the branch `ssh-mosh`): the terminal view has to be in application cursor mode for it.
+
 **Seen in CI by the Windows machine, 2026-12-31:** on `157f555` the second iOS test group failed in two unit tests,
 `PDFReaderTests/restless(act:layout:)` and `PDFReaderTests/forgotten`. Everything else passed. Not looked into here. On `ccfcf33` (run 52997097538) the first group
 failed in one: `AllSharesFlowTests/testAFileIsCopiedIntoAShareAndNotBesideThem`, "Application 'com.roadwaffle.ferry' does not
@@ -58,11 +64,10 @@ have a process ID". It took 181 minutes, and the second group was cancelled, so 
 
 **The linked-folder fix in Git is on `master`** since 2026-12-29 (0e72177). On `/sdcard` of the arm64 emulator (Android 17) the race with kills passed on it: 400 rounds, 300 ended in the middle of a switch, nothing lost.
 
-**For the Mac, 2027-01-01:** the core tests of `master` fail at d0492a7, on Linux and on macOS (CI run 53138673996), and the
-same on this PC. `histories_that_once_failed_still_hold` ends in `assert!(total.p4_checked >= ONCE_FAILED.len())`, 6 against 7.
-No promise was broken: every history held. The cut run of the new history 1798803652 seems to be the one counted as "several targets in conflict,
-where only the promises were checked", which does not count as a P4 check. Perhaps those should count there too. Nothing
-was changed here, since the core's tests are the Mac's.
+**For the Mac, 2027-01-01, mended the same day:** the core tests of `master` failed at d0492a7, found by the Windows machine.
+`histories_that_once_failed_still_hold` wanted a compared end state for every history, and the one added that day has several
+targets in conflict, where only the promises are checked. It now asks that each history's cut run was checked in one of the two
+ways. No promise was broken. The list had not been run after the addition, only that one history.
 
 ## What the owner has decided
 

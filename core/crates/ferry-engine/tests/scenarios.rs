@@ -2463,7 +2463,14 @@ fn histories_that_once_failed_still_hold() {
     let everywhere = env_u64("FERRY_SCENARIO_EXHAUSTIVE").is_some();
     let mut total = Stats::default();
     for (seed, cut, _why) in ONCE_FAILED {
-        total.add(&rt.block_on(scenario_cut(*seed, everywhere, &[*cut])));
+        let one = rt.block_on(scenario_cut(*seed, everywhere, &[*cut]));
+        // Its cut run came and was looked at: to the end state, or, with
+        // several targets in conflict, for the promises alone.
+        assert!(
+            one.p4_checked + one.p4_order > 0,
+            "seed {seed}: its cut run was never checked"
+        );
+        total.add(&one);
     }
     report(
         "histories that once failed",
@@ -2471,7 +2478,6 @@ fn histories_that_once_failed_still_hold() {
         &total,
         started,
     );
-    assert!(total.p4_checked >= ONCE_FAILED.len() as u64);
 }
 
 /// P4, exhaustively: a run cut after every possible number of store
