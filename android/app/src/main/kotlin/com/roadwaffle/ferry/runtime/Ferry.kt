@@ -2,6 +2,8 @@ package com.roadwaffle.ferry.runtime
 
 import android.content.Context
 import androidx.annotation.Keep
+import com.roadwaffle.ferry.ui.viewers.pdf.ReadingCaches
+import com.roadwaffle.ferry.ui.viewers.pdf.ReadingOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -51,6 +53,9 @@ class Ferry(
     val vaultFiles = VaultFiles(core, events, places.state, scope)
     val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
 
+    internal val readingOptions = ReadingOptions(core, scope)
+    internal val readingCaches = ReadingCaches(core, events, scope, folders.caches)
+
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {
         scope.launch { quietly { work() } }
@@ -76,6 +81,7 @@ class Ferry(
         thumbnails.begin()
         places.begin()
         vaultFiles.begin()
+        readingCaches.begin()
         syncs.begin()
         transfers.begin()
         drive.begin()

@@ -2,10 +2,12 @@ package com.roadwaffle.ferry.ui.viewers.pdf
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import com.roadwaffle.ferry.ui.viewers.pdf.file.Chapter
 import uniffi.ferry_ffi.ReadingLayout
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Which pages stand side by side, and which come after them (SPEC §22.10). Pages and spreads count from 0. */
 internal data class Spreads(
@@ -58,6 +60,76 @@ internal fun roomForTwo(
 
 private const val LEAST_WIDTH = 320f
 private const val ENOUGH = 0.75f
+
+/** What a tap at [x] of [width], both in dp, turns: 1 on, -1 back, 0 nothing. The next page lies where it comes from. */
+internal fun edgeTurn(
+    x: Float,
+    width: Float,
+    rightToLeft: Boolean,
+): Int {
+    val edge = min(width / EDGE, WIDEST_EDGE)
+    val side =
+        if (x <= edge) {
+            -1
+        } else if (x >= width - edge) {
+            1
+        } else {
+            0
+        }
+    return if (rightToLeft) -side else side
+}
+
+private const val EDGE = 5f
+private const val WIDEST_EDGE = 110f
+
+/** Where a page lies on a line through the book, from 0 to 1. Pages from right to left are gone through that way. */
+internal fun partOf(
+    page: Int,
+    count: Int,
+    turned: Boolean,
+): Float {
+    if (count <= 1) return 0f
+    val part = page.coerceIn(0, count - 1).toFloat() / (count - 1)
+    return if (turned) 1 - part else part
+}
+
+internal fun pageAt(
+    part: Float,
+    count: Int,
+    turned: Boolean,
+): Int = ((if (turned) 1 - part else part).coerceIn(0f, 1f) * max(count - 1, 0)).roundToInt()
+
+/** Where the chapters begin on that line; none when they would be a fence. */
+internal fun strokes(chapters: List<Chapter>): List<Int> =
+    chapters
+        .filter { it.level == 0 && it.page > 0 }
+        .map { it.page }
+        .distinct()
+        .takeIf { it.size <= MOST_STROKES }
+        .orEmpty()
+
+private const val MOST_STROKES = 40
+
+/** The last page before the next chapter begins. */
+internal fun chapterEnd(
+    chapters: List<Chapter>,
+    page: Int,
+    count: Int,
+): Int = (chapters.firstOrNull { it.page > page }?.page ?: count) - 1
+
+/** Never none: who is not done has some of it left. */
+internal fun minutes(
+    pages: Int,
+    each: Long,
+): Int = (max(pages, 0) * each.toDouble() / MINUTE_MS).roundToInt().coerceAtLeast(1)
+
+private const val MINUTE_MS = 60_000
+
+/** How far a document is, in percent. Never 100: it would be finished. */
+internal fun percent(
+    page: Int,
+    pages: Int,
+): Int = ((page + 1) * 100.0 / max(pages, 1)).roundToInt().coerceIn(1, 99)
 
 /** Which part of a page is shown when the empty margins are cut off. Never into anything. */
 internal object Trim {

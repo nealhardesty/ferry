@@ -7,10 +7,16 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
-/** The system's own look: Material 3 in the colours of the phone's wallpaper, light or dark as the phone is. */
+/**
+ * The system's own look: Material 3 in the colours of the phone's wallpaper, light or dark as the phone is, or as
+ * the paper is that it stands on.
+ */
 @Composable
-fun FerryTheme(content: @Composable () -> Unit) {
+fun FerryTheme(
+    dark: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
-    val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val colors = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     MaterialTheme(colorScheme = colors, content = content)
 }

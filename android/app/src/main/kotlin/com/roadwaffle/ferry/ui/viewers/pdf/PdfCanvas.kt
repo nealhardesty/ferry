@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.scrollable
@@ -31,8 +30,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
@@ -41,11 +38,14 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -70,13 +70,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -93,8 +94,6 @@ private fun PageView(
     /** Its size when nothing is made larger: what is drawn once and kept while two fingers work. */
     fit: IntSize,
     modifier: Modifier,
-    onTap: (PdfLink?) -> Unit,
-    onDouble: (Offset) -> Unit,
 ) {
     val source = reader.source ?: return
     val part = reader.shown(index)
@@ -119,12 +118,21 @@ private fun PageView(
             .draw(index, at, (seen.width * laid.width).roundToInt(), (seen.height * laid.height).roundToInt())
             ?.let { value = seen to it }
     }
-    val scope = rememberCoroutineScope()
-    // The block that waits for fingers outlives a drawing, and must not go by where the page stood in an earlier one.
-    val tapped by rememberUpdatedState(onTap)
-    val doubled by rememberUpdatedState(onDouble)
     val words = stringResource(R.string.pdf_page, index + 1)
-    val ready = whole != null
+    val paper = reader.paper
+    val colored by produceState<List<Rect>?>(null, reader, index, source, paper.isDark) {
+        value = null
+        if (!paper.isDark) return@produceState
+        // Turned dark with its pictures, and then these back in their colors, it would flash. They are not waited for
+        // longer than a moment, since a page says much or little of itself.
+        val finding = launch { reader.findPictures(index) }
+        withTimeoutOrNull(PICTURES_MS) { finding.join() }
+        value = reader.picturesOn(index).orEmpty()
+        finding.join()
+        value = reader.picturesOn(index).orEmpty()
+    }
+    val pictures = if (paper.isDark) colored else emptyList()
+    val ready = whole != null && pictures != null
     Box(
         modifier
             .onGloballyPositioned {
@@ -144,68 +152,44 @@ private fun PageView(
                     }
             }.testTag(if (ready) "pdf-page-${index + 1}" else "pdf-waits")
             .semantics { contentDescription = words }
-            .pointerInput(reader, part) {
-                coroutineScope {
-                    // A tap is one for as long as the finger is on the page, however far it goes there. A push up or
-                    // down where nothing scrolls is none, and must not hide the bars.
-                    var strays = false
-                    // At once: this block begins with the first touch, which a moment later would have been missed.
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        awaitEachGesture {
-                            val from = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial).position
-                            val slop = viewConfiguration.touchSlop
-                            strays = false
-                            do {
-                                val now = awaitPointerEvent(PointerEventPass.Initial).changes
-                                strays = strays || now.any { (it.position - from).getDistance() > slop }
-                            } while (now.any { it.pressed })
-                        }
+            .drawBehind {
+                drawRect(paper.color)
+                if (pictures == null) return@drawBehind
+
+                fun print(filter: ColorFilter?) {
+                    whole?.let {
+                        drawImage(
+                            it.asImageBitmap(),
+                            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                            colorFilter = filter,
+                            filterQuality = FilterQuality.Medium,
+                        )
                     }
-                    detectTapGestures(
-                        onDoubleTap = { if (!strays) doubled(it) },
-                        onTap = { at ->
-                            if (strays) return@detectTapGestures
-                            val x = part.left + at.x / size.width * part.width
-                            val y = part.top + at.y / size.height * part.height
-                            scope.launch { tapped(reader.linkAt(index, x, y)) }
-                        },
-                    )
+                    sharp?.let { (at, picture) ->
+                        drawImage(
+                            picture.asImageBitmap(),
+                            dstOffset =
+                                IntOffset((at.left * size.width).roundToInt(), (at.top * size.height).roundToInt()),
+                            dstSize =
+                                IntSize((at.width * size.width).roundToInt(), (at.height * size.height).roundToInt()),
+                            colorFilter = filter,
+                        )
+                    }
                 }
-            }.drawBehind {
-                drawRect(if (reader.dark) Color.Black else Color.White)
-                val filter = if (reader.dark) OPPOSITE else null
-                val all = IntSize(size.width.roundToInt(), size.height.roundToInt())
-                whole?.let {
-                    drawImage(
-                        it.asImageBitmap(),
-                        dstSize = all,
-                        colorFilter = filter,
-                        filterQuality = FilterQuality.Medium,
-                    )
-                }
-                sharp?.let { (at, picture) ->
-                    drawImage(
-                        picture.asImageBitmap(),
-                        dstOffset = IntOffset((at.left * size.width).roundToInt(), (at.top * size.height).roundToInt()),
-                        dstSize = IntSize((at.width * size.width).roundToInt(), (at.height * size.height).roundToInt()),
-                        colorFilter = filter,
-                    )
+                if (pictures.isEmpty()) {
+                    print(paper.filter)
+                } else {
+                    val places = Path()
+                    for (one in pictures) places.addRect(one.onScreen(part, size))
+                    clipPath(places) { print(null) }
+                    clipPath(places, ClipOp.Difference) { print(paper.filter) }
                 }
                 val chosen = reader.hits.getOrNull(reader.hit)
                 for (hit in reader.hits) {
                     if (hit.page != index) continue
                     for (box in hit.at) {
-                        drawRect(
-                            if (hit === chosen) CHOSEN else FOUND,
-                            Offset(
-                                (box.left - part.left) / part.width * size.width,
-                                (box.top - part.top) / part.height * size.height,
-                            ),
-                            androidx.compose.ui.geometry.Size(
-                                box.width / part.width * size.width,
-                                box.height / part.height * size.height,
-                            ),
-                        )
+                        val at = box.onScreen(part, size)
+                        drawRect(if (hit === chosen) CHOSEN else FOUND, at.topLeft, at.size)
                     }
                 }
             },
@@ -215,33 +199,18 @@ private fun PageView(
 private const val SHARPER = 1.05f
 private val FOUND = Color(0x66FFD600)
 private val CHOSEN = Color(0x99FF6D00)
-private val OPPOSITE =
-    ColorFilter.colorMatrix(
-        ColorMatrix(
-            floatArrayOf(
-                -1f,
-                0f,
-                0f,
-                0f,
-                255f,
-                0f,
-                -1f,
-                0f,
-                0f,
-                255f,
-                0f,
-                0f,
-                -1f,
-                0f,
-                255f,
-                0f,
-                0f,
-                0f,
-                1f,
-                0f,
-            ),
-        ),
-    )
+private const val PICTURES_MS = 600L
+
+/** Where something on the page stands on the screen, when [part] of the page is drawn in [room]. */
+internal fun Rect.onScreen(
+    part: Rect,
+    room: Size,
+) = Rect(
+    (left - part.left) / part.width * room.width,
+    (top - part.top) / part.height * room.height,
+    (right - part.left) / part.width * room.width,
+    (bottom - part.top) / part.height * room.height,
+)
 
 /** What is left of a swipe goes to no other file. */
 private val keepsSwipes =
@@ -263,7 +232,7 @@ private val keepsSwipes =
 internal fun PdfScroll(
     reader: PdfReader,
     list: LazyListState,
-    onTap: (PdfLink?) -> Unit,
+    touches: PdfTouches,
     modifier: Modifier = Modifier,
 ) = BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
     val density = LocalDensity.current
@@ -296,7 +265,8 @@ internal fun PdfScroll(
                 .collect { held = null }
         }
         launch {
-            reader.sent.collect { page ->
+            reader.sent.collect { jump ->
+                val page = jump.page
                 held = page
                 // A place that was found stands a little below the top.
                 val hit = reader.hits.getOrNull(reader.hit)?.takeIf { reader.finding && it.page == page }
@@ -304,8 +274,20 @@ internal fun PdfScroll(
                 val down =
                     hit?.at?.firstOrNull()?.let { (it.top - part.top) / part.width * width * reader.zoom - height / 4 }
                         ?: 0f
-                list.scrollToItem(page, down.roundToInt())
+                try {
+                    list.scrollToItem(page, down.roundToInt())
+                } catch (error: CancellationException) {
+                    // A finger took the list elsewhere. That ends this jump, and not the next ones.
+                    if (!currentCoroutineContext().isActive) throw error
+                }
+                reader.landed()
             }
+        }
+        launch {
+            snapshotFlow {
+                val end = list.layoutInfo.visibleItemsInfo.lastOrNull { it.index == reader.count - 1 }
+                end != null && end.offset + end.size / 2 in 0..list.layoutInfo.viewportEndOffset
+            }.collect(reader::seesEnd)
         }
         snapshotFlow {
             val shown = list.layoutInfo.visibleItemsInfo
@@ -316,6 +298,23 @@ internal fun PdfScroll(
                 shown.lastOrNull { it.offset <= line }?.index
             }
         }.collect { at -> if (at != null && held == null) reader.arrived(at) }
+    }
+    val scroll = reader.selfScroll
+    LaunchedEffect(reader, scroll.isOn, scroll.isPaused) {
+        if (!scroll.isOn || scroll.isPaused) return@LaunchedEffect
+        held = null
+        scroll.run(list, { reader.options.scrollSpeed }) {
+            reader.file.run { ferry.vaultFiles.used(locationId, archive?.path ?: path) }
+        }
+    }
+
+    fun spotAt(at: Offset): Spot? {
+        val row =
+            list.layoutInfo.visibleItemsInfo.firstOrNull { at.y >= it.offset && at.y < it.offset + it.size }
+                ?: return null
+        val part = reader.shown(row.index)
+        val by = part.width / (width * reader.zoom)
+        return Spot(row.index, part.left + (at.x + left) * by, part.top + (at.y - row.offset) * by)
     }
     val sideways =
         rememberScrollableState { by ->
@@ -339,7 +338,8 @@ internal fun PdfScroll(
                         }
                     } while (event.changes.any { it.pressed })
                 }
-            }.scrollable(sideways, Orientation.Horizontal, enabled = zoomed),
+            }.scrollable(sideways, Orientation.Horizontal, enabled = zoomed)
+            .touches(touches, ::spotAt) { larger(if (reader.zoom > 1f) 1f / reader.zoom else DOUBLE, it) },
     ) {
         LazyColumn(
             Modifier
@@ -360,15 +360,6 @@ internal fun PdfScroll(
                         fit,
                         // Laid out wider than its row, and moved under it.
                         Modifier.wideAt(wide, tall) { -left.roundToInt() },
-                        onTap,
-                        onDouble = { at ->
-                            val row =
-                                list.layoutInfo.visibleItemsInfo
-                                    .firstOrNull { it.index == index }
-                                    ?.offset ?: 0
-                            val here = Offset(at.x - left, at.y + row)
-                            larger(if (reader.zoom > 1f) 1f / reader.zoom else DOUBLE, here)
-                        },
                     )
                 }
             }
@@ -390,7 +381,7 @@ private fun Modifier.wideAt(
 @Composable
 internal fun PdfTurns(
     reader: PdfReader,
-    onTap: (PdfLink?) -> Unit,
+    touches: PdfTouches,
     modifier: Modifier = Modifier,
 ) {
     val spreads = reader.spreads
@@ -399,24 +390,38 @@ internal fun PdfTurns(
         key(spreads, reader.rightToLeft) {
             val pager = rememberPagerState(spreads.of(reader.page)) { spreads.size }
             LaunchedEffect(pager) {
+                reader.landed()
                 launch {
-                    reader.sent.collect { page ->
-                        val to = spreads.of(page)
+                    reader.sent.collect { jump ->
+                        val to = spreads.of(jump.page)
                         // A jump that is asked for while a finger turns the page comes when that has landed.
                         snapshotFlow { pager.isScrollInProgress }.first { !it }
-                        if (to != pager.currentPage) pager.scrollToPage(to)
+                        try {
+                            if (to == pager.currentPage) {
+                                // It is there.
+                            } else if (jump.slides) {
+                                pager.animateScrollToPage(to)
+                            } else {
+                                pager.scrollToPage(to)
+                            }
+                        } catch (error: CancellationException) {
+                            // A finger took hold of the page on its way. That ends this turn, and not the next ones.
+                            if (!currentCoroutineContext().isActive) throw error
+                        }
+                        reader.landed()
                     }
                 }
-                snapshotFlow { pager.settledPage }.drop(1).collect { at ->
-                    if (at != spreads.of(reader.page)) reader.arrived(spreads.pages(at).first())
-                }
+                snapshotFlow { pager.settledPage.takeIf { reader.heading == null && !pager.isScrollInProgress } }
+                    .collect { at ->
+                        if (at != null && at != spreads.of(reader.page)) reader.arrived(spreads.pages(at).first())
+                    }
             }
             HorizontalPager(
                 pager,
                 modifier.fillMaxSize().nestedScroll(keepsSwipes).testTag("pdf-turns"),
                 reverseLayout = reader.rightToLeft,
                 pageSpacing = 16.dp,
-            ) { spread -> Spread(reader, spreads.pages(spread), onTap) }
+            ) { spread -> Spread(reader, spreads.pages(spread), touches) }
         }
     }
 }
@@ -425,7 +430,7 @@ internal fun PdfTurns(
 private fun Spread(
     reader: PdfReader,
     pages: List<Int>,
-    onTap: (PdfLink?) -> Unit,
+    touches: PdfTouches,
 ) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
     val density = LocalDensity.current
     val width = constraints.maxWidth.toFloat()
@@ -462,37 +467,46 @@ private fun Spread(
     val moving = rememberTransformableState { at, by, pan, _ -> move(by, at, pan) }
     val most = (wide * zoom - width).coerceAtLeast(0f)
     val lowest = (tall * zoom - height).coerceAtLeast(0f)
+    val ordered = if (reader.rightToLeft) pages.reversed() else pages
+    val by = scale * zoom
+    var x = if (wide * zoom < width) (width - wide * zoom) / 2 else -left.coerceAtMost(most)
+    // Where each page stands in the pane.
+    val places =
+        ordered.map { index ->
+            val part = reader.shown(index)
+            val y = if (tall * zoom < height) (height - part.height * by) / 2 else -top.coerceAtMost(lowest)
+            (index to Rect(Offset(x, y), Size(part.width * by, part.height * by))).also { x += part.width * by }
+        }
+
+    fun spotAt(at: Offset): Spot? {
+        val (index, place) = places.firstOrNull { at in it.second } ?: return null
+        val part = reader.shown(index)
+        return Spot(index, part.left + (at.x - place.left) / by, part.top + (at.y - place.top) / by)
+    }
     Box(
-        Modifier.fillMaxSize().transformable(moving, canPan = { by ->
-            // At its edge a finger that goes sideways goes on to the next page.
-            val leaves = if (by.x > 0) left <= 0f else left >= most
-            zoom > 1f && !(abs(by.x) > abs(by.y) && leaves)
-        }),
+        Modifier
+            .fillMaxSize()
+            .transformable(moving, canPan = { pan ->
+                // At its edge a finger that goes sideways goes on to the next page.
+                val leaves = if (pan.x > 0) left <= 0f else left >= most
+                zoom > 1f && !(abs(pan.x) > abs(pan.y) && leaves)
+            })
+            .touches(touches, ::spotAt) { move(if (zoom > 1f) 1f / zoom else DOUBLE, it, Offset.Zero) },
         AbsoluteAlignment.TopLeft,
     ) {
-        val ordered = if (reader.rightToLeft) pages.reversed() else pages
-        var x = if (wide * zoom < width) (width - wide * zoom) / 2 else -left.coerceAtMost(most)
-        for (index in ordered) {
+        for ((index, place) in places) {
             val part = reader.shown(index)
             val fit = IntSize((part.width * scale).roundToInt(), (part.height * scale).roundToInt())
-            val here = x
-            val down =
-                if (tall * zoom < height) (height - part.height * scale * zoom) / 2 else -top.coerceAtMost(lowest)
             PageView(
                 reader,
                 index,
                 fit,
                 with(density) {
                     Modifier
-                        .offset { IntOffset(here.roundToInt(), down.roundToInt()) }
+                        .offset { IntOffset(place.left.roundToInt(), place.top.roundToInt()) }
                         .wideAt((fit.width * zoom).toDp(), (fit.height * zoom).toDp()) { 0 }
                 },
-                onTap,
-                onDouble = { at ->
-                    move(if (zoom > 1f) 1f / zoom else DOUBLE, Offset(at.x + here, at.y + down), Offset.Zero)
-                },
             )
-            x += part.width * scale * zoom
         }
     }
 }
