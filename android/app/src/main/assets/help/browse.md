@@ -33,7 +33,7 @@ A line at the foot of the screen shows what is being copied. Tap it for **Copies
 
 If a name is already taken, Ferry asks: **Keep Both**, **Replace** or **Skip**. **Do the same for the rest** answers for all.
 
-On mobile data Ferry asks before a large copy. Settings has the size, and how many files go at once.
+On mobile data Ferry asks before a large copy. **Files and Transfers** in Settings has the size, and how many files go at once.
 
 ## Two panes
 

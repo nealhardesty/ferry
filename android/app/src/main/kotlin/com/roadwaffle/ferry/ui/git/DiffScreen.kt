@@ -1,10 +1,8 @@
 package com.roadwaffle.ferry.ui.git
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
@@ -20,19 +18,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.ui.common.ADDED
+import com.roadwaffle.ferry.ui.common.LINE_TINT
+import com.roadwaffle.ferry.ui.common.LineRow
 import com.roadwaffle.ferry.ui.common.LoadModel
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.ProblemRow
+import com.roadwaffle.ferry.ui.common.REMOVED
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.words.lastName
 import uniffi.ferry_ffi.CompareStatus
@@ -222,49 +220,22 @@ private fun HunkTitle(hunk: RepoDiffHunk) =
         style = MaterialTheme.typography.labelMedium,
     )
 
-/** The sign says what the tint does, for whoever cannot tell the tints apart. */
 @Composable
 private fun Line(line: DiffLine) {
-    val added = line.kind == DiffLineKind.ADDED
-    val removed = line.kind == DiffLineKind.REMOVED
-    val tint =
-        when {
-            added -> Color(0xFF2E7D32).copy(alpha = TINT)
-            removed -> MaterialTheme.colorScheme.error.copy(alpha = TINT)
-            else -> Color.Transparent
+    val number = line.rightLine ?: line.leftLine
+    when (line.kind) {
+        DiffLineKind.ADDED -> {
+            val spoken = "${stringResource(R.string.git_line_added)}: ${line.text}"
+            LineRow(number, ADDED, line.text, Color(0xFF2E7D32).copy(alpha = LINE_TINT), spoken)
         }
-    val spoken =
-        when {
-            added -> "${stringResource(R.string.git_line_added)}: ${line.text}"
-            removed -> "${stringResource(R.string.git_line_removed)}: ${line.text}"
-            else -> line.text
+
+        DiffLineKind.REMOVED -> {
+            val spoken = "${stringResource(R.string.git_line_removed)}: ${line.text}"
+            LineRow(number, REMOVED, line.text, MaterialTheme.colorScheme.error.copy(alpha = LINE_TINT), spoken)
         }
-    val style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(tint)
-            .padding(end = 8.dp)
-            .semantics(mergeDescendants = true) { contentDescription = spoken },
-    ) {
-        Text(
-            (line.rightLine ?: line.leftLine)?.toString().orEmpty(),
-            Modifier.width(44.dp).padding(end = 6.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.End,
-            style = style,
-        )
-        Text(
-            when {
-                added -> "+"
-                removed -> "\u2212"
-                else -> " "
-            },
-            Modifier.width(14.dp),
-            style = style,
-        )
-        Text(line.text.trimEnd('\n', '\r'), Modifier.weight(1f), style = style)
+
+        DiffLineKind.UNCHANGED -> {
+            LineRow(number, " ", line.text, Color.Transparent, line.text)
+        }
     }
 }
-
-private const val TINT = 0.18f

@@ -4,25 +4,13 @@ import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
-import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.Note
-import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
-import com.roadwaffle.ferry.ui.syncs.OneOf
-import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
-import com.roadwaffle.ferry.words.problem
-import kotlinx.coroutines.launch
 
 /**
  * A setting with a few answers, each as the core keeps it: a number, a word in quotes, or `null` (SPEC §18).
@@ -82,43 +70,33 @@ private enum class FileSetting(
 
 private fun mebibytes(vararg sizes: Long) = sizes.map { "${it * 1024 * 1024}" }
 
-/** Copies and moves, and the small pictures of files. */
+/** Copies and moves, what Ferry remembers of what was opened, and the small pictures of files. */
 @Composable
-internal fun FileRows(
+fun FilesScreen(
     ferry: Ferry,
-    onProblem: (Problem) -> Unit,
+    onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var now by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var asks by remember { mutableStateOf<FileSetting?>(null) }
-    LaunchedEffect(Unit) { quietly { now = ferry.core.settings().associate { it.key to it.valueJson } } }
+    val settings = rememberSettings(ferry)
 
     @Composable
     fun Setting(setting: FileSetting) =
-        Row(
-            title = stringResource(setting.title),
-            icon = setting.icon,
-            detail = now[setting.key]?.let { setting.words(context, it) }.orEmpty(),
-            onClick = { asks = setting },
+        settings.Choice(
+            setting.key,
+            setting.title,
+            setting.icon,
+            setting.answers.map { it to setting.words(context, it) },
         )
-    SectionTitle(R.string.transfers_at_once)
-    Setting(FileSetting.ON_WIFI)
-    Setting(FileSetting.ON_MOBILE)
-    Setting(FileSetting.ASK_ABOVE)
-    Note(stringResource(R.string.transfers_note))
-    SectionTitle(R.string.thumbnails_title)
-    Setting(FileSetting.REMOTE)
-    Setting(FileSetting.ROOM)
-    Note(stringResource(R.string.thumbnails_note))
-    asks?.let { setting ->
-        val answers = setting.answers.map { it to setting.words(context, it) }
-        OneOf(setting.title, answers, now[setting.key], { asks = null }) { answer ->
-            scope.launch {
-                runCatching { ferry.core.setSettingJson(setting.key, answer) }
-                    .onSuccess { now = now + (setting.key to answer) }
-                    .onFailure { onProblem(it.problem()) }
-            }
-        }
+    SettingsPage(R.string.files_settings, "files", onBack) {
+        SectionTitle(R.string.transfers_at_once)
+        Setting(FileSetting.ON_WIFI)
+        Setting(FileSetting.ON_MOBILE)
+        Setting(FileSetting.ASK_ABOVE)
+        Note(stringResource(R.string.transfers_note))
+        RecentRows(settings)
+        SectionTitle(R.string.thumbnails_title)
+        Setting(FileSetting.REMOTE)
+        Setting(FileSetting.ROOM)
+        Note(stringResource(R.string.thumbnails_note))
     }
 }

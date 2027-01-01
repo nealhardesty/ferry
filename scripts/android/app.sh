@@ -14,6 +14,7 @@
 #   app.sh help-walk [APK]  every page of Help, its search and links; needs no server
 #   app.sh files-walk [APK] everyday work with files; needs no server
 #   app.sh syncs-walk [APK] one tap, previews and runs; the last step needs `make stores-up`
+#   app.sh settings-walk [APK] every screen of Settings; needs no server
 #   app.sh lock-walk [APK]  App Lock and a PIN; it sets a screen lock and clears it; needs no server
 #   app.sh drive-walk [APK] Google Drive in an emulator, against a stand-in for Google
 #   app.sh lint             formatting, then Android lint

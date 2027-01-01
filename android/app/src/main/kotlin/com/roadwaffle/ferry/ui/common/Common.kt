@@ -79,8 +79,15 @@ fun BackButton(
 fun SectionTitle(
     @StringRes text: Int,
     modifier: Modifier = Modifier,
+) = Heading(stringResource(text), modifier)
+
+/** The same, of a group that is named by what is in it. */
+@Composable
+fun Heading(
+    text: String,
+    modifier: Modifier = Modifier,
 ) = Text(
-    stringResource(text),
+    text,
     modifier
         .fillMaxWidth()
         .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp)

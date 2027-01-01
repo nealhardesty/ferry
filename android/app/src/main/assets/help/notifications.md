@@ -22,13 +22,13 @@ While something is syncing or being copied, a silent notification says how far i
 
 ## When a sync goes well
 
-Ferry says nothing, unless you ask it to. Switch on **Tell me when a background sync finishes**, in Settings.
+Ferry says nothing, unless you ask it to. Switch on **A Background Sync Finished**, in Settings under **Notifications**.
 
-## Switching them on and off
+## Choosing what you hear about
 
-Ferry asks for the permission when you first give a sync a schedule, not before. If you said no, **Notifications** in Settings opens Android's page for it.
+Ferry asks for the permission when you first give a sync a schedule, not before. If you said no, **Notifications** in Settings is where to change your mind.
 
-On that page Android lists three kinds, each with its own switch and sound: **Needs you**, **Syncing now** and **Finished**.
+There, under **Tell me when**, each kind has its own switch. **Sounds and more** opens Android's page for Ferry, where each kind has its own sound. A kind that is switched off on Android's page says so in Ferry, and a tap leads there.
 
 Switching notifications off changes nothing else. The sync's line in Ferry still says what happened, and **Syncs** shows how many need you.
 

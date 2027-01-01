@@ -152,10 +152,6 @@ class HelpPagesTest {
                 "Automatic",
                 "Tap the Edges to Turn",
                 "Scroll by Itself",
-                "Show as Text",
-                "Read Aloud",
-                "Save or Print Pages",
-                "Look at Both Versions",
             )
     }
 }

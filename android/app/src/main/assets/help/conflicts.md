@@ -27,7 +27,7 @@ The sync's screen then says how many conflicts it has. Tap that line for the lis
 - **Keep the Version in NAS** (the button has the name of your folder) keeps that one.
 - **Keep Both** puts one beside the other and removes nothing.
 
-**Look at Both Versions** shows the two next to each other before you choose.
+**Look at Both Versions** shows the two next to each other before you choose, and a text line by line. **Syncs** begins with the conflicts of every sync, while there are any.
 
 The version you do not keep goes to the sync's trash. If the sync has no trash, Ferry asks once more before it deletes.
 
@@ -42,7 +42,7 @@ The file stays where it is, and the rest is synced. The sync's screen lists it u
 What a sync removes or replaces goes to the sync's trash first, and stays there for 30 days.
 
 - Open the sync and choose **Trash**. Each item says which folder it was in, and when it will be deleted permanently.
-- **Put Back** returns a file to where it was. The next run treats it as a new file there. If something has that name by now, rename that first.
+- **Put Back** returns a file to where it was. The next run treats it as a new file there. If something has that name by now, rename that first. A day with several items can be put back at once.
 - **Empty…** deletes everything in it permanently.
 - **How It Syncs** sets how long it is kept, or switches it off. Without trash, what a run removes is deleted permanently.
 

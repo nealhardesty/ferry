@@ -24,7 +24,9 @@ import androidx.navigation.toRoute
 import androidx.navigationevent.NavigationEventDispatcher
 import com.roadwaffle.ferry.ui.AcknowledgementsRoute
 import com.roadwaffle.ferry.ui.AddLocationRoute
+import com.roadwaffle.ferry.ui.AllSyncsRoute
 import com.roadwaffle.ferry.ui.BrowseRoute
+import com.roadwaffle.ferry.ui.ConflictRoute
 import com.roadwaffle.ferry.ui.ConnectionFormRoute
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.DriveAccountRoute
@@ -446,7 +448,8 @@ class Shell(
 
         private fun Any.isPlace() =
             this is FolderRoute || this is SyncRoute || this is SyncsRoute || this is RecentsRoute ||
-                this is ReviewRoute || this is RunRoute || this is SyncListRoute || this is SearchRoute ||
+                this is ReviewRoute || this is RunRoute || this is SyncListRoute || this is ConflictRoute ||
+                this is AllSyncsRoute || this is SearchRoute ||
                 this is RepositoryRoute ||
                 this is ViewerRoute
 
