@@ -11,21 +11,20 @@
 
 **Test:** `make android-test`, and `make android-walk-pdf DEVICE=<serial>` (`ONLY=line,edges` for some of its steps).
 
-**Seams for text, speech and selection:**
+**How the three parts meet** (this one, [the words](pdf-words.md) and [the file](pdf-file.md)):
 
-- `PdfLooks(words = …)` is the place of Show as Text and its size; `reader.asText` and `showAsText(on)` keep it.
-- `PdfTouches(onHeld = …)` gets a finger held on anything that is no link. What a touch does is decided only there.
-- `reader.within { it.… }` asks Ferry's own reading of the file (`PdfFile`), one question at a time.
-- `reader.isSpoken` keeps the voice's time out of the person's pace.
+- `reader.inside` is Ferry's own reading of the file (`PdfFile`): chapters, pictures, links. It is `null` where it cannot
+  be read or counts its pages otherwise than the renderer. Then there are no chapters, no strokes and no time left in
+  the chapter, pictures turn dark with their page, and links come from the renderer. Everything else works.
+- `WordsLayer` lies over each page and selects a word that is held, except where `reader.linkAt` finds a link inside
+  the document: that one is for `PdfTouches.hold`, which shows the card. A held web link selects its words.
+- Two taps go to `fitColumn` first and then to zooming.
+- Show as Text and its size stand in Reading Options, by `PdfLooks(words = …)`. `TextPages` takes its paper from there.
+- `PdfReader.follow()` holds what must go on without a screen: the voice turns the pages, a vault that locks ends it,
+  and scrolling by itself and reading aloud end each other.
+- While it is read aloud, the time a page takes does not count for the time left.
 
-**Without `PdfFile`** (its `open` gives `null`) there are no chapters, no strokes, no time left, and pictures turn dark
-with their page. Everything else works. The walk says which steps it skipped for that.
-
-**Merging with Save or Print Pages** (pdf-file): both opened the `PdfFile`. Keep `inside` and `askedForPassword` of this
-side, from the other take `taking`, its menu entry and its sheet, and add its check `found.count == count` in `lookInside`.
-
-**Missing:** Notes Beside It (no editor on Android). The card for a link begins at the head of the page it leads to,
-since `PdfLink` does not say how far down it points.
+**Missing:** Notes Beside It (no editor on Android).
 
 **Surprises:** a `LazyColumn` page that is jumped to must stay "the page" until a finger moves it, since the last page
 never comes to the top.
