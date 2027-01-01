@@ -240,6 +240,50 @@ pub(crate) fn changed_one(changed: usize, table: &'static str, key: impl ToStrin
     }
 }
 
+/// What [`Db::update_account`] writes, inside a transaction.
+pub(crate) fn put_account(
+    tx: &Sqlite,
+    id: AccountId,
+    spec: &AccountSpec,
+    now: UnixMillis,
+) -> Result<Account> {
+    let n = tx.execute(
+        "UPDATE account SET kind = ?2, display_name = ?3, login = ?4, secret_ref = ?5, scopes = ?6, \
+         updated_at = ?7 WHERE id = ?1",
+        params![id, spec.kind, spec.display_name, spec.login, spec.secret_ref, AsJson(&spec.scopes), now],
+    )?;
+    changed_one(n, "account", id)?;
+    get_account(tx, id)
+}
+
+/// What [`Db::update_connection`] writes, inside a transaction.
+pub(crate) fn put_connection(
+    tx: &Sqlite,
+    id: ConnectionId,
+    spec: &ConnectionSpec,
+    now: UnixMillis,
+) -> Result<Connection> {
+    let n = tx
+        .execute(
+            "UPDATE connection SET kind = ?2, name = ?3, settings = ?4, secret_ref = ?5, account_id = ?6, \
+             home_address = ?7, away_address = ?8, updated_at = ?9 WHERE id = ?1",
+            params![
+                id,
+                spec.kind,
+                spec.name,
+                AsJson(&spec.settings),
+                spec.secret_ref,
+                spec.account_id,
+                spec.home_address,
+                spec.away_address,
+                now
+            ],
+        )
+        .map_err(|e| Error::from(e).on("connection"))?;
+    changed_one(n, "connection", id)?;
+    get_connection(tx, id)
+}
+
 /// Accounts.
 impl Db {
     /// Adds an account.
@@ -282,7 +326,8 @@ impl Db {
         })
     }
 
-    /// Replaces an account's definition.
+    /// Replaces an account's definition. Only for the same person's
+    /// account: see [`Db::redirect_account`].
     ///
     /// # Errors
     ///
@@ -293,15 +338,7 @@ impl Db {
         spec: &AccountSpec,
         now: UnixMillis,
     ) -> Result<Account> {
-        self.write(|tx| {
-            let n = tx.execute(
-                "UPDATE account SET kind = ?2, display_name = ?3, login = ?4, secret_ref = ?5, scopes = ?6, \
-                 updated_at = ?7 WHERE id = ?1",
-                params![id, spec.kind, spec.display_name, spec.login, spec.secret_ref, AsJson(&spec.scopes), now],
-            )?;
-            changed_one(n, "account", id)?;
-            get_account(tx, id)
-        })
+        self.write(|tx| put_account(tx, id, spec, now))
     }
 
     /// Records whether an account's sign-in still works.
@@ -414,7 +451,9 @@ impl Db {
         })
     }
 
-    /// Replaces a connection's definition. Its state is kept.
+    /// Replaces a connection's definition. Its state is kept. Only for a
+    /// change that cannot lead to another place: see
+    /// [`Db::redirect_connection`].
     ///
     /// # Errors
     ///
@@ -425,27 +464,7 @@ impl Db {
         spec: &ConnectionSpec,
         now: UnixMillis,
     ) -> Result<Connection> {
-        self.write(|tx| {
-            let n = tx
-                .execute(
-                    "UPDATE connection SET kind = ?2, name = ?3, settings = ?4, secret_ref = ?5, account_id = ?6, \
-                     home_address = ?7, away_address = ?8, updated_at = ?9 WHERE id = ?1",
-                    params![
-                        id,
-                        spec.kind,
-                        spec.name,
-                        AsJson(&spec.settings),
-                        spec.secret_ref,
-                        spec.account_id,
-                        spec.home_address,
-                        spec.away_address,
-                        now
-                    ],
-                )
-                .map_err(|e| Error::from(e).on("connection"))?;
-            changed_one(n, "connection", id)?;
-            get_connection(tx, id)
-        })
+        self.write(|tx| put_connection(tx, id, spec, now))
     }
 
     /// Records the outcome of talking to a connection. [`ConnectionState::Ok`]

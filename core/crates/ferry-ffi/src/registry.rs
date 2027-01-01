@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ferry_db::{ConnectionId, Location, LocationId, LocationKind, VaultId};
@@ -74,6 +75,10 @@ pub(crate) struct Registry {
     /// wrapped as the real backend would be: the four layers, and the
     /// watch that keeps the connection's state (`reach.rs`).
     stand_ins: Mutex<HashMap<i64, Arc<dyn Store>>>,
+    /// How often something that stores are built from changed. What was
+    /// begun before the last time is for the old place or the old sign-in,
+    /// and is not kept when it is ready.
+    changes: AtomicU64,
     /// What is known about reaching each connection (`reach.rs`).
     pub(crate) reach: crate::reach::Reach,
     /// The server of each SMB connection to all of a server's shares
@@ -136,8 +141,22 @@ impl Registry {
         locked(&self.stores).clear();
     }
 
+    /// How often something that stores are built from changed: read it
+    /// before reading the database, and give it back when keeping what was
+    /// built.
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
+    }
+
+    /// Says that something stores are built from changed. Before they are
+    /// dropped: one that is being built is then either dropped or not kept.
+    pub(crate) fn built_from_something_else(&self) {
+        self.changes.fetch_add(1, Ordering::AcqRel);
+    }
+
     /// Forgets everything built from one connection.
     pub(crate) fn forget_connection(&self, id: i64, locations: &[i64]) {
+        self.built_from_something_else();
         locked(&self.layers).remove(&id);
         #[cfg(feature = "smb")]
         locked(&self.smb_servers).remove(&id);
@@ -170,9 +189,16 @@ impl Registry {
         locked(&self.vaults).get(&id).cloned()
     }
 
-    /// Keeps a vault's handle.
-    pub(crate) fn keep_vault(&self, id: i64, vault: VaultStore) {
-        locked(&self.vaults).insert(id, vault);
+    /// Keeps a vault's handle, unlocked from a store that was asked for at
+    /// `as_of`. `false`, and nothing is kept, when what stores are built
+    /// from changed since.
+    pub(crate) fn keep_vault(&self, id: i64, vault: VaultStore, as_of: u64) -> bool {
+        let mut vaults = locked(&self.vaults);
+        let current = self.changes() == as_of;
+        if current {
+            vaults.insert(id, vault);
+        }
+        current
     }
 
     /// Locks and forgets one vault's handle.
@@ -234,6 +260,7 @@ impl Shared {
             if let Some(attached) = locked(&self.registry.attached).get(&location_id) {
                 return Ok(Arc::clone(attached));
             }
+            let as_of = self.registry.changes();
             let location = self.db.location(LocationId(location_id))?;
             if location.kind == LocationKind::Vault {
                 let vault_id = location.vault_id.ok_or_else(|| {
@@ -263,11 +290,18 @@ impl Shared {
             if let Some(store) = locked(&self.registry.stores).get(&location_id) {
                 return Ok(Arc::clone(store));
             }
-            let store = self.open_location(&location).await?;
-            // Two callers may have built it at once; the first one kept is
-            // the one everybody gets.
-            let mut stores = locked(&self.registry.stores);
-            Ok(Arc::clone(stores.entry(location_id).or_insert(store)))
+            let store = self.open_location(&location, as_of).await?;
+            {
+                let mut stores = locked(&self.registry.stores);
+                if self.registry.changes() == as_of {
+                    // Two callers may have built it at once; the first one
+                    // kept is the one everybody gets.
+                    return Ok(Arc::clone(stores.entry(location_id).or_insert(store)));
+                }
+            }
+            // Its connection was changed meanwhile: this may be the old
+            // place.
+            self.store(location_id).await
         })
     }
 
@@ -320,7 +354,11 @@ impl Shared {
     }
 
     /// Builds the store of a location that is not the inside of a vault.
-    async fn open_location(&self, location: &Location) -> Result<Arc<dyn Store>, FerryError> {
+    async fn open_location(
+        &self,
+        location: &Location,
+        as_of: u64,
+    ) -> Result<Arc<dyn Store>, FerryError> {
         let probed: Option<Abilities> = location.abilities.as_ref().and_then(abilities::from_json);
         match location.kind {
             LocationKind::Device => {
@@ -346,7 +384,7 @@ impl Shared {
                 let backend = match stand_in {
                     Some(backend) => backend,
                     None => self
-                        .backend_of(&connection, location, probed)
+                        .backend_of(&connection, location, probed, as_of)
                         .await
                         // A password the secret store has lost, a Drive
                         // sign-in that cannot be renewed: said by opening,
@@ -381,7 +419,11 @@ impl Shared {
         connection: &ferry_db::Connection,
         location: &Location,
         probed: Option<Abilities>,
+        as_of: u64,
     ) -> Result<Arc<dyn Store>, FerryError> {
+        // Only these two keep a server of their own.
+        #[cfg(not(any(feature = "smb", feature = "ssh")))]
+        let _ = as_of;
         let secret = self.connection_secret(connection).await?;
         let root = crate::convert::rel_path(&location.root_path)?;
         let settings = backends::settings_of(connection)?;
@@ -390,12 +432,12 @@ impl Shared {
         if let ConnectionSettings::Smb { smb } = &settings
             && backends::smb_all_shares(smb)
         {
-            let server = self.smb_server(connection.id.0, smb, secret)?;
+            let server = self.smb_server(connection.id.0, smb, secret, as_of)?;
             return Ok(backends::smb_on_server(&server, &root, probed));
         }
         #[cfg(feature = "ssh")]
         if let ConnectionSettings::Ssh { ssh } = &settings {
-            let server = self.ssh_server(connection.id.0, ssh, secret)?;
+            let server = self.ssh_server(connection.id.0, ssh, secret, as_of)?;
             return Ok(backends::ssh_on_server(&server, &root, probed));
         }
         self.open_backend(&settings, secret, account, &root, probed)
@@ -410,15 +452,17 @@ impl Shared {
         connection_id: i64,
         smb: &crate::connections::SmbSettings,
         secret: Option<Zeroizing<String>>,
+        as_of: u64,
     ) -> Result<ferry_store::backend::smb::SmbServer, FerryError> {
         if let Some(server) = locked(&self.registry.smb_servers).get(&connection_id) {
             return Ok(server.clone());
         }
         let server = backends::smb_server(smb, secret)?;
-        Ok(locked(&self.registry.smb_servers)
-            .entry(connection_id)
-            .or_insert(server)
-            .clone())
+        let mut servers = locked(&self.registry.smb_servers);
+        if self.registry.changes() != as_of {
+            return Ok(server);
+        }
+        Ok(servers.entry(connection_id).or_insert(server).clone())
     }
 
     /// The computer of an SSH connection: the one every location and every
@@ -429,15 +473,17 @@ impl Shared {
         connection_id: i64,
         ssh: &crate::ssh::SshSettings,
         secret: Option<Zeroizing<String>>,
+        as_of: u64,
     ) -> Result<ferry_store::backend::ssh::SshServer, FerryError> {
         if let Some(server) = self.ssh_server_in_use(connection_id) {
             return Ok(server);
         }
         let server = backends::ssh_server(ssh, secret)?;
-        Ok(locked(&self.registry.ssh_servers)
-            .entry(connection_id)
-            .or_insert(server)
-            .clone())
+        let mut servers = locked(&self.registry.ssh_servers);
+        if self.registry.changes() != as_of {
+            return Ok(server);
+        }
+        Ok(servers.entry(connection_id).or_insert(server).clone())
     }
 
     /// The computer of an SSH connection, if anything has used it since the
@@ -463,6 +509,7 @@ impl Shared {
         &self,
         connection_id: i64,
     ) -> Result<ferry_store::backend::ssh::SshServer, FerryError> {
+        let as_of = self.registry.changes();
         let ssh = self.ssh_settings_of(connection_id)?;
         let connection = self.db.connection(ferry_db::ConnectionId(connection_id))?;
         if self.tailscale_off(&connection) == Some(backends::Tailnet::Only) {
@@ -472,7 +519,7 @@ impl Shared {
             return Ok(server);
         }
         let secret = self.connection_secret(&connection).await?;
-        self.ssh_server(connection_id, &ssh, secret)
+        self.ssh_server(connection_id, &ssh, secret, as_of)
     }
 
     /// The backend for a connection's settings: a Drive through its
@@ -564,6 +611,7 @@ impl Shared {
             self.bus.emit(Event::VaultUnlocked { vault_id });
             return Ok(existing);
         }
+        let as_of = self.registry.changes();
         let backing = self.vault_backing(vault_id).await?;
         let options = VaultOptions {
             undecryptable: if skip_undecryptable {
@@ -578,7 +626,11 @@ impl Shared {
         // A handle of the other kind, if there was one, is locked now:
         // whoever held it asks again and gets this one.
         self.registry.drop_vault(vault_id);
-        self.registry.keep_vault(vault_id, vault.clone());
+        if !self.registry.keep_vault(vault_id, vault.clone(), as_of) {
+            // Its storage was led elsewhere meanwhile: not this vault.
+            vault.lock();
+            return Box::pin(self.unlock_vault(vault_id, password, skip_undecryptable)).await;
+        }
         self.bus.emit(Event::VaultUnlocked { vault_id });
         Ok(vault)
     }

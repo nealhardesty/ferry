@@ -251,6 +251,7 @@ impl Shared {
         #[cfg(feature = "smb")]
         if self.is_all_shares_top(id) {
             let path = rel_path(path)?;
+            let as_of = self.registry.changes();
             let location = self.db.location(LocationId(id))?;
             if let (Some(share), Some(connection)) =
                 (path.segments().next(), location.connection_id)
@@ -260,7 +261,7 @@ impl Shared {
                     crate::backends::settings_of(&connection)?
                 {
                     let secret = self.connection_secret(&connection).await?;
-                    let server = self.smb_server(connection.id.0, &smb, secret)?;
+                    let server = self.smb_server(connection.id.0, &smb, secret, as_of)?;
                     let side = server.share_store(share, ferry_store::RelPath::root());
                     return Ok(ferry_store::Store::usage(&side).await?);
                 }
