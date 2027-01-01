@@ -613,13 +613,26 @@ def under_way() -> None:
     at("Page 4 of 12")
     walk.go_back()
     see("Continue Reading")
-    press(walk.top_button("More"))
+    continues()
+    wait("its picture to go", lambda: kept_pictures() == 0)
+    recents()
+    wait("the group to go", lambda: (now := nodes()) and any(words(n) == "Files" for n in now) and not any(words(n) == "Continue Reading" for n in now))
+    continues()
+    recents()
+    see("Continue Reading")
+
+
+def continues() -> None:
+    """Its switch in Settings."""
+    walk.tab("Settings")
+    for _ in range(4):
+        if any(words(n) == "Files and Transfers" for n in nodes()):
+            break
+        walk.go_back()
+    walk.reach("Files and Transfers")
+    walk.reach("Continue Reading")
+    picture("18-settings")
     time.sleep(1)
-    picture("18-recents-menu")
-    tap("Continue Reading", last=True)
-    wait("the group to go", lambda: kept_pictures() == 0)
-    tap("Continue Reading", last=True)
-    walk.go_back()
 
 
 def recents() -> None:

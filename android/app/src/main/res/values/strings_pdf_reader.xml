@@ -25,8 +25,6 @@
     <string name="reading_go_there">Go There</string>
     <string name="reading_continue">Continue Reading</string>
     <string name="reading_percent">%1$d %%</string>
-    <string name="recents_files">Files</string>
-    <string name="recents_folders">Folders</string>
     <string name="recents_remove">Remove from Recents</string>
     <string name="recents_gone">That is no longer there</string>
 </resources>

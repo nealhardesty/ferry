@@ -1,0 +1,56 @@
+# Opening files
+
+*What Ferry shows itself, and everything about reading a PDF.*
+
+Tap a file and Ferry shows it, wherever it is. Swipe sideways for the next file in the folder.
+
+| Kind | What Ferry does |
+|---|---|
+| Pictures | Shows them, and zooms in |
+| Films and sound | Plays them from where they are, without copying them first |
+| PDF | Opens its reader, see below |
+| Markdown and HTML | Shows the page. **Source** shows the text it is made of |
+| Text and code | Shows the text |
+
+Anything else opens in another app. **Open in Another App** is there for every file.
+
+A web page from a file cannot reach the internet and runs no scripts. **What This Page May Do** allows either, for that file.
+
+> **Note:** Ferry cannot change a text file yet. Open it in another app to edit it.
+
+## Reading a PDF
+
+Tap the page to hide everything else, and tap again to bring it back. Tap the page number to go to a page. The file itself is never changed.
+
+- **Contents** has the small pages and your bookmarks. Android does not give Ferry a document's own table of contents.
+- **Find in Document** looks for words. It needs Android 15, or an older Android that Google Play has updated.
+- **Add Bookmark** keeps the page you are at.
+- After a jump, **Back to Page 12** takes you back.
+- A PDF with a password asks for it each time. Ferry does not keep it.
+- **Next File** and **Previous File** go through the folder.
+
+Ferry remembers the page, the layout and the margins for each document.
+
+### Reading Options
+
+**Reading Options** has how the pages look.
+
+- **Page Layout**: **Continuous Scroll**, **One Page**, **Two Pages**, or **Two Pages, Title Page Alone**, as in a printed book. Two pages stand side by side only where there is room.
+- **Paper**, for every document: **White**, **Sepia**, **Gray**, **Black**, or **Automatic**, which is black when the phone is dark.
+- **Trim Margins** cuts off the empty edge, so that the text is larger.
+- **Right to Left** is for books read that way.
+- **Tap the Edges to Turn** turns the page with a tap at its edge.
+- **Scroll by Itself** moves the page on slowly. A finger on the page holds it.
+- **Show as Text** shows the words without the page, in the size you like.
+
+### Continue Reading
+
+**Recents** begins with the documents you have begun and not finished. A tap opens the page you were at. Nothing from a vault is listed.
+
+### Read Aloud
+
+**Read Aloud** speaks the document from the page you are at, with the phone's own voices. It goes on with the screen off. Leaving the document ends it.
+
+### Save or print some pages
+
+**Save or Print Pages** takes the pages you name, such as `3, 8-12`. It makes a new PDF beside the document, or prints them. It never writes over a file.

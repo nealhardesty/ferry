@@ -43,9 +43,9 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 13 | App Lock, and fingerprint or face for vaults | L | **Done** 2026-12-30. Not tried with a real finger or face |
 | 14 | Drag and drop | M | **Done** 2026-12-29 between folders, panes and locations; out to other apps 2026-12-30. Neither files from another app nor files to one: tried |
 | 15 | Path bar, the "last known contents" banner with Try Again, the folder's count and free space | S | **Done** 2027-01-01 |
-| 16 | Settings: appearance, recents, vault locking, each notification, device name | M | Most of iOS's settings have no screen on Android. Transfers and thumbnails have, since 2026-12-30 |
-| 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | Conflicts are rare, and choosing blind is risky |
-| 18 | Help | M | The 18 pages are Markdown already. Each needs an Android reading |
+| 16 | Settings: appearance, recents, vault locking, each notification, device name | M | **Done** 2027-01-01 |
+| 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | **Done** 2027-01-01 |
+| 18 | Help | M | **Done** 2027-01-01, with pages of its own |
 | 19 | Servers found on the network, a server's own certificate, connection details | M | A NAS with its own certificate cannot be used over WebDAV |
 | 20 | SD cards and USB drives | M | Only the main storage is offered |
 | 21 | Slideshow and Tree views | M | After Icons |
@@ -323,27 +323,27 @@ file and by its words, not read line by line or run.
 
 | Setting or screen | iOS/iPadOS | Android: `ui/settings/SettingsScreen.kt` | Size | Rank |
 |---|---|---|---|---|
-| Device name, used in conflict copies | Yes | None | S | 16 |
-| Theme: system, light, dark | Yes | Follows the phone | S | 16 |
+| Device name, used in conflict copies | Yes | `runtime/Device.kt`; at first the maker and model | – | Same |
+| Theme: system, light, dark | Yes | `ui/settings/AppearanceScreen.kt` | – | Same |
 | Accent color | Eleven, or the system's | The wallpaper's colors | – | Differs by platform |
-| Default view, icon size, folders first, hidden files | Yes | None | S | 4 |
+| Default view, icon size, folders first, hidden files | Yes | `ui/settings/AppearanceScreen.kt` | – | Same |
 | Decorative Animations | Yes | None, and nothing to switch off | – | 23 |
 | Ask before large transfers on mobile data | Yes | `TransferQuestions` in `ui/transfers/TransfersScreen.kt`; `ui/settings/FileRows.kt` | – | Same |
 | Transfers at once | Yes | `ui/settings/FileRows.kt` | – | Same |
 | Remote thumbnails | Yes | `ui/settings/FileRows.kt` | – | Same |
 | Thumbnail cache size | Yes | `ui/settings/FileRows.kt` | – | Same |
-| Keep recents, how many | Yes | None | S | 16 |
-| Show Vaults' Encrypted Files | Yes | None. *Not checked* whether any would be listed | S | Later |
+| Keep recents, how many | Yes. What was listed before is still shown once switched off | `ui/settings/RecentRows.kt`. Hidden at once | S | *iOS* |
+| Show Vaults' Encrypted Files | Yes | Not needed: the list of places leaves those out | – | Platform |
 | One-Tap Sync | Yes | Yes | – | Same |
 | Lock vaults after; Lock All Vaults Now | Yes | `ui/settings/SecurityScreen.kt` | – | Same |
-| Notifications: overdue, approval, conflicts, failed, locked vault | A switch for each | Android's own page for Ferry; one group for all of these | S | 16 |
+| Notifications: overdue, approval, conflicts, failed, locked vault | A switch for each | `ui/settings/NotificationsScreen.kt`: a switch and a channel of Android for each | – | Same |
 | Notification when a background sync finishes | Yes | Yes | – | Same |
 | Locations and connections | `PlacesView.swift` | Connections, to open and to remove. No locations | S | 19 |
 | Git and GitHub | Yes | Yes | – | Same |
 | Files access, running while asleep | – | Yes | – | Platform |
 | App Lock: biometrics, passcode or PIN, lock after, blank in the app switcher | `Features/AppLock/` | `runtime/AppLock.kt`, `ui/lock/` | – | Same |
 | Welcome | Three steps. `Features/Welcome/` | None. Opens on Browse, which asks for files access | M | 23 |
-| Help: 18 pages, search, links from screens | `Features/Handbook/` | None | M | 18 |
+| Help: 18 pages, search, links from screens | `Features/Handbook/` | `ui/help/`, `assets/help/`. Also links from a page to a screen, and a page opened at the words that were found | S | *iOS*, later |
 | Background Activity | `Features/Diagnostics/BackgroundRunsView.swift` | None | M | 23 |
 | Self-test, database check, log, diagnostic report | `Features/Diagnostics/`, `DiagnosticsView.swift` | None | M | 23 |
 | Export the configuration (no import on either) | `DatabaseSection.swift` | None | S | 23 |

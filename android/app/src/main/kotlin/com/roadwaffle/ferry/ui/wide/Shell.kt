@@ -24,7 +24,9 @@ import androidx.navigation.toRoute
 import androidx.navigationevent.NavigationEventDispatcher
 import com.roadwaffle.ferry.ui.AcknowledgementsRoute
 import com.roadwaffle.ferry.ui.AddLocationRoute
+import com.roadwaffle.ferry.ui.AllSyncsRoute
 import com.roadwaffle.ferry.ui.BrowseRoute
+import com.roadwaffle.ferry.ui.ConflictRoute
 import com.roadwaffle.ferry.ui.ConnectionFormRoute
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.DriveAccountRoute
@@ -52,6 +54,8 @@ import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
 import com.roadwaffle.ferry.ui.git.GitHubSignInRoute
 import com.roadwaffle.ferry.ui.git.GitSettingsRoute
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
+import com.roadwaffle.ferry.ui.help.HelpPageRoute
+import com.roadwaffle.ferry.ui.help.HelpRoute
 import kotlinx.serialization.Serializable
 
 /** The bottom of the stack of short tasks: none is open. */
@@ -379,9 +383,9 @@ class Shell(
 
     private fun isBrowsing(main: NavHostController) = fact(main.currentBackStackEntry)?.place is Place.Folder
 
-    /** Settings is a place on a phone and a card beside the sidebar. */
+    /** Settings is a place on a phone and a card beside the sidebar. A page opened from it stays when the phone is unfolded. */
     fun openSettings() {
-        if (tasks.currentBackStackEntry?.on<SettingsRoute>() != true) tasks.navigate(SettingsRoute)
+        if (tasks.currentBackStackEntry?.on<NoTaskRoute>() == true) tasks.navigate(SettingsRoute)
     }
 
     fun closeTasks() {
@@ -444,7 +448,8 @@ class Shell(
 
         private fun Any.isPlace() =
             this is FolderRoute || this is SyncRoute || this is SyncsRoute || this is RecentsRoute ||
-                this is ReviewRoute || this is RunRoute || this is SyncListRoute || this is SearchRoute ||
+                this is ReviewRoute || this is RunRoute || this is SyncListRoute || this is ConflictRoute ||
+                this is AllSyncsRoute || this is SearchRoute ||
                 this is RepositoryRoute ||
                 this is ViewerRoute
 
@@ -455,7 +460,8 @@ class Shell(
                 this is DriveSetupRoute || this is DriveAccountRoute || this is AddRepositoryRoute ||
                 this is GitHubSignInRoute || this is GitSettingsRoute || this is QuickSyncRoute ||
                 this is SecurityRoute || this is PinRoute || this is VaultSettingsRoute ||
-                this is AcknowledgementsRoute || this is LicenceRoute
+                this is AcknowledgementsRoute || this is LicenceRoute ||
+                this is HelpRoute || this is HelpPageRoute
 
         internal fun textsOf(facts: Map<String, Fact>): List<String> =
             facts.entries.flatMap { (id, fact) -> listOf(id, fact.place.text, fact.root.toString()) }

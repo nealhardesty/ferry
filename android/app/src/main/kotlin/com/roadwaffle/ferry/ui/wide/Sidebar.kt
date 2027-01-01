@@ -104,7 +104,9 @@ fun Sidebar(
     val entry by shell.place.controller.currentBackStackEntryAsState()
     val marked = Marked.of(shell.fact(entry)?.place, places.favourites)
     // Asked again when another folder opens; its visit is written down a moment after.
-    val recent by produceState(emptyList<RecentPlace>(), places, entry?.id) {
+    val settings by ferry.settings.state.collectAsStateWithLifecycle()
+    val kept = settings.values.filterKeys { it.startsWith("recents.") }
+    val recent by produceState(emptyList<RecentPlace>(), places, entry?.id, kept) {
         value = recentFolders(ferry) ?: value
         delay(RECENT_SETTLES_MS)
         value = recentFolders(ferry) ?: value
@@ -209,7 +211,7 @@ fun PanesButton(shell: Shell) =
     ) { if (shell.two) shell.other(shell.active)?.let(shell::close) else shell.openOther(shell.active) }
 
 private suspend fun recentFolders(ferry: Ferry): List<RecentPlace>? =
-    runCatching { ferry.core.recents(true, RECENTS) }.getOrNull()
+    runCatching { ferry.settings.recents(true, RECENTS) }.getOrNull()
 
 private const val RECENTS = 6u
 private const val RECENT_SETTLES_MS = 700L

@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.viewers.pdf
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.roadwaffle.ferry.runtime.Keys
 import com.roadwaffle.ferry.runtime.quietly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,7 @@ internal class ReadingCaches(
     private fun isAsked(event: Event) =
         when (event) {
             is Event.FolderChanged, is Event.DefinitionsChanged, is Event.Missed -> true
-            is Event.SettingChanged -> event.key.startsWith("recents.") || event.key == CONTINUE
+            is Event.SettingChanged -> event.key.startsWith("recents.") || event.key == Keys.CONTINUE_READING
             else -> false
         }
 
@@ -98,7 +99,6 @@ internal class ReadingCaches(
 
         /** The longer side of a picture, in dots: as large as it is shown on the sharpest screen. */
         const val SIDE = 288
-        const val CONTINUE = "reading.continue"
         private const val QUALITY = 80
         private const val A_MOMENT_MS = 300L
 

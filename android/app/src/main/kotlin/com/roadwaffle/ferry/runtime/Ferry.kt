@@ -9,6 +9,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
@@ -20,7 +22,7 @@ import java.util.TimeZone
 
 /** The running core and what is made once beside it. Every screen is given this. */
 class Ferry(
-    context: Context,
+    private val context: Context,
     private val live: Core,
     val folders: AppFolders,
     private val scope: CoroutineScope,
@@ -36,6 +38,7 @@ class Ferry(
     @Keep
     private var subscription: EventSubscription? = null
 
+    val settings = SettingsStore(core, events, scope)
     val lock = AppLock(core, scope, PhoneOwner(context))
     val device = DeviceMonitor(context) { live.reportEnvironment(it) }
     private val storage = PhoneStorage(context)
@@ -79,6 +82,14 @@ class Ferry(
                 },
             )
         scope.launch { lock.begin() }
+        settings.begin()
+        scope.launch {
+            settings.state
+                .mapNotNull { it.text(Keys.THEME) }
+                .distinctUntilChanged()
+                .collect(context::wear)
+        }
+        launch { settings.fill(Keys.DEVICE_NAME, modelName()) }
         device.begin()
         thumbnails.begin()
         places.begin()

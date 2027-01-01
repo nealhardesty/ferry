@@ -62,9 +62,11 @@ def begin() -> None:
     wait("the files of the last walk to go", gone)
     shell("settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no")
     walk.fresh_install()
-    shell(f"mkdir -p {HOME}")
+    # Just after a folder went, Android's shared storage may still refuse it.
+    wait("the folder for the documents", lambda: shell(f"mkdir -p {HOME}; ls -d {HOME} 2>/dev/null").strip() == HOME)
     put("book.pdf", document())
     put("locked.pdf", document(5, PASSWORD))
+    wait("the documents", lambda: len(shell(f"ls {HOME}").split()) == 2)
     walk.allow_files()
 
 

@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.Keys
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
@@ -51,7 +51,6 @@ import com.roadwaffle.ferry.words.ago
 import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.parentPath
 import kotlinx.coroutines.launch
-import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.FerryException
 import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.LocationKind
@@ -87,7 +86,7 @@ fun RecentsScreen(
         var underWay = emptyList<ReadingUnderWay>()
         var recents = emptyList<RecentPlace>()
         quietly { underWay = ferry.core.readingUnderWay(ReadingCaches.LISTED) }
-        quietly { recents = ferry.core.recents(null, LIMIT) }
+        quietly { recents = ferry.settings.recents(null, LIMIT) }
         lists = RecentsLists(underWay, recents.filter { !it.isFolder }, recents.filter { it.isFolder })
     }
 
@@ -121,10 +120,9 @@ fun RecentsScreen(
             ferry.core.removeRecent(place.locationId, place.path)
             ferry.core.removeReadingUnderWay(place.locationId, place.path)
         }
-    LaunchedEffect(places, news) { load() }
-    LaunchedEffect(Unit) {
-        ferry.events.collect { if (it is Event.SettingChanged && it.key == ReadingCaches.CONTINUE) load() }
-    }
+    val settings by ferry.settings.state.collectAsStateWithLifecycle()
+    val kept = settings.values.filterKeys { it.startsWith("recents.") || it == Keys.CONTINUE_READING }
+    LaunchedEffect(places, news, kept) { load() }
     val now = lists
     Scaffold(
         topBar = {
@@ -137,16 +135,20 @@ fun RecentsScreen(
                             change { ferry.core.clearRecents() }
                         }
                     }
-                    Box {
-                        var menu by remember { mutableStateOf(false) }
-                        SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
-                        DropdownMenu(menu, { menu = false }) { ContinueReadingSwitch(ferry, Modifier.width(280.dp)) }
-                    }
                 },
             )
         },
     ) { padding ->
         if (now == null) return@Scaffold
+        if (now.isEmpty && settings.loaded && !settings.isOn(Keys.RECENTS)) {
+            return@Scaffold EmptyState(
+                R.drawable.ic_history,
+                stringResource(R.string.recents_off),
+                stringResource(R.string.recents_off_advice),
+                Modifier.padding(padding),
+                stringResource(R.string.recents_keep),
+            ) { ferry.launch { ferry.settings.set(Keys.RECENTS, "true") } }
+        }
         if (now.isEmpty) {
             return@Scaffold EmptyState(
                 R.drawable.ic_history,
@@ -294,4 +296,5 @@ private fun LazyItemScope.Removable(
     }
 }
 
-private const val LIMIT = 50u
+/** The most files and folders that Settings can keep, together. */
+private const val LIMIT = 150u

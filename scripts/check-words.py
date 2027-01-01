@@ -8,7 +8,7 @@ and this script fails when one of them is found in:
 1. the keys of the app's string catalogues (apple/**/Localizable.xcstrings):
    the English text is the key, so the keys are every string the app, the
    share extension and the widget can show;
-2. the Help pages (apple/Ferry/Features/Handbook/Pages/*.md);
+2. the Help pages (apple/Ferry/Features/Handbook/Pages/*.md, android/app/src/main/assets/help/*.md);
 3. README.md and docs/guides/ (Markdown and HTML);
 4. the Android app's strings (android/app/src/main/res/values/strings*.xml).
 
@@ -36,7 +36,7 @@ CATALOGUES = [
     "apple/FerryShare/Localizable.xcstrings",
     "apple/FerryWidgets/Localizable.xcstrings",
 ]
-PAGES = "apple/Ferry/Features/Handbook/Pages"
+PAGES = ["apple/Ferry/Features/Handbook/Pages", "android/app/src/main/assets/help"]
 PROSE = ["README.md", "docs/guides"]
 ANDROID = "android/app/src/main/res/values"
 # In README the section that defines the working words has to name them.
@@ -126,7 +126,8 @@ def read(path: Path) -> list[tuple[str, str]]:
 
 def everything(root: Path) -> list[Path]:
     files = [root / name for name in CATALOGUES] + sorted((root / ANDROID).glob("strings*.xml"))
-    files += sorted((root / PAGES).glob("*.md"))
+    for folder in PAGES:
+        files += sorted((root / folder).glob("*.md"))
     for name in PROSE:
         path = root / name
         files += sorted(p for p in path.rglob("*") if p.suffix in (".md", ".html")) if path.is_dir() else [path]

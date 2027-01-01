@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Conflicts: the list, and one on its own screen (SPEC §6.7) -->
+    <string name="conflicts_title">Conflicts</string>
+    <string name="conflicts_look">Look at Them</string>
+    <string name="conflicts_line">Files Ferry will not decide about by itself</string>
+    <string name="conflicts_safe">Both versions are safe. Choose which to keep.</string>
+    <string name="conflicts_none">Nothing to resolve</string>
+    <string name="conflicts_none_body">When a file changes in both folders, Ferry keeps both versions by itself. Only what it cannot resolve waits here: a file in a mirror that Ferry did not put there, a file against a folder, or an empty file that would replace a full one.</string>
+    <string name="conflicts_resolved">Resolved</string>
+    <string name="conflicts_resolved_note">Resolved conflicts are listed for 30 days.</string>
+    <string name="conflict_title">Conflict</string>
+    <string name="conflict_resolved">This conflict is resolved</string>
+    <string name="conflict_resolved_body">Nothing is left to resolve here.</string>
+    <string name="conflict_compare">Compare the Two Versions</string>
+    <string name="conflict_look">Look at Both Versions</string>
+    <string name="conflict_what">What to Keep</string>
+    <string name="conflict_keep">Keep the Version in %1$s</string>
+    <string name="conflict_both">Keep Both</string>
+    <string name="conflict_newer">Newer</string>
+    <string name="conflict_when">Changed %1$s</string>
+    <string name="conflict_open">Open the version in %1$s</string>
+    <string name="conflict_begins">How it begins: %1$s</string>
+    <string name="conflict_folder">A folder</string>
+    <string name="conflict_no_file">No file here</string>
+    <string name="conflict_empty">Empty (0 bytes)</string>
+    <string name="conflict_both_changed">Changed in both folders</string>
+    <string name="conflict_both_changed_why">Both %1$s and %2$s changed this file since they last agreed.</string>
+    <string name="conflict_unknown">A file Ferry did not put there</string>
+    <string name="conflict_unknown_why">%1$s is a mirror of %2$s, and it holds this file, which Ferry never copied there. A mirror would remove it, so Ferry kept it and is asking.</string>
+    <string name="conflict_emptied">An empty file would replace this</string>
+    <string name="conflict_emptied_why">One folder now holds an empty file where the other has content. That usually means a write failed somewhere, so Ferry replaced nothing.</string>
+    <string name="conflict_type">A file in one folder, a folder in the other</string>
+    <string name="conflict_type_why">This name is a file in one folder and a folder in the other, and both changed.</string>
+    <string name="conflict_kept">Kept the version from %1$s</string>
+    <string name="conflict_kept_both">Kept both</string>
+    <string name="conflict_gone">The files are gone</string>
+    <string name="conflict_copy">The other version is “%1$s”.</string>
+    <string name="conflict_only_both">A folder is involved, so only Keep Both is offered: one is renamed beside the other and nothing is removed.</string>
+    <string name="conflict_one_way">The version you do not keep goes to trash. This sync never changes %1$s, so keeping the version in %2$s stops syncing this file, as it is.</string>
+    <string name="conflict_one_way_no_trash">This sync keeps no trash: if you keep the version in %1$s, the other is deleted permanently. This sync never changes %1$s, so keeping the version in %2$s stops syncing this file, as it is.</string>
+    <string name="conflict_no_trash">This sync keeps no trash: the version you do not keep is deleted permanently. Keep Both renames one beside the other and deletes nothing.</string>
+    <plurals name="conflict_trash">
+        <item quantity="one">The version you do not keep goes to trash, where it stays for %1$d day. Keep Both renames one beside the other.</item>
+        <item quantity="other">The version you do not keep goes to trash, where it stays for %1$d days. Keep Both renames one beside the other.</item>
+    </plurals>
+    <string name="conflict_delete_title">Delete the other version of “%1$s”?</string>
+    <string name="conflict_delete_body">This sync keeps no trash, so the version you do not keep is deleted permanently. Keep Both deletes nothing.</string>
+    <string name="conflict_delete">Keep This One and Delete the Other</string>
+    <string name="conflict_changed">The files changed while you were deciding.</string>
+    <string name="conflict_changed_advice">Nothing was done. The next run looks at them again, and asks again if it still has to.</string>
+    <string name="conflict_skipping">This cannot be resolved now.</string>
+    <string name="conflict_skipping_why">A vault of this sync is unlocked skipping damaged files. A file that is skipped looks deleted, so nothing is deleted permanently while the vault is open this way. Lock the vault, then unlock it without skipping.</string>
+
+    <!-- Two versions of a text, line by line -->
+    <string name="compare_title">Line by Line</string>
+    <string name="compare_working">Comparing the two versions…</string>
+    <string name="compare_failed">The two versions could not be compared.</string>
+    <string name="compare_large">These versions are too large to compare line by line (over 1 MB). Open each to read it.</string>
+    <string name="compare_not_text">One of these versions is not text, so there are no lines to compare. Open each to see it.</string>
+    <string name="compare_same">The two versions have the same text.</string>
+    <string name="compare_endings">The two versions have the same text. They differ only in how their lines end.</string>
+    <string name="compare_coarse">These versions differ a great deal. They were compared in blocks, so more lines may be marked than changed.</string>
+    <string name="compare_only_line">Only in %1$s: %2$s</string>
+    <string name="compare_empty_line">An empty line</string>
+    <string name="compare_show">Show them</string>
+    <plurals name="compare_only">
+        <item quantity="one">%1$d line only in %2$s</item>
+        <item quantity="other">%1$d lines only in %2$s</item>
+    </plurals>
+    <plurals name="compare_same_lines">
+        <item quantity="one">%1$d line the same</item>
+        <item quantity="other">%1$d lines the same</item>
+    </plurals>
+
+    <!-- Problems of every sync, and the way to a file that has one -->
+    <plurals name="problems_all">
+        <item quantity="one">%1$d file Ferry could not copy</item>
+        <item quantity="other">%1$d files Ferry could not copy</item>
+    </plurals>
+    <string name="problems_all_line">Each is still where it was. See why, and what to do.</string>
+    <string name="problems_folder">Show Its Folder</string>
+    <string name="problems_folder_of">Show the folder of %1$s</string>
+    <string name="problems_in">In %1$s · first seen %2$s · %3$s</string>
+    <string name="problems_seen">First seen %1$s · %2$s</string>
+    <string name="problems_more">And more. The first %1$d are listed.</string>
+
+    <!-- A sync’s trash, day by day -->
+    <string name="trash_in">was in %1$s</string>
+    <string name="trash_back_of">Put back %1$s</string>
+    <string name="trash_skipping">The trash cannot be emptied now. Putting a file back still works.</string>
+    <plurals name="trash_back_all">
+        <item quantity="one">Put Back %1$d Item of This Day</item>
+        <item quantity="other">Put Back All %1$d Items of This Day</item>
+    </plurals>
+    <plurals name="trash_back_done">
+        <item quantity="one">%1$d item put back where it was.</item>
+        <item quantity="other">%1$d items put back where they were.</item>
+    </plurals>
+    <plurals name="trash_back_some">
+        <item quantity="one">%1$d item put back. %2$d stayed in the trash: something is already where each was.</item>
+        <item quantity="other">%1$d items put back. %2$d stayed in the trash: something is already where each was.</item>
+    </plurals>
+    <plurals name="trash_empty_all">
+        <item quantity="one">%1$d item, %2$s, will be deleted permanently from every folder of this sync. This cannot be undone.</item>
+        <item quantity="other">%1$d items, %2$s, will be deleted permanently from every folder of this sync. This cannot be undone.</item>
+    </plurals>
+    <plurals name="trash_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+</resources>

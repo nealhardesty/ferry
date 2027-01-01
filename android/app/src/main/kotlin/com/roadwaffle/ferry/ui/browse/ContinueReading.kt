@@ -9,30 +9,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,13 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
-import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.Symbol
-import com.roadwaffle.ferry.ui.viewers.pdf.ReadingCaches
 import com.roadwaffle.ferry.ui.viewers.pdf.percent
 import com.roadwaffle.ferry.words.lastName
-import kotlinx.coroutines.launch
-import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.ReadingUnderWay
 
@@ -96,32 +83,4 @@ internal fun ReadingRow(
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
     ) { Text(lastName(one.path), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-}
-
-/** Whether documents under way are listed in Recents. It only hides them: what is remembered of each stays. */
-@Composable
-internal fun ContinueReadingSwitch(
-    ferry: Ferry,
-    modifier: Modifier = Modifier,
-) {
-    val scope = rememberCoroutineScope()
-    var on by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        quietly { on = ferry.core.settingBool(ReadingCaches.CONTINUE) }
-        // It may stand in two places, and another one have changed it.
-        ferry.events.collect {
-            if (it is Event.SettingChanged && it.key == ReadingCaches.CONTINUE) {
-                quietly { on = ferry.core.settingBool(ReadingCaches.CONTINUE) }
-            }
-        }
-    }
-    ListItem(
-        modifier =
-            modifier.toggleable(on, role = Role.Switch) { wanted ->
-                on = wanted
-                scope.launch { quietly { ferry.core.setSettingBool(ReadingCaches.CONTINUE, wanted) } }
-            },
-        trailingContent = { Switch(on, onCheckedChange = null) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    ) { Text(stringResource(R.string.reading_continue)) }
 }

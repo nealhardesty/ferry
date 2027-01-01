@@ -35,6 +35,8 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.rememberUnattended
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.syncs.RadioChoice
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.GitWords
@@ -90,6 +92,7 @@ fun GitSettingsScreen(
             Note(stringResource(R.string.git_your_commits_note))
             SettingField(ferry, Repositories.COMMIT_MESSAGE, R.string.git_message_setting)
             Note(stringResource(R.string.git_message_note))
+            HelpLink(HelpTopic.GIT)
         }
     }
     if (asks && account != null) {

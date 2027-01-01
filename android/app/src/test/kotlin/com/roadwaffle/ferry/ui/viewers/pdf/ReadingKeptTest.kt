@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.viewers.pdf
 
 import com.roadwaffle.ferry.runtime.CoreFixture
+import com.roadwaffle.ferry.runtime.Keys
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -92,7 +93,7 @@ class ReadingKeptTest : CoreFixture() {
             core.setReadingPlace(phone, here.path, place(4), false)
             val caches = caches().also { it.begin() }
             // Begun once it has heard of something: until then a change could come too early.
-            for (key in listOf("recents.enabled", ReadingCaches.CONTINUE)) {
+            for (key in listOf("recents.enabled", Keys.CONTINUE_READING)) {
                 core.setSettingBool(key, true)
                 core.setReadingPlace(phone, here.path, place(4), false)
                 delay(500)

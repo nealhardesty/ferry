@@ -24,6 +24,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import signal
 import struct
 import subprocess
 import sys
@@ -50,6 +51,10 @@ SHARE = f"/shares/ferry/{NAME}"
 
 class Stopped(Exception):
     """A step did not get where it should."""
+
+
+# A walk that is ended from outside, by `timeout` or `kill`, still puts back what it changed: its `finally` parts run.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit("the walk was ended from outside"))
 
 
 def adb(*args: str) -> str:
@@ -359,7 +364,7 @@ def settle_conflict() -> None:
         wait("the notification of a conflict", lambda: told("conflict"))
     if server(f"cat {SHARE}/server.txt").strip() != "from-the-server":
         raise Stopped("the empty file replaced the one on the server")
-    tap(f"Keep the Version in ferry › {NAME}")
+    reach(f"Keep the Version in ferry › {NAME}")
     wait("the server's version on the phone", lambda: "from-the-server" in shell(f"cat {PHONE}/server.txt"))
     see("Nothing to resolve")
     wait("the conflict's notification to go", lambda: not told("conflict"))

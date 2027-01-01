@@ -7,7 +7,7 @@
 - `PdfFoot.kt` is the line through the document and the page's number, with the bars and without.
 - `PdfContents.kt`, `PdfPeekCard.kt` (a finger held on a link), `SelfScroll.kt`.
 - `PdfKeeper.kt` writes the place in order; `ReadingCaches.kt` keeps the pictures of Continue Reading.
-- `ui/browse/ContinueReading.kt` and `RecentsScreen.kt`. `ContinueReadingSwitch(ferry)` can stand in Settings too.
+- `ui/browse/ContinueReading.kt` and `RecentsScreen.kt`. Its switch is under Recents in Settings.
 
 **Test:** `make android-test`, and `make android-walk-pdf DEVICE=<serial>` (`ONLY=line,edges` for some of its steps).
 

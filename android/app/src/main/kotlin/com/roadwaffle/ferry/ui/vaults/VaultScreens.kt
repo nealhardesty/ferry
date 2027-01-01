@@ -40,6 +40,8 @@ import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.connections.PasswordField
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.lastName
@@ -131,6 +133,7 @@ fun NewVaultScreen(
                 Text(stringResource(if (state.working) R.string.vault_making else R.string.vault_make))
             }
             if (missing != null) Note(stringResource(missing))
+            HelpLink(HelpTopic.VAULTS)
         }
     }
 }
