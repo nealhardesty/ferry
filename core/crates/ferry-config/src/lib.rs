@@ -487,7 +487,7 @@ impl Keeper {
 impl Change {
     /// Whether the file can do without an entry: another one may still name
     /// it, one that waits or is for another computer. Asked before it is
-    /// removed from the core.
+    /// removed from the core, which itself refuses for what it has.
     ///
     /// # Errors
     ///
@@ -504,20 +504,29 @@ impl Change {
         let user = setup
             .syncs
             .iter()
-            .filter(|(_, sync)| sync.folders.iter().any(names))
+            .filter(|(name, sync)| {
+                let core_has = self.before.syncs.get(*name);
+                !core_has.is_some_and(|sync| sync.folders.iter().any(names))
+                    && sync.folders.iter().any(names)
+            })
             .map(|(name, _)| (Kind::Sync, name))
             .chain(
                 setup
                     .vaults
                     .iter()
-                    .filter(|(_, vault)| names(&vault.within))
+                    .filter(|(name, vault)| {
+                        let core_has = self.before.vaults.get(*name);
+                        !core_has.is_some_and(|vault| names(&vault.within)) && names(&vault.within)
+                    })
                     .map(|(name, _)| (Kind::Vault, name)),
             )
             .chain(
                 setup
                     .locations
                     .iter()
-                    .filter(|(_, place)| names(place))
+                    .filter(|(name, place)| {
+                        !self.before.locations.get(*name).is_some_and(names) && names(place)
+                    })
                     .map(|(name, _)| (Kind::Location, name)),
             )
             .chain(
