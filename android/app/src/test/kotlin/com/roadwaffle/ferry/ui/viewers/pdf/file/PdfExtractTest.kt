@@ -95,15 +95,25 @@ class PdfExtractTest {
             )
         val bytes = taken(made.table(), 2, 0)
         val text = text(bytes)
-        for (gone in listOf("JavaScript", "alert", "Launch", "calc", "GoTo", "OpenAction", "/AA", "nowhere", "/Next")) {
+        for (gone in listOf(
+            "JavaScript",
+            "alert",
+            "Launch",
+            "calc",
+            "GoToR",
+            "OpenAction",
+            "/AA",
+            "nowhere",
+            "/Next",
+        )) {
             assertFalse(gone, gone in text)
         }
         val links = links(bytes)
         assertEquals(3, links.size)
-        val page = { link: Map<*, *> -> ((link["Dest"] as? List<*>)?.first() as? PdfRef)?.number }
+        val page = { link: Map<*, *> -> (((link["A"] as Map<*, *>)["D"] as? List<*>)?.first() as? PdfRef)?.number }
         val kids = objects(bytes).first { it["Type"].asName() == "Pages" }["Kids"] as List<*>
         assertEquals(listOf(kids[0], kids[1], null), links.map { page(it)?.let(::PdfRef) })
-        assertEquals(listOf(5L, 6.5, 0L), (links[0]["Dest"] as List<*>).drop(2))
+        assertEquals(listOf(5L, 6.5, 0L), ((links[0]["A"] as Map<*, *>)["D"] as List<*>).drop(2))
         assertEquals("https://example.com/a(b)", ((links[2]["A"] as Map<*, *>)["URI"] as PdfText).words())
         assertTrue(links.all { it["P"] == kids[1] })
         // The last page, alone: nothing leads there, and nothing leads on.

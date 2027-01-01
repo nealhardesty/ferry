@@ -116,6 +116,15 @@ internal class PdfDrawing(
             null
         }
 
+    /** Where something stands as the renderer draws the page, as far as it is on it. */
+    fun shown(at: Place): Rect? = at.and(box).takeUnless { it.isEmpty }?.let(::turned)
+
+    /** How far down the page a point is. */
+    fun down(
+        x: Double,
+        y: Double,
+    ): Float = turned(Place(x, y, x, y)).top.coerceAtLeast(0f)
+
     /** As the renderer cuts the page: the crop box as far as it is on the medium. */
     private fun box(): Place {
         val medium = corners("MediaBox") ?: Place(0.0, 0.0, 612.0, 792.0)

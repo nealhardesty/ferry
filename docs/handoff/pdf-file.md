@@ -4,7 +4,7 @@
 
 - `android/…/ui/viewers/pdf/file/`: a small reader of PDF structure, written from ISO 32000, with no library and
   nothing of Android in it but `Rect`. `PdfFile.open(file, password)` gives chapters, where a page's pictures stand,
-  what the author allows, and a new document out of some pages. It is null where the file cannot be read by it.
+  what the author allows, its links, and a new document out of some pages. It is null where the file cannot be read by it.
   `PdfObjects` is the heart: an object is read when it is asked for. `PdfScan` looks through the file when the list
   of places is wrong. `PdfDrawing` reads the instructions of a page; `PdfExtract` and `PdfWriter` make the new one.
 - `PdfTakePages.kt` (the sheet), `PdfPrinting.kt`, `PdfPageRange.kt`, and `runtime/TakenPages.kt`, which makes the
@@ -29,5 +29,8 @@
 
 **What surprised**
 
+- Android's renderer (17) follows a link that is an action (`/A` with GoTo) and passes over one that only names its
+  place (`/Dest`), which many documents have. So new documents are written with the action, and `PdfFile.links` gives
+  both kinds, on every Android. `PdfReader.linkAt` does not use it yet.
 - qpdf refuses to open metadata locks below AES, so there is no RC4 document with plain metadata among the tests.
 - Comparing rectangles with MuPDF: it gives them before the page is turned, and does not cut them by a path.

@@ -169,19 +169,20 @@ internal class PdfReader(
             return
         }
         askedForPassword = password != null
-        inside = readInside(copy ?: return, password)
+        scope.launch { readInside(copy ?: return@launch, password) }
         measure()
         if (trims) trim()
     }
 
+    /** Beside the pages, which do not wait for it: a file whose list of places is broken is looked through for it. */
     private suspend fun readInside(
         at: File,
         password: String?,
-    ): PdfFile? =
-        withContext(Dispatchers.IO) {
-            val found = PdfFile.open(at, password)
-            if (found?.count == count) found else null.also { found?.close() }
-        }
+    ) {
+        val found = withContext(Dispatchers.IO) { PdfFile.open(at, password) } ?: return
+        // Another version may have been opened meanwhile.
+        if (at === copy && found.count == count) inside = found else found.close()
+    }
 
     /** The password is used here and kept nowhere. */
     fun unlock(password: String) = scope.launch { load(password) }

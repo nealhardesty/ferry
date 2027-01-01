@@ -155,17 +155,13 @@ internal class PdfLexer(
         while (true) {
             val byte = from.at(at)
             when {
-                over && byte in NUMBER -> {
-                    Unit
-                }
+                over && byte in NUMBER -> {}
 
                 byte == '-'.code && digits == 0 -> {
                     minus = true
                 }
 
-                byte == '+'.code && digits == 0 -> {
-                    Unit
-                }
+                byte == '+'.code && digits == 0 -> {}
 
                 byte == '.'.code && part == 0.0 -> {
                     part = 1.0
@@ -331,9 +327,7 @@ internal class PdfLexer(
                     break
                 }
 
-                value is PdfWord -> {
-                    Unit
-                }
+                value is PdfWord -> {}
 
                 else -> {
                     out += value

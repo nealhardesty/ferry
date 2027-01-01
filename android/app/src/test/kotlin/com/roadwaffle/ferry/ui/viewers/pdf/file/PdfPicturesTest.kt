@@ -132,6 +132,31 @@ class PdfPicturesTest {
     }
 
     @Test
+    fun `links stand where they are drawn, and say where they lead`() {
+        val made =
+            MadePdf.pages(3).apply {
+                put(10, "<</Type/Page/Parent 2 0 R/Contents 30 0 R/Annots[70 0 R 71 0 R 72 0 R 73 0 R 74 0 R 99 0 R]>>")
+                put(12, "<</Type/Page/Parent 2 0 R/Contents 32 0 R/Rotate 90>>")
+                put(70, "<</Subtype/Link/Rect[70 340 20 300]/Dest[11 0 R/XYZ 0 350 null]>>")
+                put(71, "<</Subtype/Link/Rect[0 0 10 10]/A<</S/GoTo/D[12 0 R/XYZ 30 10 0]>>>>")
+                put(72, "<</Subtype/Link/Rect[0 0 10 10]/A<</S/URI/URI(https://example.com)>>>>")
+                put(73, "<</Subtype/Link/Rect[0 0 10 10]/A<</S/Launch/F(x)>>>>")
+                put(74, "<</Subtype/Text/Rect[0 0 10 10]/Dest[11 0 R/Fit]>>")
+            }
+        val expected =
+            listOf(
+                PageLink(Rect(20f, 60f, 70f, 100f), 1, 50f, null),
+                PageLink(Rect(0f, 390f, 10f, 400f), 2, 30f, null),
+                PageLink(Rect(0f, 390f, 10f, 400f), null, null, "https://example.com"),
+            )
+        made.table().pdf(folder.root)!!.use {
+            assertEquals(expected, it.links(0))
+            assertEquals(emptyList<PageLink>(), it.links(1))
+            assertEquals(emptyList<PageLink>(), it.links(9))
+        }
+    }
+
+    @Test
     fun `a page that is not there, and one packed in a way nobody knows`() {
         assertNull(pictures(MadePdf.pages(1), 1))
         assertNull(pictures(MadePdf.pages(1), -1))

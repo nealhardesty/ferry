@@ -12,6 +12,15 @@ internal data class Chapter(
     val level: Int,
 )
 
+/** A place to tap on a page, in points as [PdfFile.pictures] gives them: it leads to a page, or out of the document. */
+internal data class PageLink(
+    val at: Rect,
+    val page: Int?,
+    /** How far down that page, in points from its top, where the link says so. */
+    val down: Float?,
+    val address: String?,
+)
+
 /** What a document's author allows with it. */
 internal data class PdfRights(
     val copy: Boolean,
@@ -47,6 +56,12 @@ internal interface PdfFile : AutoCloseable {
      * the upright box round it, and only as far as it is seen on the page.
      */
     fun pictures(page: Int): List<Rect>?
+
+    /**
+     * The links of a page, the one on top last. The renderer leaves out those that name their place and no action,
+     * and older Androids say nothing of any.
+     */
+    fun links(page: Int): List<PageLink>
 
     /**
      * Writes a new document with these pages, in this order, without a password. A link among them leads to its page;
@@ -105,6 +120,14 @@ private class ReadPdf(
             PdfDrawing(objects, pages, page).pictures()
         } catch (_: Exception) {
             null
+        }
+
+    @Synchronized
+    override fun links(page: Int) =
+        try {
+            PdfLinks(objects, pages).on(page)
+        } catch (_: Exception) {
+            emptyList()
         }
 
     @Synchronized

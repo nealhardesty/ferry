@@ -182,7 +182,9 @@ internal class PdfExtract(
         places.of(facts)?.let { target ->
             val at = chosen.indexOf(target.page)
             if (at < 0) return null
-            return "Dest" to listOf(MadeRef(made[at])) + target.look.ifEmpty { listOf(PdfName("Fit")) }
+            val place = listOf(MadeRef(made[at])) + target.look.ifEmpty { listOf(PdfName("Fit")) }
+            // Not as a bare place: Android's renderer knows only links that are an action (tried on Android 17).
+            return "A" to made(mapOf("S" to PdfName("GoTo"), "D" to place))
         }
         if (objects.get(facts["Dest"]) != null) return null
         val action = objects.get(facts["A"]) as? Map<*, *> ?: return null

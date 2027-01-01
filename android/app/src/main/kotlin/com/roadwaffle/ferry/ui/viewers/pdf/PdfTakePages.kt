@@ -56,7 +56,6 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.quietly
-import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Sheet
 import com.roadwaffle.ferry.ui.common.Symbol
@@ -138,7 +137,7 @@ internal fun PdfTakePages(
             if (!taking.canSave || !inside.rights.print ||
                 !inside.rights.copy
             ) {
-                Note(stringResource(R.string.pdf_take_not_all), Modifier.padding(0.dp))
+                Small(stringResource(R.string.pdf_take_not_all))
             }
         }
     }
@@ -235,8 +234,12 @@ private fun Saving(
     }
     val stays = stringResource(R.string.pdf_take_unchanged)
     val note = if (hadPassword) stays + " " + stringResource(R.string.pdf_take_no_password) else stays
-    Note(note, Modifier.padding(0.dp))
+    Small(note)
 }
+
+@Composable
+private fun Small(text: String) =
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 
 /** What is being taken out of a document, and how far that is. */
 @Stable
