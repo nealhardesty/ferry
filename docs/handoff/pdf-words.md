@@ -41,6 +41,10 @@ tried there; nobody has listened to it.
   of headphones went nowhere. `PhoneStage.beHeard` plays half a second of silence for that.
 - A Compose layout that says it is higher than its room is put in the middle of it. Every zoom in One Page was too far
   down by half the rest until `wideAt` in `PdfCanvas.kt` said no more than the room.
+- A speech engine that is only starting answers that it failed. `PhoneVoice` asks three times, and says that the phone has
+  no voice only where no engine is installed.
+- The page's number comes and goes by itself. The voice's buttons stand below it, or they slide from under a finger.
+- The system's bar over a selection is in no `uiautomator` dump; the walk presses it by its place.
 
 ## Not there
 
