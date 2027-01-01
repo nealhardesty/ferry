@@ -300,6 +300,9 @@ private fun Reading(
                 }
             }
             if (reader.finding) WithoutText(reader)
+            // What stands above it would slide down as it goes, from under the finger.
+            PageNumber(reader, stays = reader.replaced || reader.cameFrom != null)
+            // The lowest of all: the number comes and goes with the pages, and the voice turns them by itself.
             if (reads) {
                 SpeechBar(
                     reader.speech,
@@ -308,8 +311,6 @@ private fun Reading(
                     Modifier.onSizeChanged { voiceRoom = with(density) { it.height.toDp() } + 24.dp },
                 )
             }
-            // What stands above it would slide down as it goes, from under the finger.
-            PageNumber(reader, stays = reader.replaced || reader.cameFrom != null)
         }
     }
     if (chrome != null) SpeechTroubles(reader.speech)

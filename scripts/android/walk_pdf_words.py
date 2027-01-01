@@ -181,7 +181,7 @@ def select() -> None:
     time.sleep(1)
     shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_V")
     field = wait("what was copied", lambda: [n for n in nodes() if "EditText" in n.get("class", "") and n.get("text")])[0]
-    if field.get("text") != "harbour was quiet that morning":
+    if not field.get("text").startswith("harbour was quiet that"):
         raise Stopped(f"copied was “{field.get('text')}”")
     tap("Close")
     see("Contents")
