@@ -15,7 +15,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ferry_db::{ConnectionId, ConnectionSpec};
+use ferry_db::{ConnectionId, ConnectionSpec, Through};
 use ferry_store::{RelPath, Store};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,7 @@ use zeroize::Zeroizing;
 use crate::backends::{self, BackendInfo};
 use crate::convert::now_ms;
 use crate::core::{Core, Shared};
+use crate::elsewhere::leads_elsewhere;
 use crate::error::{ErrorKind, FerryError};
 use crate::events::{Definition, Event};
 use crate::job::{Job, JobContext, job_handle};
@@ -937,6 +938,14 @@ impl Shared {
             );
         }
         self.refuse_share_change_in_use(&existing, &draft.settings)?;
+        // SPEC §6.19. Taken before the secret is replaced: no run signs in
+        // to the old server with the new one's password.
+        let through = Through::Connection(existing.id);
+        let moving = if leads_elsewhere(&existing, &draft) {
+            Some(self.still_through(through).await?)
+        } else {
+            None
+        };
         let mut secret_ref = existing.secret_ref.clone();
         if let Some(secret) = draft.secret.clone() {
             let name = connection_secret(id);
@@ -948,13 +957,20 @@ impl Shared {
                 secret_ref = Some(name);
             }
         }
-        let updated = self.db.update_connection(
-            existing.id,
-            &Self::spec_from(&draft, secret_ref),
-            now_ms(),
-        )?;
-        // Whatever was built from the old settings is stale.
-        self.registry.forget_connection(id, &self.locations_on(id)?);
+        let spec = Self::spec_from(&draft, secret_ref);
+        let updated = match moving {
+            None => {
+                let updated = self.db.update_connection(existing.id, &spec, now_ms())?;
+                // Whatever was built from the old settings is stale.
+                self.registry.forget_connection(id, &self.locations_on(id)?);
+                updated
+            }
+            Some(still) => self.lead_elsewhere(still, through, || {
+                let updated = self.db.redirect_connection(existing.id, &spec, now_ms())?;
+                self.registry.forget_connection(id, &self.locations_on(id)?);
+                Ok(updated)
+            })?,
+        };
         self.bus.emit(Event::DefinitionsChanged {
             what: Definition::Connections,
         });

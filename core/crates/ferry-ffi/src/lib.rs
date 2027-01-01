@@ -62,6 +62,7 @@ mod convert;
 mod core;
 mod diagnostics;
 mod drive;
+mod elsewhere;
 mod error;
 pub mod events;
 mod files;

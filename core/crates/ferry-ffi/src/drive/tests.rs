@@ -25,6 +25,8 @@ const REFRESH: &str = "1//synthetic-refresh-token";
 struct Fake {
     base: String,
     seen: Arc<Mutex<Vec<String>>>,
+    /// Who signs in.
+    who: Arc<Mutex<String>>,
 }
 
 impl Fake {
@@ -33,6 +35,8 @@ impl Fake {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
+        let who = Arc::new(Mutex::new("someone@example.com".to_owned()));
+        let signs_in = Arc::clone(&who);
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { break };
@@ -78,7 +82,10 @@ impl Fake {
                         r#"{{"access_token":"synthetic-access","expires_in":3600,"refresh_token":"{REFRESH}","scope":"https://www.googleapis.com/auth/drive","token_type":"Bearer"}}"#
                     )
                 } else if target.starts_with("/drive/v3/about") {
-                    r#"{"user":{"emailAddress":"someone@example.com","displayName":"Some One"},"storageQuota":{"limit":"1000","usage":"10"}}"#.to_owned()
+                    format!(
+                        r#"{{"user":{{"emailAddress":"{}","displayName":"Some One"}},"storageQuota":{{"limit":"1000","usage":"10"}}}}"#,
+                        signs_in.lock().unwrap()
+                    )
                 } else if target.starts_with("/drive/v3/files/root") {
                     r#"{"id":"root-id"}"#.to_owned()
                 } else if target.starts_with("/drive/v3/files") {
@@ -95,7 +102,7 @@ impl Fake {
                 );
             }
         });
-        Self { base, seen }
+        Self { base, seen, who }
     }
 
     fn saw(&self, start: &str) -> bool {
@@ -548,4 +555,83 @@ fn a_debug_build_takes_a_stand_in_on_this_device_only() {
         std::fs::write(&file, elsewhere).unwrap();
         assert!(begin().starts_with("https://accounts.google.com/"));
     }
+}
+
+/// SPEC §7, P1. The same account signed in to as another person reaches
+/// another Drive: what its syncs remember is not true of that one.
+#[test]
+fn nothing_is_lost_when_another_person_signs_in_to_an_account() {
+    let fake = Fake::start();
+    let (core, dir) = started();
+    core.shared.drive.point_at(&fake.base);
+    crate::runtime::block_on(async {
+        let begun = core.begin_drive_sign_in(draft(None, CLIENT)).await?;
+        let account = core
+            .complete_drive_sign_in(begun.id, answer(&begun))
+            .await?;
+        let connection = core
+            .add_connection(ConnectionDraft {
+                name: "Drive".into(),
+                settings: ConnectionSettings::GoogleDrive {
+                    drive: DriveSettings::default(),
+                },
+                secret: None,
+                account_id: Some(account.id),
+            })
+            .await?;
+        let drive = core
+            .add_location(LocationDraft {
+                name: "My Drive".into(),
+                connection_id: Some(connection.id),
+                path: String::new(),
+                bookmark: None,
+                create_folder: false,
+                probe: false,
+            })
+            .await?;
+        let here = core
+            .add_location(crate::core::testing::device_draft(
+                "Here",
+                &dir.path().join("here"),
+                true,
+            ))
+            .await?;
+        let sync = core
+            .add_sync(crate::syncs::new_sync_draft(
+                "Notes".into(),
+                here.id,
+                vec![drive.id],
+                crate::syncs::SyncMode::TwoWay,
+            ))
+            .await?
+            .sync
+            .sync
+            .id;
+        let db = &core.shared.db;
+        let id = ferry_db::SyncId(sync);
+        let pair = db.pairs(id)?.remove(0).id;
+        db.establish_snapshot(pair, None, None, 1)?;
+
+        // The same person again: nothing is another.
+        let begun = core
+            .begin_drive_sign_in(draft(Some(account.id), ""))
+            .await?;
+        core.complete_drive_sign_in(begun.id, answer(&begun))
+            .await?;
+        assert!(db.pair(pair)?.snapshot_since.is_some());
+        assert!(!db.sync(id)?.needs_preview);
+
+        *fake.who.lock().unwrap() = "another@example.com".into();
+        let begun = core
+            .begin_drive_sign_in(draft(Some(account.id), ""))
+            .await?;
+        let now = core
+            .complete_drive_sign_in(begun.id, answer(&begun))
+            .await?;
+        assert_eq!(now.login.as_deref(), Some("another@example.com"));
+        assert!(db.pair(pair)?.snapshot_since.is_none());
+        assert!(db.sync(id)?.needs_preview);
+        Ok::<_, crate::error::FerryError>(())
+    })
+    .unwrap();
 }
