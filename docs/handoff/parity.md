@@ -26,6 +26,10 @@ stand for several there; keep the two in agreement.
 | Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did, in some folders every time; the list there now begins with a line that is always present (`FolderScreen.kt`) | A fault seen on Android | Open; to be looked at |
 | A file opened from Recents or Favorites can be swiped on from, through the folder it is in, and a long press there offers Show in Folder. `RecentsView.swift` opens the file alone; for Favorites, look | SPEC §16.2, "The next file". On Android both do | Android, 2026-12-30 | Open, small |
 | Look whether a tall picture in medium icons is soft: a thumbnail of 256 pixels, cut to a square, has fewer dots than a square of 104 points | On Android the 1,024 pixel one is asked for there, for files on the device only, where it costs no transfer | Seen on Android, 2026-12-30 | Open; to be looked at |
+| Saving pages of a PDF that come to more than 1 MB. `PDFTakePages.swift` writes them with `createFile`, which the core refuses above 1 MiB (`ferry-ops/src/immediate.rs`, `SMALL_READ_LIMIT`), so the sheet shows an error. `upload` without overwriting has no such limit | SPEC §22.10, Save or Print Pages | Read in the code on the PC, 2027-01-01, not run | Open, soon |
+| With Keep recents switched off, Recents still shows what was noted before: the core stops noting, and the screen asks without looking at the switch | SPEC §18. Android hides it at once (`SettingsStore.recents`) | Read in the code on the PC, 2027-01-01, not run | Open, small |
+| Settings, Notifications says "A sign-in that has expired is always told". For a sync the core ties it to `notify.run_failed`, so with A Sync Failed off it is not | SPEC §21.4. Android says it under A Sync Failed | Read in the code on the PC, 2027-01-01 | Open, small |
+| Help: a link from a page to a screen of Ferry, a page that opens at the words that were searched for, and a test that every button a page names is in the app | SPEC §22.5, "On Android"; `HelpPagesTest.kt` | Android, 2027-01-01 | Open, later |
 
 ## Android owes (the Windows machine)
 
@@ -54,6 +58,9 @@ stand for several there; keep the two in agreement.
 
 | What | Where | When |
 |---|---|---|
+| Android: Settings as on iPhone: appearance, recents, a switch for each notification, the device's name | SPEC §18, §20.5, `ui/settings/` | 2027-01-01, with this row |
+| Android: a conflict's own screen, with both versions, a text line by line, and a question before one is deleted for good; the conflicts and problems of all syncs at the top of Syncs; a day of the trash put back at once | SPEC §6.7, `ui/syncs/ConflictScreen.kt` | 2027-01-01, with this row |
+| Android: Help | SPEC §22.5, `ui/help/` | 2027-01-01, with this row |
 | Android: the path bar, the banner over contents from last time with Try Again, what a folder adds up to, and an empty folder that says why and offers Add Files | SPEC §16.2, §16.4, `ui/browse/FolderHead.kt` | 2027-01-01, with this row |
 | Android: the divider between two panes is where the finger is. It trailed by 8 dp in a slow drag and ran 48 dp ahead in a quick one | SPEC §16.1, §27, `ui/wide/Panes.kt` | 2027-01-01, with this row |
 | Android: what stands at the foot of a lower pane is clear of the bottom bar. Seen on the longest form and a PDF; there is no slideshow yet to look at | SPEC §16.1 | 2027-01-01, with this row |
