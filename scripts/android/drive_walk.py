@@ -376,7 +376,9 @@ def sync() -> None:
 def from_settings() -> None:
     """The connection's row in Settings leads to the account, as the notification of a refused sign-in does."""
     place("Settings")
-    reach("Google Drive")
+    reach("Locations and Connections")
+    see("A connection is a server or an account.", part=True)
+    tap("Google Drive", last=True)  # a location has the same name, and stands above it
     see("Google account")
     see("Signed in")
     home()
