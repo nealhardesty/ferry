@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.Keys
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SymbolButton
@@ -43,7 +44,12 @@ fun RecentsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var recents by remember { mutableStateOf<List<RecentPlace>?>(null) }
-    LaunchedEffect(places) { recents = runCatching { ferry.core.recents(null, LIMIT) }.getOrDefault(emptyList()) }
+    val settings by ferry.settings.state.collectAsStateWithLifecycle()
+    val kept = settings.values.filterKeys { it.startsWith("recents.") }
+    LaunchedEffect(places, kept) {
+        recents =
+            runCatching { ferry.settings.recents(null, LIMIT) }.getOrDefault(emptyList())
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -62,6 +68,15 @@ fun RecentsScreen(
         },
     ) { padding ->
         val list = recents ?: return@Scaffold
+        if (list.isEmpty() && settings.loaded && !settings.isOn(Keys.RECENTS)) {
+            return@Scaffold EmptyState(
+                R.drawable.ic_history,
+                stringResource(R.string.recents_off),
+                stringResource(R.string.recents_off_advice),
+                Modifier.padding(padding),
+                stringResource(R.string.recents_keep),
+            ) { ferry.launch { ferry.settings.set(Keys.RECENTS, "true") } }
+        }
         if (list.isEmpty()) {
             return@Scaffold EmptyState(
                 R.drawable.ic_history,
@@ -93,4 +108,5 @@ fun RecentsScreen(
     }
 }
 
-private const val LIMIT = 50u
+/** The most files and folders that Settings can keep, together. */
+private const val LIMIT = 150u

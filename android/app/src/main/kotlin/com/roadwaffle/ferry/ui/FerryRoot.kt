@@ -69,7 +69,6 @@ import com.roadwaffle.ferry.ui.drive.DriveAccountScreen
 import com.roadwaffle.ferry.ui.drive.DriveArrivals
 import com.roadwaffle.ferry.ui.drive.driveScreens
 import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
-import com.roadwaffle.ferry.ui.git.GitSettingsRoute
 import com.roadwaffle.ferry.ui.git.RepositoryDialogs
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import com.roadwaffle.ferry.ui.git.openRepository
@@ -78,7 +77,10 @@ import com.roadwaffle.ferry.ui.lock.Guarded
 import com.roadwaffle.ferry.ui.lock.PinPurpose
 import com.roadwaffle.ferry.ui.lock.PinScreen
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
+import com.roadwaffle.ferry.ui.settings.AppearanceScreen
+import com.roadwaffle.ferry.ui.settings.FilesScreen
 import com.roadwaffle.ferry.ui.settings.LicenceScreen
+import com.roadwaffle.ferry.ui.settings.NotificationsScreen
 import com.roadwaffle.ferry.ui.settings.SecurityScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
 import com.roadwaffle.ferry.ui.syncs.ConflictsScreen
@@ -175,6 +177,13 @@ import uniffi.ferry_ffi.ItemPlace
 
 /** Who may open Ferry, and when vaults lock. */
 @Serializable data object SecurityRoute
+
+/** The screens behind the rows of Settings. */
+@Serializable data object AppearanceRoute
+
+@Serializable data object FilesSettingsRoute
+
+@Serializable data object NotificationsRoute
 
 @Serializable data class PinRoute(
     val purpose: PinPurpose,
@@ -480,13 +489,11 @@ private fun NavGraphBuilder.screens(
         )
     }
     composable<SettingsRoute> {
-        SettingsScreen(
-            ferry,
-            onGit = { nav.navigate(GitSettingsRoute) },
-            onOneTap = { nav.navigate(QuickSyncRoute) },
-            onSecurity = { nav.navigate(SecurityRoute) },
-        ) { nav.navigate(AcknowledgementsRoute) }
+        SettingsScreen(ferry) { nav.navigate(it) }
     }
+    composable<AppearanceRoute> { AppearanceScreen(ferry, back) }
+    composable<FilesSettingsRoute> { FilesScreen(ferry, back) }
+    composable<NotificationsRoute> { NotificationsScreen(ferry, back) }
     repositories(ferry, nav, back)
     composable<AcknowledgementsRoute> {
         AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }

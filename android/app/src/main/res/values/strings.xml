@@ -603,9 +603,7 @@
     <string name="unattended_body">Android asks two things. Notifications tell you when a sync needs you. Running in the background lets a sync start on time while the phone sleeps; without it, Android can delay one by hours.</string>
 
     <!-- Notifications -->
-    <string name="channel_attention">Needs you</string>
     <string name="channel_running">Syncing now</string>
-    <string name="channel_finished">Finished</string>
     <string name="notice_syncing">Syncing</string>
     <string name="notice_a_sync">A sync</string>
     <string name="notice_overdue">“%1$s” is overdue</string>
@@ -643,14 +641,11 @@
         <item quantity="one">%1$d file could not be synced. The rest is done.</item>
         <item quantity="other">%1$d files could not be synced. The rest is done.</item>
     </plurals>
-    <string name="settings_background">While Ferry Is Closed</string>
     <string name="settings_notices">Notifications</string>
-    <string name="settings_notices_on">Ferry tells you when a sync needs you</string>
     <string name="settings_notices_off">Off. Tap to allow.</string>
     <string name="settings_asleep">Run while the phone sleeps</string>
     <string name="settings_asleep_on">Allowed</string>
     <string name="settings_asleep_off">Android may delay syncs for hours. Tap to allow.</string>
-    <string name="settings_finished">Tell me when a background sync finishes</string>
     <!-- Conflicts, problems, trash, not synced -->
     <string name="done">Done</string>
     <string name="folder_dont_sync">Don’t Sync This</string>
