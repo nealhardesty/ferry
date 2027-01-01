@@ -83,6 +83,7 @@ import com.roadwaffle.ferry.ui.settings.LicenceScreen
 import com.roadwaffle.ferry.ui.settings.NotificationsScreen
 import com.roadwaffle.ferry.ui.settings.SecurityScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
+import com.roadwaffle.ferry.ui.syncs.ConflictScreen
 import com.roadwaffle.ferry.ui.syncs.ConflictsScreen
 import com.roadwaffle.ferry.ui.syncs.NewSyncScreen
 import com.roadwaffle.ferry.ui.syncs.OptionsScreen
@@ -242,6 +243,16 @@ private fun viewing(
 /** One of the lists that hang from a sync. */
 @Serializable data class SyncListRoute(
     val syncId: Long,
+    val list: SyncList,
+)
+
+/** One conflict, looked at closely. */
+@Serializable data class ConflictRoute(
+    val id: Long,
+)
+
+/** The conflicts, or the problems, of every sync. */
+@Serializable data class AllSyncsRoute(
     val list: SyncList,
 )
 
@@ -552,6 +563,17 @@ private fun NavGraphBuilder.screens(
             onReview = { nav.navigate(ReviewRoute(it)) },
             onHistory = { nav.navigate(SyncRoute(it, history = true)) },
             onList = { id, list -> nav.navigate(SyncListRoute(id, list)) },
+            onAll = { nav.navigate(AllSyncsRoute(it)) },
+        )
+    }
+    composable<AllSyncsRoute> { entry -> SyncListScreen(ferry, nav, null, entry.toRoute<AllSyncsRoute>().list, back) }
+    composable<ConflictRoute> { entry ->
+        ConflictScreen(
+            ferry,
+            entry.toRoute<ConflictRoute>().id,
+            back,
+            onView = { location, path -> nav.navigate(viewing(location, path)) },
+            onFolder = { location, path -> nav.navigate(FolderRoute(location, path)) },
         )
     }
     composable<NewSyncRoute> { entry ->
@@ -651,29 +673,47 @@ private fun NavGraphBuilder.screens(
     }
     composable<SyncListRoute> { entry ->
         val route = entry.toRoute<SyncListRoute>()
-        when (route.list) {
-            SyncList.OPTIONS -> {
-                OptionsScreen(ferry, route.syncId, back)
-            }
-
-            SyncList.CONFLICTS -> {
-                ConflictsScreen(ferry, route.syncId, back) { location, path ->
-                    nav.navigate(FolderRoute(location, path))
-                }
-            }
-
-            SyncList.PROBLEMS -> {
-                ProblemsScreen(ferry, route.syncId, back)
-            }
-
-            SyncList.TRASH -> {
-                TrashScreen(ferry, route.syncId, back)
-            }
-
-            SyncList.SKIPPED -> {
-                SkippedScreen(ferry, route.syncId, back)
-            }
-        }
+        SyncListScreen(ferry, nav, route.syncId, route.list, back)
     }
     composable<ReviewRoute> { entry -> ReviewScreen(ferry, entry.toRoute<ReviewRoute>().syncId, onBack = back) }
+}
+
+/** A list that hangs from a sync, or, where there is no one sync, the conflicts or the problems of all. */
+@Composable
+private fun SyncListScreen(
+    ferry: Ferry,
+    nav: Navigator,
+    syncId: Long?,
+    list: SyncList,
+    back: () -> Unit,
+) {
+    val folder = { location: Long, path: String -> nav.navigate(FolderRoute(location, path)) }
+    when {
+        list == SyncList.PROBLEMS -> {
+            ProblemsScreen(ferry, syncId, back, folder)
+        }
+
+        list == SyncList.CONFLICTS || syncId == null -> {
+            ConflictsScreen(
+                ferry,
+                syncId,
+                back,
+                onView = { location, path -> nav.navigate(viewing(location, path)) },
+                onFolder = folder,
+                onLook = { nav.navigate(ConflictRoute(it)) },
+            )
+        }
+
+        list == SyncList.OPTIONS -> {
+            OptionsScreen(ferry, syncId, back)
+        }
+
+        list == SyncList.TRASH -> {
+            TrashScreen(ferry, syncId, back)
+        }
+
+        list == SyncList.SKIPPED -> {
+            SkippedScreen(ferry, syncId, back)
+        }
+    }
 }

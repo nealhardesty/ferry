@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +54,8 @@ fun SyncsScreen(
     onReview: (Long) -> Unit,
     onHistory: (Long) -> Unit,
     onList: (Long, SyncList) -> Unit,
+    /** The conflicts or the problems of every sync. */
+    onAll: (SyncList) -> Unit,
 ) {
     val state by ferry.syncs.state.collectAsStateWithLifecycle()
     // Read so that the rows follow a location's new name.
@@ -80,6 +83,7 @@ fun SyncsScreen(
             )
         }
         LazyColumn(Modifier.padding(padding).testTag("syncs"), contentPadding = readable()) {
+            item { Attention(state.syncs, onAll) }
             items(state.syncs, key = { it.sync.id }) { sync ->
                 val id = sync.sync.id
                 val status = state.status(sync)
@@ -118,6 +122,34 @@ fun SyncsScreen(
                 }
             }
         }
+    }
+}
+
+/** What waits for a person in any sync, before the syncs themselves. */
+@Composable
+private fun Attention(
+    syncs: List<SyncOverview>,
+    onAll: (SyncList) -> Unit,
+) = Column {
+    val conflicts = syncs.sumOf { it.openConflicts }.toInt()
+    val problems = syncs.sumOf { it.issues }.toInt()
+    if (conflicts > 0) {
+        ListRow(
+            title = pluralStringResource(R.plurals.conflicts_to_resolve, conflicts, conflicts),
+            icon = R.drawable.ic_warning,
+            tint = MaterialTheme.colorScheme.tertiary,
+            detail = stringResource(R.string.conflicts_safe),
+            onClick = { onAll(SyncList.CONFLICTS) },
+        )
+    }
+    if (problems > 0) {
+        ListRow(
+            title = pluralStringResource(R.plurals.problems_all, problems, problems),
+            icon = R.drawable.ic_error,
+            tint = MaterialTheme.colorScheme.error,
+            detail = stringResource(R.string.problems_all_line),
+            onClick = { onAll(SyncList.PROBLEMS) },
+        )
     }
 }
 

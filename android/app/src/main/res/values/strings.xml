@@ -649,28 +649,6 @@
     <!-- Conflicts, problems, trash, not synced -->
     <string name="done">Done</string>
     <string name="folder_dont_sync">Don’t Sync This</string>
-    <string name="conflicts_title">Conflicts</string>
-    <string name="conflicts_look">Look at Them</string>
-    <string name="conflicts_line">Files Ferry will not decide about by itself</string>
-    <string name="conflicts_none">Nothing to resolve</string>
-    <string name="conflicts_none_body">When a file changes in both folders, Ferry keeps both versions by itself. Only what it cannot resolve waits here.</string>
-    <string name="conflict_keep">Keep the Version in %1$s</string>
-    <string name="conflict_both">Keep Both</string>
-    <string name="conflict_no_file">No file here</string>
-    <string name="conflict_empty">Empty (0 bytes)</string>
-    <string name="conflict_both_changed">Changed in both folders</string>
-    <string name="conflict_unknown">A file Ferry did not put there</string>
-    <string name="conflict_emptied">An empty file would replace this. That usually means a write failed somewhere, so Ferry replaced nothing.</string>
-    <string name="conflict_type">A file in one folder, a folder in the other. Keep Both renames one beside the other, and nothing is removed.</string>
-    <string name="conflict_one_way">This sync never changes its first folder. Keeping the other folder’s version stops syncing that file, as it is.</string>
-    <string name="conflict_delete_title">Delete the other version of “%1$s”?</string>
-    <string name="conflict_delete_body">This sync keeps no trash, so the version you do not keep is deleted permanently. Keep Both deletes nothing.</string>
-    <string name="conflict_delete">Keep This One and Delete the Other</string>
-    <string name="conflict_no_trash">This sync keeps no trash: the version you do not keep is deleted permanently. Keep Both deletes nothing.</string>
-    <plurals name="conflict_trash">
-        <item quantity="one">The version you do not keep goes to trash, where it stays for %1$d day. Keep Both renames one beside the other.</item>
-        <item quantity="other">The version you do not keep goes to trash, where it stays for %1$d days. Keep Both renames one beside the other.</item>
-    </plurals>
     <string name="problems_line">Files this sync cannot copy</string>
     <string name="problems_none">No problems</string>
     <string name="problems_none_body">Files a sync cannot copy are listed here, with the reason.</string>
@@ -698,10 +676,6 @@
     <string name="trash_empty_action">Empty…</string>
     <string name="trash_empty_title">Empty this sync’s trash?</string>
     <string name="trash_empty_confirm">Delete Permanently</string>
-    <plurals name="trash_empty_body">
-        <item quantity="one">%1$d item will be deleted permanently from every folder of this sync. This cannot be undone.</item>
-        <item quantity="other">%1$d items will be deleted permanently from every folder of this sync. This cannot be undone.</item>
-    </plurals>
     <string name="skipped_title">Not Synced</string>
     <string name="skipped_line">Folders and files this sync leaves alone</string>
     <string name="skipped_none">Everything syncs</string>
