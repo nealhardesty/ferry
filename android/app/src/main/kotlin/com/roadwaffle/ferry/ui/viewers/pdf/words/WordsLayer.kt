@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.viewers.isSpokenTo
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What may be done with the words of a page, by whoever shows it. */
@@ -103,6 +104,11 @@ internal fun WordsLayer(
     var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var moves by remember { mutableStateOf(false) }
     val toolbar = rememberToolbar(use, selected, moves) { place?.on(chosen, part) }
+    // Two taps follow each other faster than the words of a full page are read. Not for pages that only fly past.
+    LaunchedEffect(page) {
+        delay(RESTS_MS)
+        words.makeReady(page)
+    }
     LaunchedEffect(selected != null, use.isOnScreen(page)) {
         if (selected != null &&
             !use.isOnScreen(page)
@@ -193,6 +199,7 @@ internal fun WordsLayer(
 
 /** The color of the sentence that is read aloud, on paper and on black. */
 internal val SPOKEN = Color(0x59FF9500)
+private const val RESTS_MS = 250L
 private val GRIP = 11.dp
 
 private fun Rect.on(
