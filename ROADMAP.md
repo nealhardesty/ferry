@@ -300,6 +300,7 @@ Asked for by the owner, after 1.0.
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 | A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
+| A computer over SSH: files, syncs, a terminal, mosh (§4.7) | Large | Nothing. Built in 0.13.0 for iPhone and iPad; Android has the core and owes its screens |
 | A backup of Ferry's configuration, kept in a folder (§4.8) | Medium | The configuration export (SPEC §13), which is not built |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
@@ -391,6 +392,12 @@ Order: layouts and the remembered page first, on both; then search and contents;
 Asked for on 2026-12-30: "if we can ssh to something, we should be able to view its files as a local location. And sync
 from SSH basically (like rsync)."
 
+**Built on 2027-01-01 for 0.13.0: the core, and iPhone and iPad.** Files, syncs, keys, the terminal and mosh, as in SPEC
+§8.12. On Android the core is there and the code knows the new cases; the form and the terminal are owed (`docs/handoff/parity.md`).
+Proven against OpenSSH and Dropbear in containers and in simulators only, not with a real phone or a real server at home (V-50).
+Left for later: points 5 and 6, jump hosts, agent forwarding, hardware keys, saved commands. How it was done:
+`docs/handoff/ssh.md`, `ssh-mosh.md` and `ios-ssh.md`. What follows is the outline it was built from.
+
 One more store behind the interface every other server uses (ARCHITECTURE §5). Browse, viewers, copying, syncs, vaults and
 both apps then have it without work of their own; what is new is the store, the sign-in and one form in Add Location.
 
@@ -407,8 +414,7 @@ both apps then have it without work of their own; what is new is the store, the 
    a changed file whole. rsync's own program is GPL and is not linked; a way of our own needs a program on the server.
 6. **Perhaps with it:** Git over SSH (below) on the same connection and keys, without more C libraries.
 
-Not tried: `russh` and `russh-sftp` (both Apache-2.0, current in December 2026) on iOS and Android; speed on a slow
-line. OpenDAL, which ARCHITECTURE §7 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys.
+It uses `russh` and `russh-sftp` (both Apache-2.0). Not tried: speed on a slow line. OpenDAL, which ARCHITECTURE §7 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys.
 Tests: an OpenSSH server in a container, with a changed host key, a cut line and a full disk.
 
 **A terminal on that computer,** asked for on the same day: "the ability to truly ssh (terminal) into a remote ssh host if
