@@ -29,9 +29,9 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Allowance
-import com.roadwaffle.ferry.runtime.Ask
 import com.roadwaffle.ferry.runtime.Background
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.NextWake
 import com.roadwaffle.ferry.runtime.ProcessExit
 import com.roadwaffle.ferry.runtime.WakeEntry
 import com.roadwaffle.ferry.ui.browse.share
@@ -70,7 +70,7 @@ import java.time.LocalDate
 private data class Activity(
     val entries: List<WakeEntry>,
     val allowance: Allowance,
-    val asks: List<Ask>,
+    val asks: List<NextWake>,
     val exits: List<ProcessExit>,
 )
 
@@ -234,7 +234,7 @@ private fun Context.openOwnPage() =
     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
 
 @Composable
-private fun Asked(asks: List<Ask>) {
+private fun Asked(asks: List<NextWake>) {
     val context = LocalContext.current
     SectionTitle(R.string.wakes_asked)
     if (asks.isEmpty()) return Note(stringResource(R.string.wakes_asked_none))

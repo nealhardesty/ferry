@@ -128,8 +128,8 @@ class WakeLogTest {
         assertEquals(WakeSource.REGULAR, WakeSource.of(Background.REGULAR))
         assertEquals(WakeSource.ASKED, WakeSource.of(Background.ASKED))
         assertEquals(WakeSource.NOTICE, WakeSource.of("${Background.ASKED}.7"))
-        assertEquals(WakeSource.APP, WakeSource.of(Background.automationName(7)))
-        assertEquals(WakeSource.APP, WakeSource.of(Background.automationName(null)))
+        assertEquals(WakeSource.APP, WakeSource.of("${Background.AUTOMATION}.7"))
+        assertEquals(WakeSource.APP, WakeSource.of("${Background.AUTOMATION}.due"))
         assertEquals(WakeSource.TEST, WakeSource.of(Background.TEST))
     }
 

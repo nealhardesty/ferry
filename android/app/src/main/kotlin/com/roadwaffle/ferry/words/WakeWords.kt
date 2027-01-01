@@ -9,7 +9,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.work.WorkInfo
 import com.roadwaffle.ferry.R
-import com.roadwaffle.ferry.runtime.Ask
+import com.roadwaffle.ferry.runtime.NextWake
 import com.roadwaffle.ferry.runtime.WakeEntry
 import com.roadwaffle.ferry.runtime.WakeSource
 import uniffi.ferry_ffi.NetworkKind
@@ -42,7 +42,7 @@ private fun WakeSource.asked(): Int =
         else -> title()
     }
 
-fun Ask.words(
+fun NextWake.words(
     context: Context,
     now: Long = System.currentTimeMillis(),
 ): String {

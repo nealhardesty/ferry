@@ -76,7 +76,7 @@ private fun Shown.actions(onMenu: () -> Unit): List<Pair<Int, () -> Unit>> {
     return listOfNotNull(
         R.string.more to onMenu,
         (R.string.info to onInfo),
-        (R.string.select to onSelect).takeIf { isHere },
+        onSelect?.takeIf { isHere }?.let { R.string.select to it },
         (R.string.share to onShare).takeIf { isHere && item.isReadable && item.kind == ItemKind.FILE },
         (R.string.copy_to to { onAct(ActKind.COPY) }).takeIf {
             isHere && item.isReadable && !item.isShare &&

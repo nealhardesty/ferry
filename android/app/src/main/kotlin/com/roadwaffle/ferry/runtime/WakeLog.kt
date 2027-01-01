@@ -36,19 +36,41 @@ enum class WakeSource {
         /** By the name of the piece of work that Android runs. */
         fun of(work: String): WakeSource =
             when (work) {
-                Background.NEXT -> NEXT
-                Background.NETWORK -> NETWORK
-                Background.WIFI -> WIFI
-                Background.POWER -> POWER
-                Background.CHANGED -> CHANGED
-                Background.ASKED -> ASKED
-                Background.TEST -> TEST
-                else ->
+                Background.NEXT -> {
+                    NEXT
+                }
+
+                Background.NETWORK -> {
+                    NETWORK
+                }
+
+                Background.WIFI -> {
+                    WIFI
+                }
+
+                Background.POWER -> {
+                    POWER
+                }
+
+                Background.CHANGED -> {
+                    CHANGED
+                }
+
+                Background.ASKED -> {
+                    ASKED
+                }
+
+                Background.TEST -> {
+                    TEST
+                }
+
+                else -> {
                     when {
                         work.startsWith(Background.ASKED) -> NOTICE
                         work.startsWith(Background.AUTOMATION) -> APP
                         else -> REGULAR
                     }
+                }
             }
     }
 }

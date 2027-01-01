@@ -35,7 +35,7 @@ import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 
 /** One thing Android was asked to start Ferry for, and not before when. */
-data class Ask(
+data class NextWake(
     val source: WakeSource,
     val atMs: Long?,
 )
@@ -254,11 +254,11 @@ class Background(
     suspend fun test(): DueReport = scope.async { wake(TEST, null) }.await()
 
     /** What Android holds for later, as it says itself. */
-    suspend fun asks(): List<Ask> =
+    suspend fun asks(): List<NextWake> =
         NAMES.mapNotNull { name ->
             val info =
                 work.getWorkInfosForUniqueWorkFlow(name).first().firstOrNull { it.state == WorkInfo.State.ENQUEUED }
-            info?.let { Ask(WakeSource.of(name), it.nextScheduleTimeMillis.takeIf { at -> at != Long.MAX_VALUE }) }
+            info?.let { NextWake(WakeSource.of(name), it.nextScheduleTimeMillis.takeIf { at -> at != Long.MAX_VALUE }) }
         }
 
     private fun once(
