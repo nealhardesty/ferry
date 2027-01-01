@@ -208,7 +208,15 @@ def fresh_install(welcome: bool = False) -> None:
     launch()
     if not welcome:
         tap("Skip")
-        see("Use this phone’s files")  # a narrow window and a wide one both have it
+
+        def past():
+            shown = nodes()
+            # On a busy computer the first tap can come before the screen takes any.
+            for node in (n for n in shown if words(n) == "Skip"):
+                press(node)
+            return any(words(n) == "Use this phone’s files" for n in shown)  # a narrow window and a wide one have it
+
+        wait("Browse, after Welcome", past)
 
 
 def allow_files() -> None:
