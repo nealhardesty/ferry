@@ -1,4 +1,4 @@
-# Handoff: supervisor, 2026-12-31, evening
+# Handoff: supervisor, 2027-01-01
 
 Read this first, then `parity.md` and the handoff of the part you pick up. **The Mac does iPhone, iPad, the core and iOS
 releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `scripts/android/`, `mk/android*.mk` and
@@ -8,13 +8,21 @@ releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `
 
 | | |
 |---|---|
-| TestFlight | **0.12.0 (779)**, VALID, uploaded 2026-12-31 18:24, built from `bd805cb`: the second stage of the PDF reader (`ios-pdf.md`) |
+| TestFlight | **0.12.0 (789)**, VALID, uploaded 2027-01-01, built from `408d4d1`: 0.12.0 (779) with four faults mended (below) |
 | Never upload | `Ferry-0.11.0-701.ipa`: an older state |
-| `master` | 0.12.0 as shipped, with everything the PC had pushed (`221d065`), and this page |
+| `master` | 0.12.0 (789) as shipped, then a correction of one test of the engine, and this page |
 | Android | **0.11.0 (740)** is published, `apk-v0.11.0` from `561c78b`. 0.10.0 had two privacy faults, which it mends |
 | CI | On `157f555` the second iOS group failed in `restless` and `forgotten`, the two tests below. No whole green run of both iOS groups since |
 
-## What was run for 0.12.0
+## What was run for 0.12.0 (789)
+
+- The full set on `408d4d1`: iPhone 883 passed, 0 failed, 17 skipped; iPad 890 passed, 0 failed, 10 skipped. No crash. One
+  iPad group (`AllSharesFlowTests`) was run again whole, since the simulator had not started the app during an install.
+- Simulators only, no real iPhone or iPad.
+- The nightly run of 2027-01-01 failed on seed 1798803652 (issue 16). The test was wrong, not the engine, and is corrected: a
+  `.syncignore` that no longer speaks was taken for one that does. The 2,010 histories from that night's first seed on pass.
+
+## What was run for 0.12.0 (779)
 
 - The full set on `e013af1`: iPhone 875 passed, 1 failed, 17 skipped; iPad 882 passed, 1 failed, 10 skipped. Both failures
   were faults of the tests (`testTheSameFileInTwoPanes`, the vault test's wait for "locked"), mended, then passed 5 times of 5 on
@@ -22,7 +30,7 @@ releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `
 - `PDFReaderTests/restless` and `forgotten`, the app started anew each time: 5 rounds of 6 passed, **one ended in a crash**
   (below). Six fresh rounds then all passed, and the owner had made that the condition for shipping, knowing of the crash.
 
-## Known faults in 0.12.0: 1 to 4 are mended for the next build
+## Known faults of 0.12.0 (779): 1 to 4 are mended in (789)
 
 1. **PDFKit could end the app** as a document was given to one more view while its pages were drawn. Mended: each view draws
    its own copy (SPEC §27, 2026-12-31, with the cause).
@@ -67,7 +75,7 @@ The build number is the count of commits. `apple/Config/Signing.xcconfig` is cop
   `../ferry-test-tools/r12` (`queue.py`, `worker.sh`, `watch.sh`), outside the repository; `again.sh` there repeats one test on a
   simulator of its own.
 - After every run look for new `Ferry-*.ips` in `~/Library/Logs/DiagnosticReports`. The last one of a real fault is
-  2026-12-31 16:42:55 (the first fault above).
+  2027-01-01 03:48:36 (the fourth fault above).
 - A push to `master` cancels a CI run that still waits, so push seldom. GitHub is often without a Mac for a long time.
 - The watch for the PC's pushes is stopped: `git fetch`, then look at `origin/android*` against `master`.
 - **Never push the branch `android-drive`**: one of its commits names something private.
