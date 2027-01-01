@@ -1,0 +1,80 @@
+package com.roadwaffle.ferry.ui
+
+import com.roadwaffle.ferry.ui.common.sway
+import com.roadwaffle.ferry.ui.wide.Key
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import uniffi.ferry_ffi.ClashPolicy
+import uniffi.ferry_ffi.RunResult
+import uniffi.ferry_ffi.TransferKind
+import uniffi.ferry_ffi.TransferPhase
+import uniffi.ferry_ffi.TransferRecord
+import uniffi.ferry_ffi.TransferState
+
+class TouchesTest {
+    private fun job(
+        id: Long,
+        state: TransferState,
+    ) = TransferRecord(
+        id,
+        TransferKind.COPY,
+        state,
+        TransferPhase.entries.first(),
+        null,
+        listOf("a"),
+        null,
+        null,
+        ClashPolicy.entries.first(),
+        0u,
+        null,
+        0u,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+        null,
+        null,
+        false,
+    )
+
+    @Test
+    fun `a transfer is news when it begins and once when it ends`() {
+        val running = listOf(job(1, TransferState.RUNNING))
+        val done = listOf(job(1, TransferState.DONE))
+        assertEquals(listOf(1L), TransferNews.of(emptyList(), running).begun.map { it.id })
+        assertEquals(emptyList<Long>(), TransferNews.of(running, running).begun.map { it.id })
+        assertEquals(listOf(1L), TransferNews.of(running, done).ended.map { it.id })
+        assertEquals(emptyList<Long>(), TransferNews.of(done, done).ended.map { it.id })
+    }
+
+    @Test
+    fun `one that is over at once is heard ending and never beginning`() {
+        val news = TransferNews.of(emptyList(), listOf(job(2, TransferState.FAILED)))
+        assertEquals(0, news.begun.size)
+        assertEquals(1, news.ended.size)
+    }
+
+    @Test
+    fun `what was stopped by hand or waits is not felt`() {
+        assertEquals(Felt.WELL, Felt.of(RunResult.DONE))
+        assertEquals(Felt.BADLY, Felt.of(RunResult.STOPPED_BY_GUARD))
+        assertEquals(null, Felt.of(RunResult.WAITING))
+        assertEquals(null, Felt.of(TransferState.CANCELLED))
+        assertEquals(Felt.BADLY, Felt.of(TransferState.FAILED))
+    }
+
+    @Test
+    fun `no two keys are the same`() {
+        assertEquals(Key.entries.size, Key.entries.distinctBy { it.code to it.modifiers }.size)
+    }
+
+    @Test
+    fun `the little ferry goes there and back`() {
+        assertEquals(0f, sway(0f), 0.001f)
+        assertEquals(1f, sway(1.6f), 0.001f)
+        assertEquals(0f, sway(3.2f), 0.001f)
+    }
+}

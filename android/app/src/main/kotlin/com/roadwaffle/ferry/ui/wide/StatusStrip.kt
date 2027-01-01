@@ -29,9 +29,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -44,6 +41,7 @@ import com.roadwaffle.ferry.runtime.LiveRun
 import com.roadwaffle.ferry.runtime.SyncsState
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.SyncRoute
+import com.roadwaffle.ferry.ui.common.LittleFerry
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.syncs.RunBar
@@ -307,14 +305,12 @@ fun StatusStrip(
                     Arrangement.spacedBy(12.dp),
                     Alignment.CenterVertically,
                 ) {
-                    Symbol(line.icon)
+                    line.run?.let { LittleFerry(it.fraction, MaterialTheme.colorScheme.primary) } ?: Symbol(line.icon)
                     Text(
                         line.words,
                         Modifier
                             .weight(1f, fill = style == StripStyle.FOOT)
-                            .padding(vertical = 8.dp)
-                            // How a run ended is said once, when there is quiet; its count is not.
-                            .semantics { if (line.ending) liveRegion = LiveRegionMode.Polite },
+                            .padding(vertical = 8.dp),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,

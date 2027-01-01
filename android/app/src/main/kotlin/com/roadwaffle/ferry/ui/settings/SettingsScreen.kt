@@ -43,6 +43,7 @@ import com.roadwaffle.ferry.ui.common.batteryRequest
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
 import com.roadwaffle.ferry.ui.connections.stateWords
+import com.roadwaffle.ferry.ui.diagnostics.DiagnosticsRoute
 import com.roadwaffle.ferry.ui.git.GitSettingsRoute
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
@@ -165,6 +166,12 @@ fun SettingsScreen(
                 )
                 Note(stringResource(R.string.device_name_note))
                 SectionTitle(R.string.settings_about)
+                Row(
+                    title = stringResource(R.string.diagnostics),
+                    icon = R.drawable.ic_monitoring,
+                    detail = stringResource(R.string.diagnostics_line),
+                    onClick = { onPage(DiagnosticsRoute) },
+                )
                 Row(
                     title = stringResource(R.string.settings_version),
                     icon = R.drawable.ic_info,

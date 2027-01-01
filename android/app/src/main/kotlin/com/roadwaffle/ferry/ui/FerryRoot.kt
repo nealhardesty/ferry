@@ -28,7 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -65,6 +67,7 @@ import com.roadwaffle.ferry.ui.connections.AddLocationScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionEditScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionScreen
+import com.roadwaffle.ferry.ui.diagnostics.diagnostics
 import com.roadwaffle.ferry.ui.drive.DriveAccountScreen
 import com.roadwaffle.ferry.ui.drive.DriveArrivals
 import com.roadwaffle.ferry.ui.drive.driveScreens
@@ -103,10 +106,14 @@ import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
 import com.roadwaffle.ferry.ui.vaults.VaultSettingsScreen
 import com.roadwaffle.ferry.ui.viewers.ViewerScreen
+import com.roadwaffle.ferry.ui.welcome.WelcomeScreen
+import com.roadwaffle.ferry.ui.welcome.isWelcome
+import com.roadwaffle.ferry.ui.wide.Key
 import com.roadwaffle.ferry.ui.wide.Layout
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.Navigator
 import com.roadwaffle.ferry.ui.wide.NothingChosen
+import com.roadwaffle.ferry.ui.wide.OnKey
 import com.roadwaffle.ferry.ui.wide.Place
 import com.roadwaffle.ferry.ui.wide.Shell
 import com.roadwaffle.ferry.ui.wide.StatusStrip
@@ -294,28 +301,39 @@ fun FerryRoot(runtime: FerryRuntime) =
                 }
 
                 is CoreState.Ready -> {
-                    Guarded(now.ferry) {
-                        val shell = rememberShell()
-                        Box {
-                            Main(now.ferry, shell)
-                            QuickSyncBanner(
-                                now.ferry,
-                                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
-                            ) { id ->
-                                shell.place.navigate(SyncRoute(id)) { launchSingleTop = true }
-                                shell.place.navigate(SyncListRoute(id, SyncList.OPTIONS))
-                            }
-                        }
-                        TransferQuestions(now.ferry)
-                        CompositionLocalProvider(LocalShell provides shell) {
-                            RepositoryDialogs(now.ferry)
-                            SharedToFerry(now.ferry)
-                        }
-                    }
+                    Guarded(now.ferry) { Touches(now.ferry) { Opened(now.ferry) } }
                 }
             }
         }
     }
+
+/** Ferry with its core running and nothing locked. */
+@Composable
+private fun Opened(ferry: Ferry) {
+    // What Welcome ended with is opened once there is something to open it in.
+    var next by remember { mutableStateOf<Any?>(null) }
+    if (isWelcome(ferry)) return WelcomeScreen(ferry) { next = it }
+    val shell = rememberShell()
+    Box {
+        Main(ferry, shell)
+        QuickSyncBanner(
+            ferry,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
+        ) { id ->
+            shell.place.navigate(SyncRoute(id)) { launchSingleTop = true }
+            shell.place.navigate(SyncListRoute(id, SyncList.OPTIONS))
+        }
+    }
+    LaunchedEffect(Unit) {
+        next?.let { shell.place.navigate(it) }
+        next = null
+    }
+    TransferQuestions(ferry)
+    CompositionLocalProvider(LocalShell provides shell) {
+        RepositoryDialogs(ferry)
+        SharedToFerry(ferry)
+    }
+}
 
 /** A bar at the bottom on a phone, one sidebar with everything where there is room (SPEC §16.1). */
 @Composable
@@ -339,6 +357,11 @@ private fun Main(
             launchSingleTop = true
             restoreState = true
         }
+    }
+    if (!shell.plan.wide) {
+        OnKey(Key.BROWSE) { open(Tab.BROWSE) }
+        OnKey(Key.SYNCS) { open(Tab.SYNCS) }
+        OnKey(Key.RECENTS) { open(Tab.RECENTS) }
     }
     val destination by Destination.pending.collectAsStateWithLifecycle()
     LaunchedEffect(destination) {
@@ -505,6 +528,7 @@ private fun NavGraphBuilder.screens(
     composable<AppearanceRoute> { AppearanceScreen(ferry, back) }
     composable<FilesSettingsRoute> { FilesScreen(ferry, back) }
     composable<NotificationsRoute> { NotificationsScreen(ferry, back) }
+    diagnostics(ferry, nav, back)
     repositories(ferry, nav, back)
     composable<AcknowledgementsRoute> {
         AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }

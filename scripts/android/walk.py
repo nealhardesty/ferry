@@ -180,7 +180,8 @@ def launch() -> None:
     print(f"        opened in {took.group(1) if took else '?'} ms{' and more' if 'timeout' in out else ''}", flush=True)
 
 
-def fresh_install() -> None:
+def fresh_install(welcome: bool = False) -> None:
+    """Ferry as it is the first time, past Welcome unless that is what is looked at."""
     # A tap on something that is still sliding in goes nowhere.
     for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {scale} 0")
@@ -189,7 +190,9 @@ def fresh_install() -> None:
     if "Success" not in out:
         raise Stopped(f"it does not install: {out.strip()}")
     launch()
-    see("Browse")
+    if not welcome:
+        tap("Skip")
+        see("Browse")
 
 
 def allow_files() -> None:

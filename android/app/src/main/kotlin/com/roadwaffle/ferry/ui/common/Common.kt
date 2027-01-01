@@ -4,13 +4,16 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -146,22 +149,60 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     action: String? = null,
     onAction: () -> Unit = {},
-) = Column(
-    modifier.fillMaxSize().aboveFold().padding(32.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-    horizontalAlignment = Alignment.CenterHorizontally,
-) {
-    Symbol(icon, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-    if (detail != null) {
-        Text(
-            detail,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-        )
+) = Empty({ EmptySymbol(icon) }, title, detail, modifier, action, onAction)
+
+/** With a drawing in the symbol's place where there is room, never where something is wrong (SPEC §22.6). */
+@Composable
+internal fun EmptyState(
+    drawing: Drawing,
+    @DrawableRes icon: Int,
+    title: String,
+    detail: String?,
+    modifier: Modifier = Modifier,
+    action: String? = null,
+    onAction: () -> Unit = {},
+) = Empty(
+    { if (hasRoomForDrawing()) Scene(drawing) else EmptySymbol(icon) },
+    title,
+    detail,
+    modifier,
+    action,
+    onAction,
+)
+
+@Composable
+private fun EmptySymbol(
+    @DrawableRes icon: Int,
+) = Symbol(icon, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun Empty(
+    mark: @Composable () -> Unit,
+    title: String,
+    detail: String?,
+    modifier: Modifier,
+    action: String?,
+    onAction: () -> Unit,
+) = BoxWithConstraints(modifier.fillMaxSize().aboveFold()) {
+    // Higher than its place, as with the largest letters, it scrolls; inside a list the list does that.
+    val scrolls = if (constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
+    Column(
+        Modifier.fillMaxSize().then(scrolls).padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        mark()
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (detail != null) {
+            Text(
+                detail,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (action != null) Button(onAction) { Text(action, textAlign = TextAlign.Center) }
     }
-    if (action != null) Button(onAction) { Text(action) }
 }
 
 @Composable

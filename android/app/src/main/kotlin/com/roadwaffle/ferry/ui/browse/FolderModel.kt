@@ -177,6 +177,9 @@ class FolderModel(
         folder: String,
     ) = location == locationId && folder == path
 
+    /** The row or the cell that a keyboard is on. */
+    internal var focused: (() -> Shown)? = null
+
     fun refresh() {
         mutableState.update { it.copy(refreshing = true) }
         load(BrowseMode.REFRESH)

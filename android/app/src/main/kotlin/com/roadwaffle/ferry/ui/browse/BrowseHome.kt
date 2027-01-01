@@ -29,6 +29,7 @@ import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.DriveAccountRoute
 import com.roadwaffle.ferry.ui.VaultSettingsRoute
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
+import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
@@ -122,6 +123,7 @@ fun BrowseHome(
             if (places.listed.isEmpty() && places.storageAllowed) {
                 item {
                     EmptyState(
+                        drawing = Drawing.OPEN_WATER,
                         icon = R.drawable.ic_folder_open,
                         title = stringResource(R.string.home_none),
                         detail = stringResource(R.string.home_none_advice),

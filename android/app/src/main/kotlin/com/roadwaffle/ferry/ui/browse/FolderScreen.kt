@@ -71,6 +71,7 @@ import com.roadwaffle.ferry.runtime.carrying
 import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
@@ -592,6 +593,10 @@ fun FolderScreen(
     OnKey(Key.MOVE_OVER, across != null && selected != null) { carry(ActKind.MOVE, ticked(moving = true)) }
     OnKey(Key.SEARCH, work = onSearch)
     OnKey(Key.NEW_FOLDER, takesNew) { makes = true }
+    OnKey(Key.NEW_FILE, takesNew) { newFile = NewFile.entries.first() }
+    FolderKeys(model, state.items, selected, { selected = it }, { info = it }) {
+        acts = Act(ActKind.DELETE, Selection(locationId, it))
+    }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
     OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.quick.run(it.sync.sync.id) } }
     if (damaged) {
@@ -660,6 +665,7 @@ private fun NothingHere(
     )
 } else {
     EmptyState(
+        Drawing.OPEN_WATER,
         R.drawable.ic_folder_open,
         stringResource(R.string.folder_empty),
         when {

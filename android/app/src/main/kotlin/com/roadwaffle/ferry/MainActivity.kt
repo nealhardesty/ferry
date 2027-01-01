@@ -63,7 +63,33 @@ class MainActivity : ComponentActivity() {
     override fun onKeyShortcut(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean = (lock?.state?.value?.open != false && Key.press(keyCode, event)) || super.onKeyShortcut(keyCode, event)
+    ): Boolean = press(keyCode, event) || super.onKeyShortcut(keyCode, event)
+
+    /** The keys without Ctrl, when nothing on the screen wanted them. */
+    override fun onKeyDown(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean =
+        (event.repeatCount == 0 && (escape(keyCode) || press(keyCode, event))) || super.onKeyDown(keyCode, event)
+
+    private val isTyping get() = currentFocus?.onCheckIsTextEditor() == true
+
+    /** Nothing is done behind the lock, nor while words are written: there a key is a letter. */
+    private fun press(
+        code: Int,
+        event: KeyEvent,
+    ): Boolean = !isTyping && lock?.state?.value?.open != false && Key.press(code, event)
+
+    /** Goes back, and never out of Ferry; while typing it only ends that. */
+    private fun escape(code: Int): Boolean {
+        if (code != KeyEvent.KEYCODE_ESCAPE) return false
+        if (isTyping) {
+            currentFocus?.clearFocus()
+        } else if (onBackPressedDispatcher.hasEnabledCallbacks()) {
+            onBackPressedDispatcher.onBackPressed()
+        }
+        return true
+    }
 
     override fun onProvideKeyboardShortcuts(
         data: MutableList<KeyboardShortcutGroup>,
@@ -71,7 +97,7 @@ class MainActivity : ComponentActivity() {
         deviceId: Int,
     ) {
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
-        data += Key.group(this)
+        data += Key.groups(this)
     }
 
     /** Goes where a notification says, or takes what another app shares. */

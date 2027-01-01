@@ -8,6 +8,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalView
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -29,7 +35,15 @@ fun Sheet(
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismiss, sheetState = state) {
+    val close = { scope.launch { state.hide() }.invokeOnCompletion { onDismiss() } }
+    // A dialog goes with Escape by itself; a sheet does not.
+    val escapes =
+        Modifier.onKeyEvent {
+            val escape = it.key == Key.Escape
+            if (escape && it.type == KeyEventType.KeyDown) close()
+            escape
+        }
+    ModalBottomSheet(onDismiss, escapes, sheetState = state) {
         val view = LocalView.current
         val here = remember(view) { view.findViewTreeNavigationEventDispatcherOwner() }
         if (here == null) {
@@ -38,7 +52,7 @@ fun Sheet(
             CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides here) {
                 NavigationBackHandler(
                     rememberNavigationEventState(NavigationEventInfo.None),
-                    onBackCompleted = { scope.launch { state.hide() }.invokeOnCompletion { onDismiss() } },
+                    onBackCompleted = { close() },
                 )
                 content()
             }
