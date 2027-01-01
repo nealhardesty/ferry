@@ -46,8 +46,8 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 16 | Settings: appearance, recents, vault locking, each notification, device name | M | **Done** 2027-01-01 |
 | 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | **Done** 2027-01-01 |
 | 18 | Help | M | **Done** 2027-01-01, with pages of its own |
-| 19 | Servers found on the network, a server's own certificate, connection details | M | A NAS with its own certificate cannot be used over WebDAV |
-| 20 | SD cards and USB drives | M | Only the main storage is offered |
+| 19 | Servers found on the network, a server's own certificate, connection details | M | **Done** 2027-01-01, but for an S3 server's own certificate, which needs the core |
+| 20 | SD cards and USB drives | M | **Done** 2027-01-01: seen, browsed, copied to and from, taken out. Syncing them needs the core first. Never tried with a real card |
 | 21 | Slideshow and Tree views | M | **Done** 2027-01-01 |
 | 22 | Links, icon shortcuts, automation from other apps | M | **Done** 2027-01-01 |
 | 23 | Welcome, Diagnostics, keyboard shortcuts, haptics, decoration | M | |
@@ -249,19 +249,19 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | SMB, WebDAV, S3: add, test, save only when it works | `Features/Connections/` | `ui/connections/` | – | Same |
 | Save anyway, for a server that is off now | Yes | None | S | 3 |
 | Edit a connection, change its password | `ConnectionEditSheet.swift` | Yes: Settings, or a location's menu. `ui/connections/ConnectionScreen.kt`. | – | Same |
-| Connection details: test, shares, locations on it, last answered | `ConnectionDetailView.swift` | Yes, but for the list of a server's shares | S | 19 |
-| Test, line by line | `ConnectionReportView.swift` | "Connected" and the shares, or the error | S | 19 |
-| A server's own certificate | Shown with its fingerprint; Trust This Certificate | Refused, and says so | M | 19 |
-| Servers found on the network | `ServerFinder.swift` | None | M | 19 |
-| SMB sign-in as nobody (anonymous) | Yes | Account or guest | S | 19 |
+| Connection details: test, shares, locations on it, last answered | `ConnectionDetailView.swift` | `ui/connections/ConnectionScreen.kt` | – | Same |
+| Test, line by line | `ConnectionReportView.swift` | `ui/connections/ReportRows.kt` | – | Same |
+| A server's own certificate | Shown with its fingerprint; Trust This Certificate | The same for WebDAV, `ui/connections/Certificates.kt`. S3 waits for the core | S | Later |
+| Servers found on the network | `ServerFinder.swift` | `runtime/ServerDiscovery.kt`, on Add Location. Never tried with a server that announces itself on a real network | – | Same |
+| SMB sign-in as nobody (anonymous) | Yes | Yes | – | Same |
 | S3: prefix, bucket in the host name | Yes | A folder instead of the prefix; the other is decided by the endpoint | S | Later |
 | Home and away address | Yes | Yes | – | Same |
 | Tailscale | Marked on each location; "is off", with Open Tailscale | "Is off", in words | S | 9 |
 | Google Drive | Setup guide, sign-in, account, storage. `DriveSetupView.swift` | Yes. `ui/drive/`. Never seen running, and never with Google | – | Same |
-| Location details: rename, kind, folder, free space | `Features/Locations/LocationDetailView.swift` | Rename and Remove in the row's menu | S | Later |
-| Removing something in use | Says what goes with it, then removes all of it. `Shared/Setup/RemovalPlan.swift` | Refuses, and says to remove the sync first | M | 3 |
+| Location details: rename, kind, folder, free space | `Features/Locations/LocationDetailView.swift` | `ui/places/LocationScreen.kt` | – | Same |
+| Removing something in use | Says what goes with it, then removes all of it. `Shared/Setup/RemovalPlan.swift` | The same. `runtime/RemovalPlan.kt` | – | Same |
 | A single folder of the device as a location | A Folder from Files | The whole storage only. Favorites do for the rest | S | Later |
-| SD cards, USB drives | Through the system's folder picker | None. `runtime/Places.kt` knows the main storage only | M | 20 |
+| SD cards, USB drives | Through the system's folder picker | They add themselves. `runtime/Volumes.kt`. Not synced yet: the core first | M | Later |
 | Notice that passwords stay on the device | In Add Location | None | S | Later |
 
 ## Vaults

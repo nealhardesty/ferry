@@ -2303,6 +2303,13 @@ Each is requested at the moment it is first needed, after one sentence that says
 
 On Android, Ferry asks for All Files Access and syncs to any folder on the device, on a schedule, with no foreground caveat. Outside Google Play the permission carries no policy restriction.
 
+**SD cards and USB drives (2027-01-01).** One that is put in becomes a location by itself, known by the ID of its file system, which stands in its path: another card is another location and can never be taken for the first. One whose file system has no ID is not shown, since it could not be told from the next. Taken out of Ferry, it stays out until Add Location brings it back; so does This Phone.
+
+- **When it is out**, it is not in Browse. A folder of it that is open says that it is not connected, and is there again when the card is. Take It Out Safely… opens Android's own page for that.
+- **A copy to or from it** pauses when it goes and goes on when the same one is back. Half a file never has the real name.
+- **Nothing on it syncs yet**, neither its folders nor a vault kept there, and New Sync says so. A card that is pulled out while it is listed can give a shorter list and no error, which reads like files the person deleted (§7). The core has to tell the two apart first; what it needs is in `docs/handoff/two-machines.md`.
+- **A USB drive** can be read only once Ferry has started again after All Files Access was given; its row in Browse says so, and a tap does it.
+
 ### 20.3 Components
 
 | Component | Role |
@@ -2339,6 +2346,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Sync targets | Any folder, with All Files Access. No "Syncs when open" caveat |
 | Server | Keeps running in the background |
 | iCloud Drive | Not available |
+| Locations | SD cards and USB drives add themselves (§20.2). Settings has one page for locations and connections, Locations and Connections. Servers found on the network are on Add Location, not in the form as well. A server's certificate that changed or ran out has words of its own; that of an S3 server cannot be trusted yet |
 | Automation | Requests from automation apps, in place of Shortcuts: run, ask, lock vaults (§21.2) |
 | Slideshow | Its controls stand under the picture, not over it |
 | Viewers | Ferry's own (§22.1), in place of Quick Look |
@@ -3223,3 +3231,6 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | A sync that another app's broadcast starts while Ferry is closed is refused a foreground service (Android 12 and later), so it has WorkManager's ten minutes and goes on at the next run | `AutomationReceivers.kt`, Android 17 emulator |
 | 2027-01-01 | The page a plug-in shows needs the category `DEFAULT`, or an app that opens it by its action alone finds nothing. Answers reached an app Ferry had never seen without `<queries>` | A small test app on the Android 17 emulator |
 | 2027-01-01 | The emulator's H.264 decoder (`c2.goldfish.h264.decoder`) fails on films that the emulator itself recorded: a film is to be looked at on a phone | The walk through the slideshows |
+| 2027-01-01 | Android ends every app that has a file open on a card that is being taken out: its volume daemon (`vold`, `KillProcessesUsingPath`) sends SIGINT at once and SIGTERM five seconds later. Ferry was ended so in the middle of a copy. It ignores SIGINT now and lets go of its files by itself; a player that keeps one open longer probably still ends it | The walk of the places, with Android's virtual card, `dumpsys` and the log |
+| 2027-01-01 | Android gives an app the right to read USB drives (`/mnt/media_rw/<ID>`) only as it starts, and All Files Access given while it runs does not change that. Cards are at `/storage/<ID>`; formatting gives a new ID, and a cloned card has the same one | The same, with the virtual disk mounted as USB drives are |
+| 2027-01-01 | No packet of the computer's network reaches the emulator, so a server's announcement has to be sent from inside it | The walk of the places: `NsdManager` heard an answer sent there |
