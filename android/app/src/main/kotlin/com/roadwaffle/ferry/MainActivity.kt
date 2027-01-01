@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import com.roadwaffle.ferry.runtime.CoreState
 import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.DriveClientInbox
+import com.roadwaffle.ferry.runtime.FerryLink
 import com.roadwaffle.ferry.runtime.Inbox
 import com.roadwaffle.ferry.runtime.LockState
 import com.roadwaffle.ferry.runtime.Shared
@@ -76,7 +77,8 @@ class MainActivity : ComponentActivity() {
 
     /** Goes where a notification says, or takes what another app shares. */
     private fun follow(intent: Intent) {
-        Destination.of(intent)?.let { Destination.pending.value = it }
+        val link = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+        (FerryLink.destination(link) ?: Destination.of(intent))?.let { Destination.pending.value = it }
         if (DriveClientInbox.take(intent)) return
         val shared = Inbox.of(this, intent)
         if (shared.isEmpty()) return

@@ -17,6 +17,7 @@ This folder holds what sits beside them.
 |---|---|---|
 | [Your own Google client ID](guides/google-client-id.md) | Signing in to Google Drive (SPEC §8.5) | Corrected against Google's documentation and a first pass through the console. The sign-in screens exist in the app; no sign-in has been completed with Ferry on a phone (V-03) |
 | [Nightly sync with a Shortcuts automation](guides/nightly-sync-ios.md) | Dependable scheduled sync on iPhone (SPEC §21.1) | Written; describes this build |
+| [Starting syncs from other Android apps](guides/automation-android.md) | Tasker and the like, and apps of one's own (SPEC §21.2, §21.3) | Written; describes this build |
 | Installing Ferry's certificate authority | Web shares without a browser warning (SPEC §12.6) | Phase 6 |
 
 ## Help

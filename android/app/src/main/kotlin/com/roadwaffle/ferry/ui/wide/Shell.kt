@@ -122,6 +122,9 @@ class Shell(
     /** A file has the whole window: with one pane there is no sidebar beside it. */
     var immersed by mutableStateOf(false)
 
+    /** The pane where a slideshow has asked for all the room, as a file that is looked at does. */
+    var filled by mutableStateOf<Area?>(null)
+
     private val splits = mutableStateMapOf<Boolean, Split>()
     private val shares = mutableStateMapOf<Arrangement, Float>()
     private val openings = mutableMapOf<Area, Opening>()

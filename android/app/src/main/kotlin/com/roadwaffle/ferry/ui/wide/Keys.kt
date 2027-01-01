@@ -30,6 +30,17 @@ enum class Key(
     COPY_OVER(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON, R.string.key_copy_over),
     MOVE_OVER(KeyEvent.KEYCODE_M, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON, R.string.key_move_over),
     HIDDEN(KeyEvent.KEYCODE_PERIOD, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, R.string.key_hidden),
+    VIEW_LIST(KeyEvent.KEYCODE_1, KeyEvent.META_CTRL_ON, R.string.key_view_list),
+    VIEW_ICONS(KeyEvent.KEYCODE_2, KeyEvent.META_CTRL_ON, R.string.key_view_icons),
+    VIEW_TREE(KeyEvent.KEYCODE_3, KeyEvent.META_CTRL_ON, R.string.key_view_tree),
+    VIEW_SLIDESHOW(KeyEvent.KEYCODE_4, KeyEvent.META_CTRL_ON, R.string.key_view_slideshow),
+    TREE_OPEN(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.META_CTRL_ON, R.string.key_tree_open),
+    TREE_CLOSE(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.META_CTRL_ON, R.string.key_tree_close),
+    TREE_CLOSE_ALL(
+        KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON,
+        R.string.key_tree_close_all,
+    ),
     ;
 
     companion object {

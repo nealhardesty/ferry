@@ -26,6 +26,7 @@ import com.roadwaffle.ferry.runtime.Keys
 import com.roadwaffle.ferry.runtime.Notices
 import com.roadwaffle.ferry.ui.AcknowledgementsRoute
 import com.roadwaffle.ferry.ui.AppearanceRoute
+import com.roadwaffle.ferry.ui.AutomationRoute
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.FilesSettingsRoute
 import com.roadwaffle.ferry.ui.NotificationsRoute
@@ -128,6 +129,12 @@ fun SettingsScreen(
                     icon = R.drawable.ic_fork_right,
                     detail = stringResource(R.string.git_section_line),
                     onClick = { onPage(GitSettingsRoute) },
+                )
+                Row(
+                    title = stringResource(R.string.automation_title),
+                    icon = R.drawable.ic_play_circle,
+                    detail = stringResource(R.string.automation_line),
+                    onClick = { onPage(AutomationRoute) },
                 )
                 Row(
                     title = stringResource(R.string.settings_asleep),

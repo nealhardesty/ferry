@@ -54,7 +54,9 @@ class Ferry(
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
     val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)
-    val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
+    private val secrets = KeystoreSecretStore(folders.secrets, KeystoreKey())
+    val drive = DriveSignIns(core, secrets, scope, context.packageName)
+    internal val automation = Automation.on(context, core, syncs, secrets)
 
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {
