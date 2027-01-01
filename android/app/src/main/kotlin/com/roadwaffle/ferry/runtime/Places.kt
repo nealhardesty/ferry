@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -222,7 +223,7 @@ class Places(
         }
         scope.launch { returned() }
         scope.launch {
-            storage.volumeChanges.conflate().collect {
+            storage.volumeChanges.onEach { gone() }.conflate().collect {
                 returned()
                 // Android says so a moment before the files can be read.
                 repeat(CARD_TRIES) {
@@ -232,6 +233,15 @@ class Places(
                 }
             }
         }
+    }
+
+    /**
+     * What is on a card that goes is away at once, without asking the core, which may be busy with that very card:
+     * its files have to be closed within seconds ([CardSignal]).
+     */
+    private fun gone() {
+        val there = storage.volumes().map { it.id }.toSet()
+        mutableState.update { now -> now.copy(away = now.away + now.onCards.filterValues { it !in there }.keys) }
     }
 
     /** Ferry came to the front: the permission may have been given or taken away meanwhile. */

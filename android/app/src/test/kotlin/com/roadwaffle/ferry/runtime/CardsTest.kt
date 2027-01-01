@@ -59,6 +59,21 @@ class CardsTest : CoreFixture() {
         }
 
     @Test
+    fun `a card that goes is away as soon as Android says so, and there again when it is back`() =
+        runBlocking {
+            val card = card("AAAA-0001")
+            putIn(card)
+            storage.changed.subscriptionCount.first { it > 0 }
+            storage.cards = emptyList()
+            storage.changed.emit(Unit)
+            withTimeout(30.seconds) { places.state.first { it.away.size == 1 } }
+            storage.cards = listOf(card)
+            storage.changed.emit(Unit)
+            withTimeout(30.seconds) { places.state.first { it.away.isEmpty() } }
+            assertEquals(2, places.state.value.listed.size)
+        }
+
+    @Test
     fun `another card in the same slot is another location, whatever its name`() =
         runBlocking {
             putIn(card("AAAA-0001"))

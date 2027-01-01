@@ -398,7 +398,9 @@ def pulled_while_copying() -> None:
     pull()
     time.sleep(7)  # Android ends an app that holds a file of the card open five seconds after it asked for it
     if shell(f"pidof {walk.PACKAGE}").strip() != running:
-        raise Stopped("Android ended Ferry, which still had a file of the card open")
+        why = shell(f"dumpsys activity exit-info {walk.PACKAGE} | grep -m3 -E 'reason=|status='")
+        signals = shell("logcat -d | grep -iE 'vold.*(kill|signal|unmount|open file)' | tail -12")
+        raise Stopped(f"Ferry ended as the card went: {why}\n{signals}")
     picture("13-pulled-while-copying")
     left = half()
     if any(line.endswith(" film.bin") for line in left):

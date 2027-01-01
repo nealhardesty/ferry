@@ -58,6 +58,10 @@ abstract class CoreFixture {
 
         override fun volumes() = cards
 
+        /** Android says that something changed. */
+        val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        override val volumeChanges get() = changed
+
         override fun volumeOf(path: String) =
             slot
                 ?.let { File(path).relativeToOrNull(it) }
