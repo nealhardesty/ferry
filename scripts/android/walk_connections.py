@@ -46,7 +46,7 @@ def sign_in(password):
 
 def connected():
     walk.see("Connected, ", part=True)
-    if any(walk.words(n) in ("Needs sign-in", "Sign In…") for n in walk.nodes()):
+    if any("Needs sign-in" in walk.words(n) or walk.words(n) == "Sign In…" for n in walk.nodes()):
         raise walk.Stopped("the page says connected, and still asks to sign in")
 
 
@@ -66,14 +66,14 @@ def change_connection() -> None:
     walk.reach("Syncs use this connection. To use other shares, add another connection.")
     walk.reach("Save")
     its_page()
-    if any(walk.words(n) == "Needs sign-in" for n in walk.nodes()):
+    if any("Needs sign-in" in walk.words(n) for n in walk.nodes()):
         raise walk.Stopped("saving the form as it was lost the password")
     walk.reach("Edit…")
     walk.see("Domain (optional)")
     walk.fill("Password", WRONG)
     walk.reach("Save")
     # It is tested without being asked.
-    walk.see("Needs sign-in")
+    walk.see("Needs sign-in", part=True)
     walk.see("The sign-in was not accepted.", part=True)
 
 
@@ -115,7 +115,7 @@ def told_to_sign_in() -> None:
         walk.shell("cmd statusbar expand-notifications")
         walk.press(walk.see("needs you to sign in again", part=True))
         its_page()
-        walk.see("Needs sign-in")
+        walk.see("Needs sign-in", part=True)
         sign_in(CHANGED)
         connected()
         walk.tab("Syncs")
