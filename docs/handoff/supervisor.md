@@ -22,7 +22,7 @@ releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `
 - `PDFReaderTests/restless` and `forgotten`, the app started anew each time: 5 rounds of 6 passed, **one ended in a crash**
   (below). Six fresh rounds then all passed, and the owner had made that the condition for shipping, knowing of the crash.
 
-## Known faults in 0.12.0: 1 to 3 are mended for the next build
+## Known faults in 0.12.0: 1 to 4 are mended for the next build
 
 1. **PDFKit could end the app** as a document was given to one more view while its pages were drawn. Mended: each view draws
    its own copy (SPEC §27, 2026-12-31, with the cause).
@@ -30,7 +30,10 @@ releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `
    Mended: pages with text are not searched for forms any more. `restless` 168 times in one process, `forgotten` 8 times
    in the same one, and six rounds with the app started anew all passed, with no crash; at most 36 threads there.
 3. After a vault locked, its row in the sidebar said "unlocked" for a second or two. Mended; its test passed 20 times of 20.
-4. A choice in the reader's "…" menu was lost 2 times in 17 on an iPad, and 0 in 112 tries later. Not explained (SPEC §27).
+4. **Closing a PDF just after Trim Margins was switched could end the app.** Found by the full run after 1 to 3 were mended, and
+   mended too: pages are cut only in a document that no view shows (SPEC §27, 2027-01-01). Its test closes 72 files at that
+   moment; 10 times on each device, no crash.
+5. A choice in the reader's "…" menu was lost 2 times in 17 on an iPad, and 0 in 112 tries later. Not explained (SPEC §27).
 
 Not tried on a device: the ten minutes in `ios-pdf.md`. After a move or a rename a scanned PDF needs Recognize Text again.
 
