@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Help (SPEC §22.5): every page opens, the search finds words, and links lead to pages and screens and back.
 
-    walk_help.py SERIAL APK PACKAGE FAILED.png PICTURES
+    [ONLY=<step>,...] walk_help.py SERIAL APK PACKAGE FAILED.png PICTURES
 
 A fresh install in an emulator, and nothing else: no files, no server, no account. What the pages say is held to the
 app by the unit tests; this looks at them as a person does, also dark, with the largest text, on its side and on a
@@ -21,6 +21,7 @@ from walk import Stopped, go_back, nodes, press, reach, see, shell, tap, wait, w
 
 PICTURES = sys.argv[5]
 ROOT = Path(__file__).resolve().parents[2]
+PHONE = "wm size 1080x2400; wm density 420"  # as a phone, also on an emulator of a foldable
 PAGES = ROOT / "android/app/src/main/assets/help"
 
 
@@ -37,7 +38,7 @@ def picture(name: str) -> None:
 
 def plain() -> None:
     """A phone upright, in the light, with text of the usual size."""
-    shell("wm size reset; wm density reset; cmd uimode night no; settings put system font_scale 1.0")
+    shell(f"{PHONE}; cmd uimode night no; settings put system font_scale 1.0")
     shell("settings put system accelerometer_rotation 0; settings put system user_rotation 0")
     time.sleep(3)
 
@@ -160,7 +161,10 @@ def every_look() -> None:
     picture("08-on-its-side")
     shell("settings put system user_rotation 0")
     go_back()
-    plain()
+
+
+def wide() -> None:
+    open_help()
     shell("wm size 2560x1600; wm density 320")
     time.sleep(4)
     picture("09-tablet")
@@ -172,6 +176,9 @@ def every_look() -> None:
     picture("10-tablet-page")
     tap("Back")
     see("Search Help")
+    # In a card a tap beside it closes it, and what was under it is there.
+    tap("Close")
+    gone("Search Help")
 
 
 def main() -> int:
@@ -180,7 +187,9 @@ def main() -> int:
         return 2
     os.makedirs(PICTURES, exist_ok=True)
     try:
-        for step in [begin, every_page, search, links, from_a_screen, every_look]:
+        steps = [every_page, search, links, from_a_screen, every_look, wide]
+        only = [name for name in os.environ.get("ONLY", "").split(",") if name]
+        for step in [begin, *(s for s in steps if not only or s.__name__ in only)]:
             name = step.__name__.replace("_", " ")
             print(f"    {name}", flush=True)
             try:
@@ -194,6 +203,7 @@ def main() -> int:
                 return 1
     finally:
         plain()
+        shell("wm size reset; wm density reset")
     print(f"    walked. The pictures are in {PICTURES}")
     return 0
 

@@ -63,8 +63,8 @@ android-drive-walk: ## Google Drive on a fresh install in an emulator, against a
 	@DEVICE="$(DEVICE)" FORM="$(FORM)" $(ANDROID_SH)/app.sh drive-walk $(APK)
 
 .PHONY: android-walk-help
-android-walk-help: ## Help in an emulator: every page, its search, its links, dark, large and wide (DEVICE=<serial> APK=<file>; uninstalls Ferry there)
-	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh help-walk $(APK)
+android-walk-help: ## Help in an emulator: every page, its search, its links, dark, large and wide (DEVICE=<serial> APK=<file> ONLY=<steps>; uninstalls Ferry there)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh help-walk $(APK)
 
 .PHONY: android-help-changes
 android-help-changes: ## Which Help pages changed on the iPhone since Android's were written from them (READ=<page>: says that one was read)
