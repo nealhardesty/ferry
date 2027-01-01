@@ -29,9 +29,18 @@ tried there; nobody has listened to it.
 
 - The text of a page is one string without places. A letter's box comes from `selectContent(i, i + 1)`, about 4 µs each.
   Boxes are whole points and as high as the letter happens to be, so a line's type size is told by kinds of letters.
+- The text and `selectContent` do not count alike: after each word parted at the end of a line the number to ask for is
+  two lower than the letter's place in the text. Words went missing until `LetterPlaces` compared every letter.
 - Words come in the order the document draws them. Two columns drawn line by line come as one line; `PageRows` parts them.
 - Hebrew and Arabic come in the order they are read. A turned page comes with its last line first.
 - One emoji on a page makes each letter a line of its own. Japanese may come as radicals, which the system's search does not find.
+
+## What surprised
+
+- The voice sounds in the speech engine's process, so Android did not count Ferry among the apps that play, and the buttons
+  of headphones went nowhere. `PhoneStage.beHeard` plays half a second of silence for that.
+- A Compose layout that says it is higher than its room is put in the middle of it. Every zoom in One Page was too far
+  down by half the rest until `wideAt` in `PdfCanvas.kt` said no more than the room.
 
 ## Not there
 

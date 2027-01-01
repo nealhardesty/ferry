@@ -15,7 +15,6 @@ import re
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
 
 import walk
 import walk_pdf
@@ -97,19 +96,12 @@ def shown(part: str) -> bool:
     return any(part in words(n) for n in nodes())
 
 
-def floating(text: str) -> ET.Element:
-    """A button of the system's bar over a selection, which is a window of its own: a plain dump leaves it out."""
-
-    def find():
-        if "dumped to" not in shell("timeout 20 uiautomator dump --windows /sdcard/walk.xml"):
-            return None
-        try:
-            every = ET.fromstring(shell("cat /sdcard/walk.xml")).iter("node")
-        except ET.ParseError:
-            return None
-        return [n for n in every if words(n) == text] or None
-
-    return wait(f"“{text}” over the selection", find)[0]
+def over_selection(across: int, top: int) -> None:
+    """Presses the system's bar over a selection. No dump of the screen has that bar in it (Android 17, 2027-01-01), so
+    its buttons are pressed where they stand, in dp from the left: Copy at 48, Find in Document at 198."""
+    time.sleep(1.5)
+    shell(f"input tap {walk_pictures.dp(across)} {top - walk_pictures.dp(32)}")
+    time.sleep(1)
 
 
 def gives_words() -> bool:
@@ -174,22 +166,28 @@ def select() -> None:
     """A long press takes a word, a handle takes more, and the system's bar has Ferry's buttons too."""
     x, y = on_page(1, 92, 693)
     shell(f"input swipe {x} {y} {x} {y} 900")
-    floating("Copy")
+    time.sleep(1.5)
     picture("02-selected")
     # The right handle hangs under the end of the word.
     d = walk_pictures.dp(11)
     ex, ey = on_page(1, 126, 687)
     tx, ty = on_page(1, 255, 687)
     shell(f"input swipe {ex + d} {ey + d} {tx + d} {ty + d} 800")
-    time.sleep(1)
+    time.sleep(1.5)
     picture("03-more-selected")
-    press(floating("Copy"))
+    top = on_page(1, 0, 701)[1]
+    over_selection(48, top)
+    menu("Find in Document")
     time.sleep(1)
+    shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_V")
+    field = wait("what was copied", lambda: [n for n in nodes() if "EditText" in n.get("class", "") and n.get("text")])[0]
+    if field.get("text") != "harbour was quiet that morning":
+        raise Stopped(f"copied was “{field.get('text')}”")
+    tap("Close")
+    see("Contents")
     shell(f"input swipe {x} {y} {x} {y} 900")
-    press(floating("Find in Document"))
+    over_selection(198, top)
     see("1 of 3")
-    if not shown("harbour"):
-        raise Stopped("the word that was selected is not looked for")
     tap("Close")
     see("Contents")
 
@@ -254,14 +252,14 @@ def as_text() -> None:
     picture("07-larger")
     opened()
     see("A Quiet Harbour")
+    # Drawn line by line, left and right in turn, and read one column after the other.
+    see("The first column is read from its top to where it ends, far down the page, before anything else is.")
     for _ in range(8):
         if shown("It may be a picture."):
             break
         walk_pdf.swipe("up")
         time.sleep(0.7)
     see("There is no text on this page. It may be a picture.")
-    if not shown("before anything else is. The second") and shown("The first column"):
-        raise Stopped("the columns are mixed")
     picture("08-no-text")
     press(see("Show the Page"))
     walk_pdf.at("Page 3 of 6")
