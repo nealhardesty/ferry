@@ -58,6 +58,12 @@ have a process ID". It took 181 minutes, and the second group was cancelled, so 
 
 **The linked-folder fix in Git is on `master`** since 2026-12-29 (0e72177). On `/sdcard` of the arm64 emulator (Android 17) the race with kills passed on it: 400 rounds, 300 ended in the middle of a switch, nothing lost.
 
+**For the Mac, 2027-01-01:** the core tests of `master` fail at d0492a7, on Linux and on macOS (CI run 53138673996), and the
+same on this PC. `histories_that_once_failed_still_hold` ends in `assert!(total.p4_checked >= ONCE_FAILED.len())`, 6 against 7.
+No promise was broken: every history held. The cut run of the new history 1798803652 seems to be the one counted as "several targets in conflict,
+where only the promises were checked", which does not count as a P4 check. Perhaps those should count there too. Nothing
+was changed here, since the core's tests are the Mac's.
+
 ## What the owner has decided
 
 These hold for Android as they do for the iPhone app.
