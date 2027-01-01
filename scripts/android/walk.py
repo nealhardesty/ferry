@@ -75,9 +75,18 @@ def nodes() -> list[ET.Element]:
     if "dumped to" not in shell("timeout 20 uiautomator dump /sdcard/walk.xml"):
         return []  # the screen was moving
     try:
-        return list(ET.fromstring(shell("cat /sdcard/walk.xml")).iter("node"))
+        found = list(ET.fromstring(shell("cat /sdcard/walk.xml")).iter("node"))
     except ET.ParseError:
         return []
+    # Of Android's own parts on a busy computer. Such a dialog about Ferry is a fault, and is left standing.
+    hung = [words(n) for n in found if re.search(r"(isn.t|not) responding$", words(n))]
+    if hung and "Ferry" not in hung[0]:
+        print(f"        {hung[0]}: told to wait", flush=True)
+        for node in found:
+            if words(node) == "Wait":
+                press(node)
+        return []
+    return found
 
 
 def words(node: ET.Element) -> str:

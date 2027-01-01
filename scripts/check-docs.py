@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 DOCS = {"SPEC": "SPEC.md", "ARCHITECTURE": "ARCHITECTURE.md", "ROADMAP": "ROADMAP.md"}
-SKIP_DIRS = {".git", "target", "dist", "node_modules", "build", "build-release", ".gradle"}
+SKIP_DIRS = {".git", "target", "dist", "node_modules", "build", "build-release", ".gradle", ".claude"}
 # CHANGELOG.md is generated from commit messages, which are not ours to fix.
 SKIP_FILES = {"CHANGELOG.md"}
 CODE_SUFFIXES = {".rs", ".sh", ".mk", ".toml", ".yml", ".yaml", ".awk", ".py", ".swift", ".kt"}
