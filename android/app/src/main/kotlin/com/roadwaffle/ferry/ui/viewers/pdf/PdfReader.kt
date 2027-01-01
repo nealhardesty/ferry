@@ -460,6 +460,8 @@ internal class PdfReader(
                 before?.await()
                 keeper.settled()
                 caches.tell()
+                // Read to its end it is not listed any more, and what was listed last may have made room for it.
+                caches.sweep()
                 // None of what is in a vault, nor of what asked for a password.
                 if (!isKept || isLost || asked || index == 0 || pages == null) return@launch
                 val scale = ReadingCaches.SIDE / maxOf(part.width, part.height)

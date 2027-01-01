@@ -73,6 +73,13 @@ class ReadingKeptTest : CoreFixture() {
             core.removeReadingUnderWay(phone, here.path)
             caches.sweep()
             assertFalse(caches.file(here).exists())
+            core.setReadingPlace(phone, here.path, place(4), false)
+            caches.put(here)
+            // Read to its end.
+            core.setReadingPlace(phone, here.path, place(11), false)
+            caches.sweep()
+            assertFalse(caches.file(here).exists())
+            core.setReadingPlace(phone, here.path, place(4), false)
             // Its page is remembered all the same.
             assertEquals(4u, core.readingPlace(phone, here.path).page)
         }

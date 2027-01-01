@@ -127,7 +127,7 @@ def picture(name: str) -> None:
 
 
 def size() -> tuple[int, int]:
-    left, top, right, bottom = walk_pictures.re.findall(r"\d+", nodes()[0].get("bounds", ""))
+    left, top, right, bottom = walk_pictures.re.findall(r"\d+", wait("a screen", nodes)[0].get("bounds", ""))
     return int(right), int(bottom)
 
 
@@ -558,7 +558,9 @@ def by_itself() -> None:
     for _ in range(4):
         tap("Faster")
     picture("15-by-itself")
-    wait("the next pages", lambda: any(words(n) in ("Page 3 of 12", "Page 4 of 12") for n in nodes()))
+    # A look at a screen that moves takes long, and by then it may be far on.
+    later = {f"Page {n} of 12" for n in range(3, 13)}
+    wait("the next pages", lambda: any(words(n) in later for n in nodes()))
     tap("Pause")
     see("Scroll On")
     there = wait("the page it is at", lambda: [words(n) for n in nodes() if words(n).startswith("Page ") and " of " in words(n)])
@@ -818,7 +820,7 @@ def main() -> int:
         print(f"    {step.__name__.replace('_', ' ')}", flush=True)
         try:
             step()
-        except (Stopped, subprocess.TimeoutExpired, ValueError) as error:
+        except (Stopped, subprocess.TimeoutExpired, ValueError, IndexError) as error:
             stopped = f"{step.__name__.replace('_', ' ')}: {error}"
             picture("failed")
             crash = walk.adb("logcat", "-d", "-b", "crash", "-t", "60")
