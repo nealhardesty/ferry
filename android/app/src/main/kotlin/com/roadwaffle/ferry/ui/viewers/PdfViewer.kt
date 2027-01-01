@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -251,7 +252,10 @@ private fun Reading(
                 } else {
                     Modifier
                 },
-            ).onSizeChanged { with(density) { reader.room = Size(it.width.toDp().value, it.height.toDp().value) } }
+            )
+            // What is found would else be under the keyboard.
+            .then(if (reader.finding) Modifier.imePadding() else Modifier)
+            .onSizeChanged { with(density) { reader.room = Size(it.width.toDp().value, it.height.toDp().value) } }
             .onPreviewKeyEvent {
                 !reader.finding &&
                     reader.press(context, it, list.layoutInfo.viewportSize.height, list::dispatchRawDelta)
