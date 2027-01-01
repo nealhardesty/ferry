@@ -59,13 +59,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- A Google client ID from a link (SPEC §21.3). It opens the wizard and changes nothing. -->
+            <!-- Links (SPEC §21.3). They only navigate; a Google client ID opens the wizard and changes nothing. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="ferry" android:host="google-client" />
+                <data android:scheme="ferry" />
+                <data android:host="google-client" />
+                <data android:host="open" />
+                <data android:host="sync" />
+                <data android:host="syncs" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Where the browser comes back to from Google's sign-in (SPEC §8.5). Android heeds a path only with a host: DriveSignIns checks the rest. -->
@@ -96,6 +103,37 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- What other apps may ask (SPEC §21.2, docs/guides/automation-android.md). Any app can send to these, so a
+             request is heeded only while the person allows it, and only with the key Ferry made for them. -->
+        <receiver
+            android:name=".runtime.AutomationReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="com.roadwaffle.ferry.action.SYNC" />
+                <action android:name="com.roadwaffle.ferry.action.SYNC_DUE" />
+                <action android:name="com.roadwaffle.ferry.action.STATUS" />
+                <action android:name="com.roadwaffle.ferry.action.LOCK_VAULTS" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".runtime.PluginReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
+            </intent-filter>
+        </receiver>
+        <activity
+            android:name=".ui.automation.AutomationActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".runtime.NoticeReceiver"

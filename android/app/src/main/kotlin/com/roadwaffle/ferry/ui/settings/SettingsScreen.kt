@@ -55,6 +55,7 @@ fun SettingsScreen(
     onGit: () -> Unit,
     onOneTap: () -> Unit,
     onSecurity: () -> Unit,
+    onAutomation: () -> Unit,
     onAcknowledgements: () -> Unit,
 ) {
     val nav = LocalNavigator.current
@@ -117,6 +118,12 @@ fun SettingsScreen(
                     icon = R.drawable.ic_sync,
                     detail = stringResource(R.string.quick_line),
                     onClick = onOneTap,
+                )
+                Row(
+                    title = stringResource(R.string.automation_title),
+                    icon = R.drawable.ic_play_circle,
+                    detail = stringResource(R.string.automation_line),
+                    onClick = onAutomation,
                 )
                 FileRows(ferry) { problem = it }
                 SectionTitle(R.string.settings_about)

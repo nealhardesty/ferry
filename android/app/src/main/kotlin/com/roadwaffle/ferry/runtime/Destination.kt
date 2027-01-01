@@ -6,11 +6,24 @@ import android.content.Intent
 import com.roadwaffle.ferry.MainActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Where Ferry is asked to open from outside: a notification. */
+/** Where Ferry is asked to open from outside: by a notification, a link, or a shortcut on its icon. */
 sealed interface Destination {
     data object Syncs : Destination
 
     data object Transfers : Destination
+
+    data object Recents : Destination
+
+    /** A folder, or the file at that path. */
+    data class Folder(
+        val locationId: Long,
+        val path: String,
+    ) : Destination
+
+    /** A sync a link asks to run: it opens, and asks. */
+    data class AskToRun(
+        val id: Long,
+    ) : Destination
 
     /** Where a sign-in that was refused is mended. */
     data class Connection(
@@ -38,6 +51,9 @@ sealed interface Destination {
         /** Waits here until there is a screen to go to; whoever goes there clears it. */
         val pending = MutableStateFlow<Destination?>(null)
 
+        /** The sync whose screen has yet to ask whether it should run, because a link said so. */
+        val asksToRun = MutableStateFlow<Long?>(null)
+
         private const val GO = "go"
         private const val ID = "id"
 
@@ -49,6 +65,9 @@ sealed interface Destination {
                 when (to) {
                     Syncs -> "syncs" to 0L
                     Transfers -> "transfers" to 0L
+                    Recents -> "recents" to 0L
+                    is Folder -> error("a folder is opened by a link")
+                    is AskToRun -> error("only a link asks")
                     is Connection -> "connection" to to.id
                     is Sync -> "sync" to to.id
                     is Review -> "review" to to.id
@@ -74,6 +93,7 @@ sealed interface Destination {
             return when (intent.getStringExtra(GO)) {
                 "syncs" -> Syncs
                 "transfers" -> Transfers
+                "recents" -> Recents
                 "connection" -> Connection(id)
                 "sync" -> Sync(id)
                 "review" -> Review(id)
