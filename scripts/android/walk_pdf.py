@@ -627,7 +627,8 @@ def continues() -> None:
     """Its switch in Settings."""
     walk.tab("Settings")
     for _ in range(4):
-        if any(words(n) == "Files and Transfers" for n in nodes()):
+        # Settings may still be opening: one look too early, and Back would leave Ferry.
+        if any(any(words(n) == "Files and Transfers" for n in nodes()) or time.sleep(1) for _ in range(5)):
             break
         walk.go_back()
     walk.reach("Files and Transfers")
