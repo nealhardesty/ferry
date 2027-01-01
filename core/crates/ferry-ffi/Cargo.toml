@@ -42,12 +42,12 @@ bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
 # is what the apps link (scripts/bindings/apple.sh builds it as it is). A
 # build that must be smaller turns default features off and names the ones
 # it wants.
-default = ["smb", "s3", "webdav", "drive"]
+default = ["smb", "s3", "webdav", "drive", "ssh"]
 smb = ["ferry-store/smb"]
 s3 = ["ferry-store/s3"]
 webdav = ["ferry-store/webdav"]
 drive = ["ferry-store/drive"]
-ssh = []
+ssh = ["ferry-store/ssh"]
 
 [[bin]]
 name = "uniffi-bindgen"

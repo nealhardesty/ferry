@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   stores:
-    name: Real protocols (S3, SMB, WebDAV in containers)
+    name: Real protocols (S3, SMB, WebDAV, SSH in containers)
     needs: plan
     if: needs.plan.outputs.stores == 'true'
     runs-on: ubuntu-latest

@@ -670,6 +670,54 @@ async fn smb_session_lines(
     Ok(())
 }
 
+/// Signs in to a computer over SSH, says what was found, and returns where
+/// its paths begin. A connection of its own, so that an earlier refusal is
+/// not repeated from memory: a person asked.
+#[cfg(feature = "ssh")]
+async fn ssh_lines(
+    ssh: &crate::ssh::SshSettings,
+    secret: Option<Zeroizing<String>>,
+    lines: &mut Vec<ReportLine>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    use ferry_store::backend::ssh::HostKey;
+
+    let server = backends::ssh_server(ssh, secret)?;
+    let info = server.sign_in().await?;
+    lines.push(line(
+        "Address",
+        format!(
+            "{} ({})",
+            info.peer,
+            if info.away { "away" } else { "home" }
+        ),
+        true,
+    ));
+    if let Some(key) = ssh.host_key.as_deref().and_then(HostKey::read) {
+        lines.push(line(
+            "Computer's key",
+            format!("{}, as accepted", key.fingerprint),
+            true,
+        ));
+    }
+    lines.push(line("Signed in as", ssh.user.trim(), true));
+    let terminal = if server.has_shell().await? {
+        "yes"
+    } else {
+        "no, this account has files only"
+    };
+    lines.push(line("Terminal", terminal, true));
+    Ok(backends::ssh_on_server(&server, &RelPath::root(), None))
+}
+
+#[cfg(not(feature = "ssh"))]
+async fn ssh_lines(
+    _: &crate::ssh::SshSettings,
+    _: Option<Zeroizing<String>>,
+    _: &mut Vec<ReportLine>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Err(backends::not_built(crate::ssh::WHAT))
+}
+
 /// Whether a list of shares that failed like this ends the test of a
 /// connection to one share. A sign-in that was refused does: tried again with
 /// the same password it only brings the account closer to being locked. All
@@ -743,15 +791,21 @@ async fn examine(
             job.until_cancelled(smb_session_lines(smb, candidate.secret.clone(), &mut lines))
                 .await?;
         }
-        let store = shared
-            .open_backend(
-                &candidate.settings,
-                candidate.secret.clone(),
-                candidate.account_id,
-                &RelPath::root(),
-                None,
-            )
-            .await?;
+        let store = if let ConnectionSettings::Ssh { ssh } = &candidate.settings {
+            // One sign-in for the whole test: a computer counts them.
+            job.until_cancelled(ssh_lines(ssh, candidate.secret.clone(), &mut lines))
+                .await?
+        } else {
+            shared
+                .open_backend(
+                    &candidate.settings,
+                    candidate.secret.clone(),
+                    candidate.account_id,
+                    &RelPath::root(),
+                    None,
+                )
+                .await?
+        };
         let (count, more) = list_root(store.as_ref(), &job).await?;
         let listed = if more {
             format!("more than {count} entries at the top")
@@ -920,29 +974,41 @@ impl Shared {
         existing: &ferry_db::Connection,
         settings: &ConnectionSettings,
     ) -> Result<(), FerryError> {
-        let (Ok(ConnectionSettings::Smb { smb: before }), ConnectionSettings::Smb { smb: after }) =
-            (backends::settings_of(existing), settings)
-        else {
-            return Ok(());
+        let (code, message) = match (backends::settings_of(existing), settings) {
+            (Ok(ConnectionSettings::Smb { smb: before }), ConnectionSettings::Smb { smb: after })
+                // Servers compare share names without regard to case.
+                if before.share.trim().to_lowercase() != after.share.trim().to_lowercase() =>
+            {
+                (
+                    "connection.smb.share.in-use",
+                    "Syncs use this connection, and changing its shares would change \
+                     where they point. Add a new connection for the other shares, or \
+                     remove the syncs first.",
+                )
+            }
+            // Where paths begin on a computer over SSH, for the same reason
+            // (SPEC §8.12).
+            (Ok(ConnectionSettings::Ssh { ssh: before }), ConnectionSettings::Ssh { ssh: after })
+                if before.folder.as_deref().unwrap_or_default()
+                    != after.folder.as_deref().unwrap_or_default() =>
+            {
+                (
+                    "connection.ssh.folder.in-use",
+                    "Syncs use this connection, and changing its folder would change \
+                     where they point. Add a new connection for the other folder, or \
+                     remove the syncs first.",
+                )
+            }
+            _ => return Ok(()),
         };
-        // Servers compare share names without regard to case.
-        if before.share.trim().to_lowercase() == after.share.trim().to_lowercase() {
-            return Ok(());
-        }
         for location in self.db.locations()? {
             if location.connection_id != Some(existing.id) {
                 continue;
             }
             if !self.db.location_use(location.id)?.deletable() {
-                return Err(
-                    FerryError::new(ErrorKind::Conflict, "connection.smb.share.in-use")
-                        .with_retryable(false)
-                        .with_message(
-                            "Syncs use this connection, and changing its shares would change \
-                             where they point. Add a new connection for the other shares, or \
-                             remove the syncs first.",
-                        ),
-                );
+                return Err(FerryError::new(ErrorKind::Conflict, code)
+                    .with_retryable(false)
+                    .with_message(message));
             }
         }
         Ok(())
@@ -1093,6 +1159,14 @@ impl Core {
             let job = Job::spawn(&shared.tasks, &shared.root, move |job| async move {
                 let report = examine(Arc::clone(&core), candidate, job).await?;
                 core.record_state(id, &report);
+                // What the test proved good may be used again, if the
+                // computer had refused it before.
+                #[cfg(feature = "ssh")]
+                if report.ok
+                    && let Some(server) = core.ssh_server_in_use(id)
+                {
+                    server.ask_again().await;
+                }
                 Ok(report)
             })?;
             Ok(ConnectionTestRun::new(job))

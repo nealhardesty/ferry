@@ -778,7 +778,8 @@ Every store sits behind one storage interface in the core (ARCHITECTURE §6). Th
 | Google Drive | 1 | All |
 | iCloud Drive | 2 | iPhone and iPad; a Mac later. Not Android |
 | WebDAV | 3 | All |
-| SFTP, OneDrive, Dropbox | Later | |
+| A computer over SSH (§8.12) | On request (ROADMAP §4.7) | All |
+| OneDrive, Dropbox | Later | |
 
 ### 8.1 Device folders
 
@@ -969,7 +970,7 @@ Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6
 
 ### 8.9 Credentials
 
-Passwords, tokens and keys are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks, encrypted with a passphrase (§13).
+Passwords, tokens and keys, a private key for SSH among them, are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks, encrypted with a passphrase (§13).
 
 ### 8.10 What is known about a connection
 
@@ -1037,6 +1038,36 @@ A server usually offers several shares. An SMB connection is to **all shares** (
 | Copy and move, and a sync's folder | Shares are rows to open. Choosing is disabled at the top, with "Open a share to choose a folder.", and there is no New Folder. In the new sync form a tap on such a location opens it, where a tap on another uses all of it |
 | Free space | Shown inside a share, for that share; the top shows none |
 | The share sheet and the one-tap sync's destination | The top is not offered, since nothing can be put there |
+
+### 8.12 A computer over SSH
+
+Any computer that lets a person in over SSH is a connection: its files (SFTP) and a terminal. The apps call it **Computer over SSH**.
+
+| Item | Rule |
+|---|---|
+| The computer's key | Before anything about the person is sent, the computer proves which one it is. Its key is shown as the fingerprint `ssh` shows, and accepted once. With no accepted key every use is refused, `store.ssh.host-key.unknown`; with another key than the accepted one, `store.ssh.host-key.changed`. Neither is tried again by itself, and a changed key at the home address does not lead to the away address. What the computer may learn first is that somebody speaks SSH: no user name, no password, no path |
+| Several keys on one computer | The accepted key's type is asked for first, so that a computer that gains a key of another type is not "changed". Certificates of computers are not asked for |
+| Signing in with a password | The password also answers a computer that asks in its own words, when it asks one hidden question. A second question is not answered: `store.ssh.sign-in.more` |
+| Signing in with a key | Ferry makes Ed25519 keys, and reads Ed25519, ECDSA and RSA keys in the forms of OpenSSH, PKCS#8 and PEM. A passphrase is asked for once, when the key is read; the key is then kept without it, as a password is (§8.9). Not read: an old PEM key that has a passphrase, unless it is RSA locked with AES-128-CBC, and an ECDSA key in PKCS#8 that spells its curve out in numbers, as the `ssh-keygen` of macOS writes it. `ssh-keygen -p -f <key>` turns both into the form of OpenSSH |
+| A way the computer does not take | The computer is asked what it takes before anything secret is sent: a password is not sent to one that takes keys only (`store.ssh.sign-in.method`) |
+| A refused sign-in | **Tried once.** Servers ban an address that tries too often. The refusal is remembered until the connection is changed, a person tests it, or the app starts again. A computer that says goodbye in place of an answer has refused. A line that merely breaks while the answer is awaited is `unreachable`, and the second time in a row counts as a refusal |
+| One connection | Everything on one computer, every location and every terminal, uses one connection and one sign-in. It is made when first needed and made again after it was lost |
+| Two addresses | Home and away, as for SMB (§8.8). Only an address that does not answer leads to the other |
+| Where paths begin | The home folder, `/`, or a folder of the person's choice. Changing it changes what every path means, so it is refused while a sync or a vault uses the connection, `connection.ssh.folder.in-use`, for the reason §8.11 gives |
+| Links | Shown, not followed (§6.3). Every folder on the way to a path is looked at first, so a path cannot leave its location by a link. The place where a location begins may itself be a link, since a person named it. Between the look and the use another program on the computer could put a link there; SFTP has no way to close that gap |
+| Writing | To a temporary file beside the real one, `.~tmp-…`, put on the disk where the server can, its size checked, then moved into place. A lost connection leaves the old file whole. A temporary file that could not be removed is removed when the connection is back |
+| Replacing a file | In one step where the server has `posix-rename` (OpenSSH has). Elsewhere the store says its writes are not atomic, and the old file is moved aside before the new one comes and removed after: never deleted first |
+| An answer that did not come | Is a failure, `unreachable`, whatever may have happened on the other side. It is never called done |
+| Permissions | A replaced file keeps its permissions. Its owner becomes the signed-in account, and special bits (setuid) are not carried over |
+| Times | Whole seconds, from 1970 to 2106 |
+| "Failure" | Is all SFTP says for a full disk, a name that is taken, a folder that is not empty, and more. Ferry then asks: what is there, how much room is left, whether the disk can be written. What it cannot find out it says it does not know |
+| Copying | By the computer itself where it can (`copy-data`, OpenSSH 9 and later), without the file crossing the line |
+| Names | Any name of up to 255 bytes that is UTF-8. Another is left out of listings; a folder that holds one cannot be deleted, because it is not empty |
+| Terminal | The account's own shell, started in the folder it was opened from. A path becomes part of a command in one place in the code, proven against real shells. A folder that is gone leaves the shell in the home folder, with the shell's own message |
+| A terminal nobody reads | Makes the computer wait. Memory does not grow. Closing a terminal hangs up, as closing its window does |
+| What is typed or shown | Is never logged, kept, or put in an error |
+| Secrets in memory | The password and the private key are wiped when Ferry lets go of them, and the keys the SSH library holds wipe themselves. Not wiped: the copy of the password the library makes to send it, and the copies made when a secret crosses between the app and the core |
+| File IDs, a feed of changes | SFTP has neither: a rename on the computer is found by comparing (§6.4) |
 
 ---
 
@@ -2907,6 +2938,7 @@ The repository is public from the first commit (D-11). `make secrets-check` and 
 |---|---|
 | Passwords, tokens, access keys of any real service | The Keychain or Keystore on a device; a keyring or environment variables for the command-line tool |
 | Google client IDs | Made and handed over by each user in the Google Drive wizard (D-10, §8.5) |
+| Private keys for SSH, those of test computers and of tests too | Made when they are needed: a container makes its own when it starts, a test makes its own when it runs |
 | The Android release keystore and its passwords | Offline, and encoded as a CI secret |
 | The iOS distribution certificate, provisioning profiles and App Store Connect API key | CI secrets |
 | `apple/Config/Signing.xcconfig` (the team ID) | Each developer's machine. `Signing.xcconfig.example` shows the form |

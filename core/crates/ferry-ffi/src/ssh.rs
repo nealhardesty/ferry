@@ -15,11 +15,14 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::core::Core;
 use crate::error::{ErrorKind, FerryError};
 use crate::runtime;
 
+#[cfg(feature = "ssh")]
+mod plain;
 pub(crate) mod terminal;
 
 pub use terminal::{TerminalSession, TerminalSize, TerminalState, TerminalSupport};
@@ -136,6 +139,7 @@ impl fmt::Debug for SshKey {
 }
 
 /// What this kind of connection is called where a sentence names it.
+#[cfg_attr(feature = "ssh", allow(dead_code))]
 pub(crate) const WHAT: &str = "a computer over SSH";
 
 /// Asks a computer for its key, and signs in to nothing: no user name, no
@@ -154,8 +158,13 @@ pub(crate) const WHAT: &str = "a computer over SSH";
 #[uniffi::export]
 pub async fn ssh_host_key(host: String, port: u16) -> Result<SshHostKey, FerryError> {
     runtime::run(async move {
-        let _ = (host, port);
-        Err(crate::backends::not_built(WHAT))
+        if host.trim().is_empty() {
+            return Err(
+                FerryError::new(ErrorKind::Conflict, "connection.ssh.host.empty")
+                    .with_message("a computer over SSH needs an address"),
+            );
+        }
+        library::host_key(&host, port).await
     })
     .await
 }
@@ -168,8 +177,7 @@ pub async fn ssh_host_key(host: String, port: u16) -> Result<SshHostKey, FerryEr
 /// `Unsupported`, code `store.backend.not-built`, in a build without SSH.
 #[uniffi::export]
 pub fn ssh_make_key(comment: String) -> Result<SshKey, FerryError> {
-    let _ = comment;
-    Err(crate::backends::not_built(WHAT))
+    library::make_key(&comment)
 }
 
 /// Reads a private key a person already has, in the forms OpenSSH, PKCS#8
@@ -185,8 +193,99 @@ pub fn ssh_make_key(comment: String) -> Result<SshKey, FerryError> {
 /// not a private key Ferry can read.
 #[uniffi::export]
 pub fn ssh_read_key(text: String, passphrase: Option<String>) -> Result<SshKey, FerryError> {
-    let _ = (text, passphrase);
-    Err(crate::backends::not_built(WHAT))
+    // Both are wiped when this returns; the copies the binding made on its
+    // way here are not ours to wipe.
+    let (text, passphrase) = (Zeroizing::new(text), passphrase.map(Zeroizing::new));
+    library::read_key(&text, passphrase.as_ref().map(|secret| secret.as_str()))
+}
+
+/// The fingerprint of a public key kept as one line, `SHA256:…`: of
+/// [`SshSettings::host_key`], to show the accepted key beside a changed
+/// one, or of [`SshSettings::public_key`]. `None` when it is not a key.
+#[uniffi::export]
+#[must_use]
+pub fn ssh_fingerprint(public_key: String) -> Option<String> {
+    library::fingerprint(&public_key)
+}
+
+/// The store's side of the functions above.
+#[cfg(feature = "ssh")]
+mod library {
+    use ferry_store::backend::ssh::{self, HostKey, KeyProblem, SignInKey, SshConfig};
+
+    use super::{ErrorKind, FerryError, SshHostKey, SshKey};
+
+    fn given(key: SignInKey) -> SshKey {
+        SshKey {
+            private_key: key.private_key.as_str().to_owned(),
+            public_key: key.public_key,
+            fingerprint: key.fingerprint,
+            kind: key.kind,
+        }
+    }
+
+    pub(super) async fn host_key(host: &str, port: u16) -> Result<SshHostKey, FerryError> {
+        let patience = if crate::backends::is_tailnet_host(host) {
+            SshConfig::CONNECT_TIMEOUT_TAILNET
+        } else {
+            SshConfig::CONNECT_TIMEOUT
+        };
+        let found = ssh::host_key(host, port, patience).await?;
+        Ok(SshHostKey {
+            key: found.key,
+            kind: found.kind,
+            fingerprint: found.fingerprint,
+        })
+    }
+
+    pub(super) fn fingerprint(line: &str) -> Option<String> {
+        HostKey::read(line).map(|key| key.fingerprint)
+    }
+
+    pub(super) fn make_key(comment: &str) -> Result<SshKey, FerryError> {
+        Ok(given(ssh::make_key(comment)?))
+    }
+
+    pub(super) fn read_key(text: &str, passphrase: Option<&str>) -> Result<SshKey, FerryError> {
+        ssh::read_key(text, passphrase)
+            .map(given)
+            .map_err(|problem| {
+                let (kind, code) = match problem {
+                    KeyProblem::NeedsPassphrase => {
+                        (ErrorKind::Auth, "connection.ssh.key.passphrase")
+                    }
+                    KeyProblem::WrongPassphrase => {
+                        (ErrorKind::Auth, "connection.ssh.key.wrong-passphrase")
+                    }
+                    _ => (ErrorKind::Unsupported, "connection.ssh.key.unreadable"),
+                };
+                FerryError::new(kind, code)
+                    .with_retryable(false)
+                    .with_message(problem)
+            })
+    }
+}
+
+#[cfg(not(feature = "ssh"))]
+mod library {
+    use super::{FerryError, SshHostKey, SshKey, WHAT};
+    use crate::backends::not_built;
+
+    pub(super) async fn host_key(_host: &str, _port: u16) -> Result<SshHostKey, FerryError> {
+        Err(not_built(WHAT))
+    }
+
+    pub(super) fn fingerprint(_line: &str) -> Option<String> {
+        None
+    }
+
+    pub(super) fn make_key(_comment: &str) -> Result<SshKey, FerryError> {
+        Err(not_built(WHAT))
+    }
+
+    pub(super) fn read_key(_text: &str, _pass: Option<&str>) -> Result<SshKey, FerryError> {
+        Err(not_built(WHAT))
+    }
 }
 
 #[uniffi::export]
@@ -208,7 +307,7 @@ impl Core {
         runtime::run(async move {
             shared.ensure_running()?;
             shared.ssh_settings_of(connection_id)?;
-            Err(crate::backends::not_built(WHAT))
+            shared.terminal_support(connection_id).await
         })
         .await
     }
@@ -235,11 +334,54 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.ensure_running()?;
-            let _ = (folder, size);
             shared.ssh_settings_of(connection_id)?;
-            Err(crate::backends::not_built(WHAT))
+            let folder = crate::convert::rel_path(folder.as_deref().unwrap_or_default())?;
+            shared.open_terminal(connection_id, folder, size)
         })
         .await
+    }
+}
+
+#[cfg(feature = "ssh")]
+impl crate::core::Shared {
+    async fn terminal_support(&self, connection_id: i64) -> Result<TerminalSupport, FerryError> {
+        let asked = async {
+            let server = self.ssh_server_of(connection_id).await?;
+            Ok(server.has_shell().await?)
+        };
+        let shell = asked
+            .await
+            .inspect_err(|error| self.note_failure(connection_id, error))?;
+        // Until `ferry-mosh` carries one.
+        Ok(TerminalSupport { shell, mosh: false })
+    }
+
+    fn open_terminal(
+        self: Arc<Self>,
+        connection_id: i64,
+        folder: ferry_store::RelPath,
+        size: TerminalSize,
+    ) -> Result<Arc<TerminalSession>, FerryError> {
+        let (session, line) = terminal::pair(size, &self.root);
+        let carried = plain::carry(Arc::clone(&self), connection_id, folder, line);
+        self.tasks.spawn_on(carried, runtime::handle()?.handle());
+        Ok(session)
+    }
+}
+
+#[cfg(not(feature = "ssh"))]
+impl crate::core::Shared {
+    async fn terminal_support(&self, _connection: i64) -> Result<TerminalSupport, FerryError> {
+        Err(crate::backends::not_built(WHAT))
+    }
+
+    fn open_terminal(
+        self: Arc<Self>,
+        _connection: i64,
+        _folder: ferry_store::RelPath,
+        _size: TerminalSize,
+    ) -> Result<Arc<TerminalSession>, FerryError> {
+        Err(crate::backends::not_built(WHAT))
     }
 }
 
@@ -256,6 +398,9 @@ impl crate::core::Shared {
         }
     }
 }
+
+#[cfg(all(test, feature = "ssh"))]
+mod live;
 
 #[cfg(test)]
 mod tests {
@@ -285,5 +430,41 @@ mod tests {
         let shown = format!("{key:?}");
         assert!(shown.contains("ssh-ed25519 AAAA ann"));
         assert!(!shown.contains("the-private-half"), "{shown}");
+    }
+
+    /// Keys made for this test and used nowhere.
+    #[cfg(feature = "ssh")]
+    #[test]
+    fn a_key_is_made_and_read_back() {
+        let made = ssh_make_key("Ferry on\na phone".to_owned()).unwrap();
+        assert_eq!(made.kind, "ED25519");
+        assert!(made.public_key.starts_with("ssh-ed25519 "));
+        assert!(made.public_key.ends_with(" Ferry on a phone"), "{made:?}");
+        assert!(made.fingerprint.starts_with("SHA256:"));
+        let read = ssh_read_key(made.private_key.clone(), None).unwrap();
+        assert!(read == made);
+        // A passphrase a key does not need is no error.
+        assert!(ssh_read_key(made.private_key.clone(), Some("x".to_owned())).is_ok());
+        let shown = ssh_fingerprint(made.public_key.clone());
+        assert_eq!(shown.as_ref(), Some(&made.fingerprint));
+        assert_eq!(ssh_fingerprint("no key".to_owned()), None);
+        let other = ssh_make_key(String::new()).unwrap();
+        assert_ne!(other.fingerprint, made.fingerprint);
+    }
+
+    #[cfg(feature = "ssh")]
+    #[test]
+    fn what_is_no_key_is_said_without_repeating_it() {
+        for text in ["", "my-secret-text", "ssh-ed25519 AAAA ann"] {
+            let error = ssh_read_key(text.to_owned(), None).unwrap_err();
+            assert_eq!(error.detail().code, "connection.ssh.key.unreadable");
+            assert!(text.is_empty() || !format!("{error:?}").contains(text));
+        }
+    }
+
+    #[test]
+    fn a_computer_without_an_address_is_not_asked() {
+        let error = runtime::block_on(ssh_host_key(" ".to_owned(), 22)).unwrap_err();
+        assert_eq!(error.detail().code, "connection.ssh.host.empty");
     }
 }

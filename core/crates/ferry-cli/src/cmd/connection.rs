@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use ferry_ffi::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
-    ConnectionState, DriveSettings, S3Settings, SmbSettings, SmbSignIn, WebDavSettings,
+    ConnectionState, DriveSettings, ErrorKind, S3Settings, SmbSettings, SmbSignIn, SshSettings,
+    SshSignIn, WebDavSettings, ssh_fingerprint, ssh_host_key, ssh_read_key,
 };
 
 use crate::app::{App, ENV_CONNECTION_SECRET};
@@ -14,23 +15,42 @@ use crate::prompt::{self, Source};
 use crate::{Command, action, out};
 
 const ADD: &[Flag] = &[
-    Flag::value("kind", "KIND", "smb, s3, webdav or drive"),
-    Flag::value("host", "HOST", "smb: the server's name or address"),
+    Flag::value("kind", "KIND", "smb, s3, webdav, drive or ssh"),
+    Flag::value("host", "HOST", "smb, ssh: the server's name or address"),
     Flag::value(
         "away-host",
         "HOST",
-        "smb: its address away from home, a Tailscale name for one",
+        "smb, ssh: its address away from home, a Tailscale name for one",
     ),
-    Flag::value("port", "PORT", "smb: the port, when it is not 445"),
+    Flag::value(
+        "port",
+        "PORT",
+        "smb, ssh: the port, when it is not 445 or 22",
+    ),
     Flag::value(
         "share",
         "SHARE",
         "smb: one share only; without it, all the shares you can open",
     ),
-    Flag::value("user", "USER", "smb, webdav: who to sign in as"),
+    Flag::value("user", "USER", "smb, webdav, ssh: who to sign in as"),
     Flag::value("domain", "DOMAIN", "smb: the domain or workgroup"),
     Flag::switch("guest", "smb: sign in as a guest, with no password"),
     Flag::switch("anonymous", "smb: sign in as nobody at all"),
+    Flag::value(
+        "host-key",
+        "SHA256",
+        "ssh: the fingerprint of the computer's key, once you have checked it",
+    ),
+    Flag::value(
+        "identity",
+        "FILE",
+        "ssh: sign in with this private key, not a password",
+    ),
+    Flag::value(
+        "folder",
+        "FOLDER",
+        "ssh: where paths begin; the home folder without it, / for all",
+    ),
     Flag::value("bucket", "BUCKET", "s3: the bucket"),
     Flag::value(
         "access-key",
@@ -64,7 +84,8 @@ pub(crate) const COMMAND: Command = Command {
             ferry connection add nas --kind smb --host nas.local --user me\n  \
             ferry connection add films --kind smb --host nas.local --share media --user me\n  \
             ferry connection add b2 --kind s3 --bucket photos --access-key 004a… \\\n      \
-            --endpoint https://s3.us-west-004.backblazeb2.com --region us-west-004\n\n\
+            --endpoint https://s3.us-west-004.backblazeb2.com --region us-west-004\n  \
+            ferry connection add pi --kind ssh --host pi.local --user me\n\n\
             The password or secret key is asked for on the terminal, or read from\n\
             FERRY_CONNECTION_SECRET, or from standard input with --password-stdin. It goes\n\
             to the secret store and nowhere else: not the database, not a log.\n\n\
@@ -72,7 +93,11 @@ pub(crate) const COMMAND: Command = Command {
             With all shares, 'ferry ls' at the top of a location on it lists the shares\n\
             you can open, and a path begins with a share: nas:media/films. With one\n\
             share, that share is the top: films:films. A sync's folder is always inside\n\
-            a share. 'ferry connection shares' lists what the server offers.",
+            a share. 'ferry connection shares' lists what the server offers.\n\n\
+            A computer over SSH shows its key first. Without --host-key nothing is sent to\n\
+            it and nothing saved: ferry says the key's fingerprint, and you give it back\n\
+            when it is the right one. With --identity the key's passphrase, if it has one,\n\
+            takes the password's place above.",
     actions: &[
         action!(
             "add",
@@ -153,6 +178,14 @@ fn where_it_is(settings: &ConnectionSettings) -> String {
     }
 }
 
+/// The accepted key of a computer over SSH, as its fingerprint.
+fn host_key_of(settings: &ConnectionSettings) -> Option<String> {
+    match settings {
+        ConnectionSettings::Ssh { ssh } => ssh_fingerprint(ssh.host_key.clone()?),
+        _ => None,
+    }
+}
+
 fn describe(connection: &ConnectionRecord) -> String {
     let mut text = format!(
         "connection  {} (#{})\nkind        {}\nwhere       {}\nstate       {}",
@@ -174,6 +207,9 @@ fn describe(connection: &ConnectionRecord) -> String {
             "none"
         }
     ));
+    if let Some(fingerprint) = host_key_of(&connection.settings) {
+        text.push_str(&format!("its key     {fingerprint}\n"));
+    }
     if let Some(last) = connection.last_success_ms {
         text.push_str(&format!("last worked {} UTC\n", out::time(last)));
     }
@@ -266,19 +302,103 @@ fn settings_from(args: &Args) -> Result<(ConnectionSettings, bool), Failure> {
             };
             (ConnectionSettings::GoogleDrive { drive }, false)
         }
+        "ssh" => {
+            let ssh = SshSettings {
+                host: args.required("host")?.to_owned(),
+                away_host: text("away-host"),
+                port: args.number::<u16>("port")?.unwrap_or(22),
+                user: args.required("user")?.to_owned(),
+                sign_in: if args.has("identity") {
+                    SshSignIn::Key
+                } else {
+                    SshSignIn::Password
+                },
+                public_key: None,
+                host_key: None,
+                folder: text("folder"),
+                mosh: false,
+            };
+            // The key it signs in with is read from its file.
+            let needs = ssh.sign_in == SshSignIn::Password;
+            (ConnectionSettings::Ssh { ssh }, needs)
+        }
         other => {
             return Err(Failure::usage(format!(
-                "--kind {other}: smb, s3, webdav or drive"
+                "--kind {other}: smb, s3, webdav, drive or ssh"
             )));
         }
     })
 }
 
+/// Puts the computer's key into the settings when its fingerprint is the one
+/// the person gave.
+async fn accept_host_key(ssh: &mut SshSettings, given: Option<&str>) -> Result<(), Failure> {
+    let shown = ssh_host_key(ssh.host.clone(), ssh.port).await?;
+    let fingerprint = &shown.fingerprint;
+    match given {
+        Some(given) if given == fingerprint => {
+            ssh.host_key = Some(shown.key);
+            Ok(())
+        }
+        Some(_) => Err(Failure::new(
+            ErrorKind::Auth,
+            "store.ssh.host-key.changed",
+            format!(
+                "{} has another key than the one given: {} {fingerprint}",
+                ssh.host, shown.kind
+            ),
+        )),
+        None => Err(Failure::new(
+            ErrorKind::Auth,
+            "store.ssh.host-key.unknown",
+            format!(
+                "{} shows the key {} {fingerprint}. If that is the right computer, add it \
+                 with --host-key {fingerprint}",
+                ssh.host, shown.kind
+            ),
+        )),
+    }
+}
+
+/// Reads the private key a person names, asking for its passphrase when it
+/// has one.
+fn read_identity(app: &App, file: &str) -> Result<ferry_ffi::SshKey, Failure> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|error| Failure::usage(format!("--identity {file}: {error}")))?;
+    let text = zeroize::Zeroizing::new(text);
+    match ssh_read_key(text.as_str().to_owned(), None) {
+        Err(error) if error.detail().code == "connection.ssh.key.passphrase" => {
+            let passphrase = prompt::secret(Source {
+                stdin: app.password_stdin,
+                env: ENV_CONNECTION_SECRET,
+                question: &format!("Passphrase of {file}"),
+                confirm: false,
+            })?;
+            Ok(ssh_read_key(
+                text.as_str().to_owned(),
+                Some(passphrase.as_str().to_owned()),
+            )?)
+        }
+        read => Ok(read?),
+    }
+}
+
 async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let name = args.next("<name>")?;
     args.done()?;
-    let (settings, wants_secret) = settings_from(&args)?;
-    let secret = if wants_secret && !args.has("no-secret") {
+    let (mut settings, wants_secret) = settings_from(&args)?;
+    let mut identity = None;
+    if let ConnectionSettings::Ssh { ssh } = &mut settings {
+        accept_host_key(ssh, args.value("host-key")).await?;
+        if let Some(file) = args.value("identity") {
+            let key = read_identity(&app, file)?;
+            ssh.public_key = Some(key.public_key);
+            identity = Some(key.private_key);
+        }
+    }
+    let secret = if identity.is_some() {
+        identity
+    } else if wants_secret && !args.has("no-secret") {
         let secret = prompt::secret(Source {
             stdin: app.password_stdin,
             env: ENV_CONNECTION_SECRET,

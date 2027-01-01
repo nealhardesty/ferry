@@ -165,6 +165,24 @@ pub enum Reason {
     /// `Permission`: the server does not let this account list its
     /// shares (SPEC §8.11). A share can still be used by naming it.
     SharesNotListed,
+    /// `Auth`: nobody has accepted this computer's key yet (SPEC §8.12).
+    /// Nothing was sent to it.
+    HostKeyUnknown,
+    /// `Auth`: the computer shows another key than the accepted one
+    /// (SPEC §8.12). Nothing about the person was sent, and nothing is
+    /// until the person has looked at it.
+    HostKeyChanged,
+    /// `Auth`: the computer takes no password, or no key, whichever the
+    /// connection has.
+    SignInMethod,
+    /// `Auth`: the computer asks for more than one thing to sign in.
+    SignInMore,
+    /// `Unsupported`: the computer gives this account no shell.
+    NoShell,
+    /// `Unsupported`: the computer gives this account no files.
+    NoFiles,
+    /// `Unsupported`: no way of encrypting that both sides know.
+    NoCommonEncryption,
 }
 
 impl Reason {
@@ -191,6 +209,13 @@ impl Reason {
             Self::TailscaleOff => "tailscale_off",
             Self::ShareLevel => "share_level",
             Self::SharesNotListed => "shares_not_listed",
+            Self::HostKeyUnknown => "host_key_unknown",
+            Self::HostKeyChanged => "host_key_changed",
+            Self::SignInMethod => "sign_in_method",
+            Self::SignInMore => "sign_in_more",
+            Self::NoShell => "no_shell",
+            Self::NoFiles => "no_files",
+            Self::NoCommonEncryption => "no_common_encryption",
         }
     }
 }

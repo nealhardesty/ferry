@@ -231,6 +231,21 @@ fn a_failed_sign_in_never_says_its_secret() {
             virtual_host_style: false,
         },
     };
+    let ssh = ConnectionSettings::Ssh {
+        ssh: crate::ssh::SshSettings {
+            host: "127.0.0.1".into(),
+            away_host: None,
+            port: 1,
+            user: "someone".into(),
+            sign_in: crate::ssh::SshSignIn::Password,
+            public_key: None,
+            host_key: Some(
+                crate::ssh::ssh_make_key(String::new()).map_or(String::new(), |k| k.public_key),
+            ),
+            folder: None,
+            mosh: false,
+        },
+    };
     let dav = |user: Option<&str>| ConnectionSettings::WebDav {
         webdav: WebDavSettings {
             url: "http://127.0.0.1:1/dav".into(),
@@ -242,7 +257,7 @@ fn a_failed_sign_in_never_says_its_secret() {
     let recorder = Arc::new(Recorder::default());
     runtime::block_on(async {
         let _subscription = core.subscribe(recorder.clone())?;
-        for settings in [smb, s3, dav(Some("someone")), dav(None)] {
+        for settings in [smb, s3, dav(Some("someone")), dav(None), ssh] {
             let draft = draft(settings, SECRET);
             assert!(!format!("{draft:?}").contains(SECRET));
             let tried = core.test_connection_draft(draft.clone())?.wait().await?;
