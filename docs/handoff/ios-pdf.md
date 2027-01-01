@@ -31,7 +31,7 @@ Aloud stops when Ferry is left, and nothing else changes; the player pauses by i
 **Pages are turned by a scroll view of Ferry's own** (`PageRow.swift`), with no page controller of the system's: that one
 ended the app within a swipe (SPEC §27, 2026-12-30), and `make ios-lint` refuses it. One row serves both the files a swipe
 apart (`PagesController` in `ViewerPager.swift`, a page of SwiftUI's each) and the pages of a PDF (`PDFCanvas`, a `PDFSheet`
-for each spread, all on one document). It holds the page on screen and one to either side. Pages come and go at rest or as
+for each spread, each with its own copy of the document). It holds the page on screen and one to either side. Pages come and go at rest or as
 a finger begins the next swipe, a new size is laid out in one pass, and what is on screen is told at rest. Of a row in a
 row the inner one has the finger, and keeps it at its ends.
 
@@ -67,8 +67,10 @@ What a simulator cannot show. Any PDF with text will do, a book with chapters is
 
 ## Not done, or not proven
 
-- **Two faults of PDFKit's** are in 0.12.0: a rare crash as a document is given to one more view, and a standstill after about
-  95 documents in a short time (SPEC §27, 2026-12-31; `supervisor.md` has ideas for the first).
+- **Two faults of PDFKit's** in 0.12.0 are mended since, in the simulator: a rare crash as a document is given to one more
+  view (each view draws its own copy), and a standstill after about 95 documents in a short time (a page with text is no
+  longer searched for forms). See SPEC §27, 2026-12-31. If more than 24 scans are being read at once, which takes very
+  quick leafing through files, the words of the next ones cannot be selected until the file is opened again.
 - **A closed document stays in memory for a while**: PDFKit works about 0.7 s on each page it has shown before it lets
   go, in the simulator. That holds for a document from a vault too, after the vault has locked. Nothing of it is written
   to the device.

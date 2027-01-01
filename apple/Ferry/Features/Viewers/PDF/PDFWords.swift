@@ -292,7 +292,7 @@ actor PDFWords {
 
     /// A few letters may stand on a scan all the same: a stamp, or a page
     /// number that a scanner put there.
-    private static func isBlank(_ page: PDFPage) -> Bool {
+    static func isBlank(_ page: PDFPage) -> Bool {
         page.numberOfCharacters < 12 && (page.string ?? "").filter(\.isLetter).count < 6
     }
 
