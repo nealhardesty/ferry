@@ -543,8 +543,10 @@ def held_link() -> None:
     see("Page 1 of 12")
     time.sleep(1)
     picture("14-other-pane")
-    press([n for n in nodes() if words(n) == "Close Pane"][-1])
-    wait("one pane", lambda: not any(words(n) == "Close Pane" for n in nodes()))
+    press(see("More", last=True))
+    tap("Close Pane")
+    wait("one pane", lambda: (now := nodes()) and not any(words(n) == "Page 5 of 12" for n in now))
+    at("Page 1 of 12")
 
 
 def by_itself() -> None:

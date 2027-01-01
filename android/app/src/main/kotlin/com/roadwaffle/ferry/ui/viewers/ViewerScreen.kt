@@ -168,6 +168,11 @@ fun ViewerScreen(
                                     onDone()
                                     shell.openOther(area)
                                 }
+                            } else {
+                                Entry(R.string.pane_close, R.drawable.ic_close) {
+                                    onDone()
+                                    shell.close(area)
+                                }
                             }
                             Entry(R.string.share, R.drawable.ic_share) {
                                 onDone()
@@ -260,6 +265,7 @@ private fun OptionsButton(onClick: () -> Unit) {
             stringResource(R.string.reading_options_short),
             Modifier.clearAndSetSemantics {},
             fontSize = size,
+            lineHeight = size,
             fontWeight = FontWeight.Medium,
         )
     }

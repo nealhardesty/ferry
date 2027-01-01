@@ -91,7 +91,7 @@ internal fun PdfContents(
         reader.go(it, leap = true)
     }
     if (parts.size > 1) {
-        PrimaryTabRow(parts.indexOf(part)) {
+        PrimaryTabRow(parts.indexOf(part), containerColor = Color.Transparent) {
             for (one in parts) Tab(one == part, { chosen = one }, text = { Text(stringResource(one.words)) })
         }
     }
