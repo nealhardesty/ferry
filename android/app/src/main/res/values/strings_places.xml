@@ -2,7 +2,7 @@
 <!-- Locations, connections, servers found on the network, certificates, and what goes with a removal. -->
 <resources>
     <string name="error_name">That name cannot be used there.</string>
-    <string name="error_name_advice">Leave out \\ / : * ? \" &lt; &gt; | and a dot or space at the end, or choose a shorter name.</string>
+    <string name="error_name_advice">Use a name without \\ / : * ? \" &lt; &gt; |, without a dot or space at its end, and not too long.</string>
     <string name="card_sd">SD card</string>
     <string name="card_usb">USB drive</string>
     <string name="card_away">Not connected</string>
