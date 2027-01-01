@@ -257,6 +257,10 @@ def git_branch():
     walk.go_back()
 
 
+def branches():
+    return [branch["name"] for branch in api("GET", f"/repos/{USER}/{name()}/branches")]
+
+
 def git_conflict():
     """Both sides change one line. Nothing is pushed over anything; the work goes to a new branch."""
     at_repository()
@@ -270,10 +274,11 @@ def git_conflict():
     walk.see("read me.txt")
     if not on_phone("read me.txt").startswith("the phone has another"):
         raise walk.Stopped("the phone's version is gone")
+    before = branches()  # the step before this one may have made one too
     walk.reach("Push to a New Branch")
     walk.see("History")
-    names = [branch["name"] for branch in api("GET", f"/repos/{USER}/{name()}/branches")]
-    made = [one for one in names if one not in ("main", "phone-work")]
+    names = branches()
+    made = [one for one in names if one not in before]
     if len(made) != 1 or not other().shown(made[0], "read me.txt").startswith("the phone has another"):
         raise walk.Stopped(f"the phone's work is not on a branch of its own: {names}")
     if not other().shown("main", "read me.txt").startswith("the computer's line"):
