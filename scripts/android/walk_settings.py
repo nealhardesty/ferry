@@ -221,6 +221,7 @@ def sizes() -> None:
     settings("Notifications")
     try:
         shell("settings put system font_scale 2.0")
+        time.sleep(4)
         picture("14-largest-notifications")
         go_back()
         picture("15-largest")
