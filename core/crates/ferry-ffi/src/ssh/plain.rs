@@ -1,49 +1,27 @@
 //! A terminal carried by SSH itself: a channel with the account's shell.
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use ferry_store::RelPath;
 use ferry_store::backend::ssh::{TerminalEvent, TerminalInput, TerminalOutput};
 
-use super::terminal::{Ending, Line, PIECE, TerminalState};
-use crate::core::Shared;
+use super::terminal::{Line, PIECE, TerminalState};
 use crate::error::FerryError;
 
 /// How long hanging up may take before it is left to the connection.
 const GOODBYE: Duration = Duration::from_secs(3);
 
-/// Carries a terminal from the first connection to its end.
-pub(super) async fn carry(shared: Arc<Shared>, connection: i64, folder: RelPath, mut line: Line) {
-    let ending: Ending = line.ending();
+/// How a terminal ended: the shell's status, and the error if it was one.
+pub(super) type End = (Option<u32>, Option<FerryError>);
+
+/// Carries an open terminal to its end.
+pub(super) async fn carry(
+    mut output: TerminalOutput,
+    input: TerminalInput,
+    line: &mut Line,
+) -> End {
     let done = line.done();
-    let size = *line.size.borrow_and_update();
-    let opening = async {
-        let server = shared.ssh_server_of(connection).await?;
-        let folder = (!folder.is_root()).then_some(&folder);
-        Ok(server.terminal(folder, size.columns, size.rows).await?)
-    };
-    let opened: Result<(TerminalOutput, TerminalInput), FerryError> = tokio::select! {
-        biased;
-        () = done.cancelled() => return,
-        opened = opening => opened,
-    };
-    let (mut output, input) = match opened {
-        Ok(open) => {
-            shared.note_connection(connection, ferry_db::ConnectionState::Ok, None, false);
-            open
-        }
-        Err(error) => {
-            shared.note_failure(connection, &error);
-            ending.say(None, Some(error));
-            return;
-        }
-    };
-    // The core is not held for as long as a terminal is open.
-    drop(shared);
     line.carried_by_mosh(false);
     line.say(TerminalState::Open);
-
     let (shown, typed, sizes) = (&line.output, &mut line.input, &mut line.size);
     let end = tokio::select! {
         biased;
@@ -51,13 +29,9 @@ pub(super) async fn carry(shared: Arc<Shared>, connection: i64, folder: RelPath,
         end = show(&mut output, shown) => end,
         () = tell(&input, typed, sizes) => None,
     };
-    if let Some((status, error)) = end {
-        ending.say(status, error);
-    }
     let _ = tokio::time::timeout(GOODBYE, input.hang_up()).await;
+    end.unwrap_or_default()
 }
-
-type End = (Option<u32>, Option<FerryError>);
 
 /// Passes on what the computer sends until the end. Waits while the app has
 /// not read what came before, and then the computer waits too.

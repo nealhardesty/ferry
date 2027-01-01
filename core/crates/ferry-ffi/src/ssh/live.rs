@@ -88,7 +88,7 @@ async fn until(terminal: &TerminalSession, wanted: &str) -> String {
         }
     };
     let done = tokio::time::timeout(Duration::from_secs(20), reading).await;
-    assert!(done.is_ok(), "{wanted:?} was never shown");
+    assert!(done.is_ok(), "{wanted:?} was never shown, but {shown:?}");
     shown
 }
 
@@ -141,7 +141,9 @@ fn files_and_a_terminal_share_one_connection() {
         assert!(listed.entries.iter().any(|entry| entry.name == folder));
 
         let support = core.terminal_support(saved.id).await?;
-        assert_eq!((support.shell, support.mosh), (true, false));
+        // The switch is off, and what the computer has is told all the same.
+        assert!(!ssh.mosh);
+        assert_eq!((support.shell, support.mosh), (true, true));
         let terminal = core
             .open_terminal(saved.id, Some(folder.clone()), SIZE)
             .await?;
@@ -154,6 +156,7 @@ fn files_and_a_terminal_share_one_connection() {
         assert!(shown.contains("30 90"), "{shown}");
         assert_eq!(terminal.state(), TerminalState::Open);
         assert!(!terminal.over_mosh());
+        assert_eq!(terminal.not_over_mosh(), None);
         terminal.resize(TerminalSize {
             columns: 44,
             rows: 11,
@@ -277,6 +280,261 @@ fn a_computer_for_files_only_has_no_terminal() {
             core.connection(saved.id).await?.state,
             ConnectionState::NeedsSignIn
         );
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+/// A connection that wants mosh, the core it is in, and its first location.
+async fn with_mosh(core: &Core, ssh: &SshSettings, password: &str) -> Result<i64, FerryError> {
+    let mut ssh = ssh.clone();
+    ssh.mosh = true;
+    Ok(core.add_connection(draft(&ssh, password)).await?.id)
+}
+
+/// How many shells `mosh-server` keeps for this account.
+async fn mosh_servers(core: &Core, connection: i64) -> usize {
+    let server = core.shared.ssh_server_in_use(connection).unwrap();
+    let output = server
+        .run_in(None, "pgrep -u $(id -u) mosh-server | wc -l")
+        .await
+        .unwrap()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    text.parse().unwrap()
+}
+
+async fn until_mosh_servers(core: &Core, connection: i64, wanted: usize) {
+    for _ in 0..50 {
+        if mosh_servers(core, connection).await == wanted {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    panic!("not {wanted} mosh-server after ten seconds");
+}
+
+const OVER: TerminalState = TerminalState::Ended {
+    exit_status: None,
+    error: None,
+};
+
+#[test]
+fn a_terminal_over_mosh_from_its_start_to_either_end() {
+    let Some((ssh, password)) = computer(
+        "a_terminal_over_mosh_from_its_start_to_either_end",
+        "FERRY_TEST_SSH_PORT",
+    ) else {
+        return;
+    };
+    let (core, _dir) = started();
+    runtime::block_on(async {
+        let id = with_mosh(&core, &ssh, &password).await?;
+        assert!(core.terminal_support(id).await?.mosh);
+        let before = mosh_servers(&core, id).await;
+
+        // The end from the computer.
+        let terminal = core.open_terminal(id, None, SIZE).await?;
+        terminal
+            .send(b"stty size; echo typed-$((40+2))\n".to_vec())
+            .await?;
+        let shown = until(&terminal, "typed-42").await;
+        assert!(shown.contains("30 90"), "{shown:?}");
+        assert!(terminal.over_mosh());
+        assert_eq!(terminal.not_over_mosh(), None);
+        assert_eq!(terminal.state(), TerminalState::Open);
+        terminal.resize(TerminalSize {
+            columns: 44,
+            rows: 11,
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        terminal.network_changed();
+        terminal.send(b"stty size\n".to_vec()).await?;
+        until(&terminal, "11 44").await;
+
+        // A wish for the clipboard comes apart from the bytes.
+        terminal
+            .send(
+                b"printf '\\033]52;c;%s\\007' $(printf copied-it | base64); echo sent-$((6*7))\n"
+                    .to_vec(),
+            )
+            .await?;
+        let clipboard = tokio::time::timeout(Duration::from_secs(10), terminal.next_clipboard());
+        let shown = until(&terminal, "sent-42").await;
+        assert_eq!(clipboard.await.unwrap().as_deref(), Some("copied-it"));
+        assert!(!shown.contains("\u{1b}]52"), "{shown:?}");
+
+        terminal.send(b"exit\n".to_vec()).await?;
+        while terminal.next_output().await.is_some() {}
+        assert_eq!(terminal.next_state(TerminalState::Open).await, OVER);
+        assert_eq!(terminal.next_clipboard().await, None);
+        until_mosh_servers(&core, id, before).await;
+
+        // The end from the app, and by letting go of the session.
+        for let_go in [false, true] {
+            let terminal = core.open_terminal(id, None, SIZE).await?;
+            terminal.send(b"echo up-$((6*7))\n".to_vec()).await?;
+            until(&terminal, "up-42").await;
+            assert!(terminal.over_mosh());
+            until_mosh_servers(&core, id, before + 1).await;
+            if let_go {
+                drop(terminal);
+            } else {
+                terminal.end();
+                assert_eq!(terminal.next_state(TerminalState::Open).await, OVER);
+            }
+            until_mosh_servers(&core, id, before).await;
+        }
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn mosh_starts_in_any_folder_and_any_shell() {
+    let Some((ssh, password)) = computer(
+        "mosh_starts_in_any_folder_and_any_shell",
+        "FERRY_TEST_SSH_PORT",
+    ) else {
+        return;
+    };
+    let (core, _dir) = started();
+    let names = [
+        "two words",
+        "it's",
+        "a\"b",
+        "$(touch pwned)",
+        "`touch pwned`",
+        "$HOME",
+        "-rf",
+        "a;touch pwned",
+        "back\\slash",
+        "\\0101",
+        "%s%n",
+        "new\nline",
+        "ends in a line break\n",
+        "!!",
+        "*?[a]{b,c}~",
+        "grüße 日本 🙂",
+    ];
+    runtime::block_on(async {
+        for user in [
+            "ferry",
+            "ferry-zsh",
+            "ferry-fish",
+            "ferry-tcsh",
+            "ferry-dash",
+        ] {
+            let mut ssh = ssh.clone();
+            ssh.user = user.into();
+            let id = with_mosh(&core, &ssh, &password).await?;
+            let top = core.add_location(location(id, "")).await?.id;
+            let root = format!("mosh {}", std::process::id());
+            core.create_folder(top, root.clone()).await?;
+            // Every name in one shell, and the worst of them in the others:
+            // the shell of the account reads the command only once.
+            let names = if user == "ferry" {
+                &names[..]
+            } else {
+                &names[3..4]
+            };
+            for (n, name) in names.iter().enumerate() {
+                let folder = format!("{root}/{name}");
+                core.create_folder(top, folder.clone()).await?;
+                let inside = format!("here-{n}-in-{user}.");
+                core.write_small(
+                    top,
+                    format!("{folder}/f"),
+                    inside.clone().into_bytes(),
+                    true,
+                )
+                .await?;
+                let terminal = core.open_terminal(id, Some(folder), SIZE).await?;
+                terminal.send(b"cat f\n".to_vec()).await?;
+                let shown = until(&terminal, &inside).await;
+                // What the probe of widths leaves behind is for the client.
+                assert!(!shown.contains("ferry-widths"), "{shown:?}");
+                assert!(
+                    terminal.over_mosh(),
+                    "{user} {name:?}: {:?}",
+                    terminal.not_over_mosh()
+                );
+                terminal.end();
+                terminal.next_state(TerminalState::Open).await;
+            }
+            let listed = core
+                .list(top, String::new(), ListRequest::default())
+                .await?;
+            assert!(listed.entries.iter().all(|entry| entry.name != "pwned"));
+            core.delete(top, root, true)?.wait().await?;
+        }
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+/// The container has no UDP port open, which is what a firewall does.
+#[test]
+fn where_mosh_does_not_get_through_ssh_goes_on_in_the_same_session() {
+    let Some((ssh, password)) = computer(
+        "where_mosh_does_not_get_through_ssh_goes_on_in_the_same_session",
+        "FERRY_TEST_SSH_PLAIN_PORT",
+    ) else {
+        return;
+    };
+    let (core, _dir) = started();
+    runtime::block_on(async {
+        let id = with_mosh(&core, &ssh, &password).await?;
+        let terminal = core.open_terminal(id, None, SIZE).await?;
+        // Typed while mosh is still waited for, and run once.
+        terminal
+            .send(b"echo run >>once.$$; cat once.$$; rm once.$$; echo typed-$((40+2))\n".to_vec())
+            .await?;
+        let began = std::time::Instant::now();
+        let shown = until(&terminal, "typed-42").await;
+        assert!(
+            began.elapsed() < Duration::from_secs(9),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(shown.matches("\rrun\r").count(), 1, "{shown:?}");
+        assert_eq!(terminal.state(), TerminalState::Open);
+        assert!(!terminal.over_mosh());
+        let why = terminal.not_over_mosh();
+        assert_eq!(why.as_deref(), Some("terminal.mosh.no-answer"));
+
+        // Given up while mosh is waited for.
+        let terminal = core.open_terminal(id, None, SIZE).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        terminal.end();
+        let ended = terminal.next_state(TerminalState::Connecting);
+        let ended = tokio::time::timeout(Duration::from_secs(8), ended).await;
+        assert_eq!(ended.unwrap(), OVER);
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn without_mosh_server_the_terminal_is_over_ssh_and_says_why() {
+    let Some((ssh, password)) = computer(
+        "without_mosh_server_the_terminal_is_over_ssh_and_says_why",
+        "FERRY_TEST_SSH_ASK_PORT",
+    ) else {
+        return;
+    };
+    let (core, _dir) = started();
+    runtime::block_on(async {
+        let id = with_mosh(&core, &ssh, &password).await?;
+        let support = core.terminal_support(id).await?;
+        assert_eq!((support.shell, support.mosh), (true, false));
+        let terminal = core.open_terminal(id, None, SIZE).await?;
+        terminal.send(b"echo typed-$((40+2))\n".to_vec()).await?;
+        until(&terminal, "typed-42").await;
+        assert!(!terminal.over_mosh());
+        let why = terminal.not_over_mosh().unwrap();
+        assert_eq!(why, "terminal.mosh.missing");
+        assert!(crate::codes::error_words(why.clone()).is_some());
         Ok::<_, FerryError>(())
     })
     .unwrap();

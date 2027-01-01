@@ -65,13 +65,25 @@ Core::terminal_support(connection_id) -> TerminalSupport { shell, mosh }
 Core::open_terminal(connection_id, folder?, TerminalSize { columns, rows }) -> TerminalSession
 TerminalSession: next_output() -> bytes? (waits; none when it has ended), send(bytes), resize(size), end(),
                  state() -> TerminalState { Connecting, Open, Waiting { since_ms }, Ended { exit_status?, error? } }, over_mosh(),
-                 next_state(known) -> TerminalState   // waits until it is another than `known`
+                 next_state(known) -> TerminalState,  // waits until it is another than `known`
+                 not_over_mosh() -> code?,            // why SSH carries it although mosh was wanted
+                 next_clipboard() -> text?,           // waits; what a program there wants on the clipboard, mosh only
+                 network_changed()                    // the app came back to the front
+ssh_fingerprint(public_key) -> text?                  // of an accepted key, to show beside a changed one
 ```
 
 - `folder` is a path of the connection, as Browse has it. The shell starts there; a name can hold anything, so it is quoted in one place, with tests.
 - **What is typed or shown is never logged, kept, or put in an error.**
 - `end()`, not `close()`: UniFFI gives every object in Kotlin a `close()` of its own, which lets go of the object. Letting go of a session ends it too.
 - `open_terminal` comes back at once in `Connecting`. A connection that cannot be made ends the session, and `Ended` carries the error.
+- `TerminalSupport.mosh` says that the computer has `mosh-server`, **whatever the switch `SshSettings.mosh` is**, so that the app can offer mosh while it
+  is off. Whether UDP gets through shows only when a session is opened.
+- `not_over_mosh()` is `terminal.mosh.missing`, `.no-utf8`, `.no-answer` or `.failed`, each with words from `error_words`. It is known once the state is
+  `Open`. Say it once and quietly: the terminal works, over SSH, and it is no error.
+- **The clipboard.** Over mosh a program's wish never is among the bytes; it comes from `next_clipboard()`. Over SSH it is among them (`OSC 52`), and the
+  app's terminal view must not act on it by itself.
+- Call `network_changed()` on each open session when the app comes to the front. `Core::report_environment` with another kind of network does it by itself;
+  from one Wi-Fi to another is not another kind, so call it then too.
 - `Waiting` is mosh's: no word from the computer lately, and the session goes on. Plain SSH ends instead.
 - Output has a limit: an app that does not read makes the server wait, and memory does not grow.
 

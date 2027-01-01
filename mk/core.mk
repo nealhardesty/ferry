@@ -102,6 +102,11 @@ test-stores: ## Integration tests against those servers (BACKENDS="s3 webdav" fo
 	$(call say,Testing the storage backends against the test stores)
 	@$(SCRIPTS)/stores/test.sh $(BACKENDS)
 
+.PHONY: test-mosh
+test-mosh: ## Ferry's mosh client against an unchanged mosh-server in containers of its own (six minutes)
+	$(call say,Testing the mosh client against mosh-server)
+	@$(CARGO) test $(CARGO_MANIFEST) -p ferry-mosh --locked --test real_server -- --ignored
+
 .PHONY: test-drive
 test-drive: ## Google Drive tests against a test account, run by hand (see drive-login)
 	@$(SCRIPTS)/drive/test.sh
