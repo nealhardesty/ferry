@@ -19,7 +19,7 @@ import time
 import walk
 import walk_pdf
 from walk import Stopped, nodes, press, see, shell, tap, wait, words
-from walk_pdf import HOME, PASSWORD, PICTURES, at, document, is_page, menu, open_, picture, put, swipe
+from walk_pdf import HOME, PASSWORD, PICTURES, at, document, is_page, looks, menu, open_, picture, put, swipe
 
 TAKE = "Save or Print Pages"
 
@@ -138,7 +138,7 @@ def read_again() -> None:
     """What was saved, in Ferry itself."""
     open_("book p1–3.pdf")
     at("Page 1 of 3")
-    menu("One Page")
+    looks("One Page")
     is_page(1)
     swipe("left")
     at("Page 2 of 3")
@@ -146,9 +146,6 @@ def read_again() -> None:
     swipe("left")
     at("Page 3 of 3")
     is_page(3)
-    if int(shell("getprop ro.build.version.sdk")) < 35:
-        print("        skipped: this Android does not say where a PDF's links are")
-        return
     swipe("right")
     swipe("right")
     at("Page 1 of 3")
@@ -213,7 +210,7 @@ def in_a_vault() -> None:
     wait("the new file in the vault", lambda: len(inside()) == 2)
     picture("08-vault")
     walk.go_back()
-    tap("Show Two Panes")
+    menu("Show Two Panes")
     press(see("Back", last=True))
     for part in ("This Phone", "Ferry", "Reading"):
         press(see(part, last=True))

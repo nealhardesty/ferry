@@ -51,7 +51,7 @@ def rc4(key: bytes, data: bytes) -> bytes:
 
 
 def document(pages: int = PAGES, password: str | None = None) -> bytes:
-    """Page 1 has a link to page 5 and one to the web; "harbour" is on pages 3 and 10. Page 11 has a red picture at
+    """Page 1 has a link to the block on page 5, as the system's renderer passes over it, and one to the web; "harbour" is on pages 3 and 10. Page 11 has a red picture at
     its head. Its table of contents: Cover, Harbour on 3 with Boats on 5 under it, and The Sea on 9."""
     ident, key = b"0123456789abcdef", None
     if password:
@@ -69,7 +69,7 @@ def document(pages: int = PAGES, password: str | None = None) -> bytes:
         1: b"<</Type/Catalog/Pages 2 0 R>>",
         2: b"<</Type/Pages/Count %d/Kids[%s]>>" % (pages, kids),
         3: b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
-        4: b"<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[150 560 450 640]/A<</S/GoTo/D[14 0 R/XYZ 0 800 1]>>>>",
+        4: b"<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[150 560 450 640]/Dest[14 0 R/XYZ 0 660 null]>>",
         5: b"<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[150 460 450 540]/A<</S/URI/URI<%s>>>>>"
         % sealed(5, b"https://example.com").hex().encode(),
     }
@@ -406,9 +406,6 @@ def links() -> None:
     wide, high = size()
     x, y = page_point(300, 600)
     shell(f"input tap {x} {y}")
-    if int(shell("getprop ro.build.version.sdk")) < 35 and not leads():
-        print("        skipped: this Android does not say where a PDF's links are")
-        return
     at("Page 5 of 12")
     tap("Back to Page 1")
     at("Page 1 of 12")
@@ -418,11 +415,6 @@ def links() -> None:
     wait("the browser", lambda: walk.PACKAGE not in shell("dumpsys activity activities | grep -m1 ' ResumedActivity:'"))
     launch()
     at("Page 1 of 12")
-
-
-def leads() -> bool:
-    time.sleep(2)
-    return any(words(n) == "Back to Page 1" for n in nodes())
 
 
 def page_point(x: float, y: float, number: int = 1) -> tuple[int, int]:
@@ -520,9 +512,6 @@ def line() -> None:
 
 def held_link() -> None:
     """A finger held on a link shows where it leads; the other pane can have it."""
-    if int(shell("getprop ro.build.version.sdk")) < 35:
-        print("        skipped: this Android does not say where a PDF's links are")
-        return
     x, y = page_point(300, 600)
     hold = lambda: shell(f"input swipe {x} {y} {x} {y} 900")
     hold()
