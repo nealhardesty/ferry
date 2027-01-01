@@ -88,10 +88,11 @@ struct BonjourDiscovery: ServerDiscovering {
 #if DEBUG
     /// A stand-in for previews and tests.
     struct PreviewDiscovery: ServerDiscovering {
-        var found: [DiscoveredServer] = [
-            DiscoveredServer(name: "Attic NAS", host: "Attic-NAS.local"),
-            DiscoveredServer(name: "Mac mini", host: "Mac-mini.local"),
-        ]
+        var found: [DiscoveredServer] =
+            [
+                DiscoveredServer(name: "Attic NAS", host: "Attic-NAS.local"),
+                DiscoveredServer(name: "Mac mini", host: "Mac-mini.local"),
+            ]
             + (PreviewSetup.launchScenario == .ssh
                 ? [DiscoveredServer(name: "Mac mini", host: "Mac-mini.local", kind: .ssh)] : [])
 

@@ -214,7 +214,8 @@ struct ConnectionDetailView: View {
             }
         }
         .sheet(isPresented: $edits, onDismiss: { editsToOneShare = false }) {
-            ConnectionEditSheet(connectionId: connectionId, oneShare: editsToOneShare,
+            ConnectionEditSheet(
+                connectionId: connectionId, oneShare: editsToOneShare,
                 checksComputer: setup.connection(connectionId)?.needsFingerprint == true)
         }
     }
@@ -265,10 +266,12 @@ private struct SSHDetailRows: View {
         if let line = ssh.hostKey, let shown = HostKeyShown(line: line) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Fingerprint")
-                Text(verbatim: shown.fingerprint)
+                Text(verbatim: shown.breakable)
                     .font(.footnote.monospaced())
                     .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                    .contextMenu {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = shown.fingerprint }
+                    }
                     .accessibilityLabel(Text(verbatim: shown.pieces.joined(separator: ", ")))
             }
             .accessibilityIdentifier("connection.detail.fingerprint")

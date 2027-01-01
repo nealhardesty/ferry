@@ -93,6 +93,9 @@ final class BrowsePane: Identifiable {
     /// It wants the foot of the window for itself: its selection's actions,
     /// or a picture alone on the screen.
     var hidesBar = false
+    /// A terminal needs the room too. Read from the way here, because the
+    /// folder under it says `hidesBar` for itself, and may say it later.
+    var isWithoutBar: Bool { if case .terminal? = path.last { true } else { hidesBar } }
 
     init(id: PaneID = .main) {
         self.id = id

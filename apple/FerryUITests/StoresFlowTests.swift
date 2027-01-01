@@ -92,6 +92,41 @@ final class StoresFlowTests: FlowTestCase {
         makeAndRemoveAFolder(app, in: "Test WebDAV")
     }
 
+    /// A computer over SSH: the form, its real fingerprint, a folder made
+    /// and removed on it, and a terminal there.
+    func testAComputerOverSSHIsAddedBrowsedAndItsTerminalUsed() throws {
+        try XCTSkipUnless(listening(on: 11022), "SKIPPED: no SSH server on 127.0.0.1:11022. Run make stores-up.")
+        let app = addLocation(kind: "ssh")
+        type(app, "connection.ssh.host", "ferry@127.0.0.1:11022\n", "the address")
+        type(app, "connection.ssh.password", Self.secret, "the password")
+        type(app, "connection.form.name", "Test SSH", "the name")
+        tap(app, "connection.form.save", "Add")
+        wait(app, "host-key.fingerprint", "the computer's fingerprint")
+        tap(app, "host-key.trust", "Connect")
+        waitGone(element(app, "connection.form.save"), "the form")
+        makeAndRemoveAFolder(app, in: "Test SSH")
+
+        tap(app, "folder.menu", "the folder's menu")
+        button(app, "Open Terminal Here").tap()
+        let terminal = wait(app, "terminal.screen", "the terminal")
+        func shows(_ text: String) {
+            eventually("the terminal does not show \(text)") {
+                ((try? terminal.snapshot())?.value as? String)?.contains(text) == true
+            }
+        }
+        shows("$")
+        terminal.typeText("ls --color /\n")
+        shows("usr")
+        attach(app, "ssh-live-terminal")
+        // (A test is given the first 512 letters of a value, no more.)
+        terminal.typeText("clear; echo in-$((40 + 2))\n")
+        shows("in-42")
+        terminal.typeText("exit\n")
+        wait(app, "terminal.ended", "why it ended")
+        tap(app, "terminal.ended.close", "Close")
+        wait(app, "folder.menu", "the folder again")
+    }
+
     func testAnS3BucketIsAddedAndBrowsed() throws {
         try XCTSkipUnless(listening(on: 19000), "SKIPPED: no S3 server on 127.0.0.1:19000. Run make stores-up.")
         let app = addLocation(kind: "s3")

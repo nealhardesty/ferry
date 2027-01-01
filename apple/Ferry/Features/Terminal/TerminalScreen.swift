@@ -50,16 +50,19 @@ private struct TerminalContent: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { menu } }
         .onAppear {
-            pane.hidesBar = true
             if model.isLive, !isLocked { _ = model.surface.becomeFirstResponder() }
         }
         .onDisappear {
-            pane.hidesBar = false
             _ = model.surface.resignFirstResponder()
             keeper.sweep()
         }
         .onChange(of: size.points, initial: true) { _, points in
             if model.surface.font.pointSize != points { model.surface.font = TerminalSurface.font(points) }
+        }
+        // In the other pane now: what is typed must not go to a terminal
+        // that may be out of sight.
+        .onChange(of: pane === services.deck.inUse) { _, inUse in
+            if !inUse { _ = model.surface.resignFirstResponder() }
         }
         // Behind the lock no key reaches the computer.
         .onChange(of: isLocked, initial: true) { _, locked in
@@ -254,10 +257,14 @@ struct TerminalQuietLine: View {
             .accessibilityIdentifier("terminal.waiting")
         } else if model.note == .offersMosh {
             HStack {
-                Button("Use mosh Here", action: useMosh)
-                    .accessibilityHint(Text("Keeps a terminal open when the network changes. Counts from the next one on."))
-                    .accessibilityIdentifier("terminal.note.mosh")
+                Text("mosh keeps a terminal open when the network changes, and this computer has it.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
+                Button("Use mosh", action: useMosh)
+                    .fontWeight(.semibold)
+                    .accessibilityHint(Text("Counts from the next terminal on."))
+                    .accessibilityIdentifier("terminal.note.mosh")
                 Button {
                     model.dismissNote()
                 } label: {
@@ -274,7 +281,7 @@ struct TerminalQuietLine: View {
             Button {
                 model.dismissNote()
             } label: {
-                line("info.circle") { Text(Self.words(note)) }
+                line("info.circle") { Self.words(note) }
             }
             .buttonStyle(.plain)
             .accessibilityHint(Text("Hides this line."))
@@ -282,12 +289,16 @@ struct TerminalQuietLine: View {
         }
     }
 
-    static func words(_ note: TerminalModel.Note) -> LocalizedStringResource {
+    static func words(_ note: TerminalModel.Note) -> Text {
         switch note {
-        case .overSSH: "This terminal uses SSH: mosh could not reach the computer."
-        case .offersMosh: "This computer has mosh."
+        case .overSSH(let code):
+            errorWords(code: code).map(Text.init(verbatim:))
+                ?? Text("mosh does not work here, so the terminal uses SSH.")
+        case .offersMosh: Text("This computer has mosh.")
         case .moshNext:
-            "The next terminal uses mosh. mosh sends the screen, not what went before it. tmux on the computer keeps the history."
+            Text(
+                "The next terminal uses mosh. mosh sends the screen, not what went before it. tmux on the computer keeps the history."
+            )
         }
     }
 
@@ -455,7 +466,7 @@ struct PasteReviewSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("The computer carries out each line as it arrives.")
+                    Text("The computer runs each line as it arrives.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Text(verbatim: String(text.prefix(20_000)))

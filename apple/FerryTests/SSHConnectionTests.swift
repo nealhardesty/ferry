@@ -8,22 +8,23 @@ import Testing
 /// Against the stand-in core; what a real computer does is not shown by it.
 @Suite("An SSH address")
 struct SSHAddressTests {
-    @Test(arguments: [
-        ("nas.local", "nas.local", nil, nil),
-        ("  sam@nas.local ", "nas.local", "sam", nil),
-        ("sam@nas.local:2222", "nas.local", "sam", 2222),
-        ("nas.local:2222", "nas.local", nil, 2222),
-        ("ssh://sam@nas.local:2222", "nas.local", "sam", 2222),
-        ("SSH://nas.local/", "nas.local", nil, nil),
-        ("192.168.1.4", "192.168.1.4", nil, nil),
-        ("fe80::1", "fe80::1", nil, nil),
-        ("[fd7a::1]:2222", "fd7a::1", nil, 2222),
-        ("sam@[fd7a::1]", "fd7a::1", "sam", nil),
-        ("sam@example.com@nas.local", "nas.local", "sam@example.com", nil),
-        ("ssh sam@nas.local", "nas.local", "sam", nil),
-        ("ssh -p 2222 sam@nas.local", "nas.local", "sam", 2222),
-        ("ssh -l sam nas.local", "nas.local", "sam", nil),
-    ] as [(String, String, String?, UInt16?)])
+    @Test(
+        arguments: [
+            ("nas.local", "nas.local", nil, nil),
+            ("  sam@nas.local ", "nas.local", "sam", nil),
+            ("sam@nas.local:2222", "nas.local", "sam", 2222),
+            ("nas.local:2222", "nas.local", nil, 2222),
+            ("ssh://sam@nas.local:2222", "nas.local", "sam", 2222),
+            ("SSH://nas.local/", "nas.local", nil, nil),
+            ("192.168.1.4", "192.168.1.4", nil, nil),
+            ("fe80::1", "fe80::1", nil, nil),
+            ("[fd7a::1]:2222", "fd7a::1", nil, 2222),
+            ("sam@[fd7a::1]", "fd7a::1", "sam", nil),
+            ("sam@example.com@nas.local", "nas.local", "sam@example.com", nil),
+            ("ssh sam@nas.local", "nas.local", "sam", nil),
+            ("ssh -p 2222 sam@nas.local", "nas.local", "sam", 2222),
+            ("ssh -l sam nas.local", "nas.local", "sam", nil),
+        ] as [(String, String, String?, UInt16?)])
     func takenApart(text: String, host: String, user: String?, port: UInt16?) {
         let address = SSHAddress(text)
         #expect(address.host == host)
@@ -51,7 +52,8 @@ struct SSHAddressTests {
     /// A key made with `ssh-keygen` for the test, with what `ssh-keygen -lf`
     /// said of it.
     @Test func theFingerprintIsWhatSSHKeygenSays() throws {
-        let shown = try #require(HostKeyShown(line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO/SBTOrIdbExXKzOnRqRd+QPKkbCHVkJyXP5yyuln++"))
+        let shown = try #require(
+            HostKeyShown(line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO/SBTOrIdbExXKzOnRqRd+QPKkbCHVkJyXP5yyuln++"))
         #expect(shown.fingerprint == "SHA256:oBduAAQM0KaZtqA/MY7DtRmvO9I6jmyu9GPArs5pc1s")
         #expect(shown.kind == "ED25519")
         #expect(shown.pieces.joined() == String(shown.fingerprint.dropFirst(7)))
@@ -191,8 +193,9 @@ struct SSHFormTests {
         let error = PreviewSetup.error(.auth, SshCode.hostKeyChanged)
         #expect(
             ProblemStep.step(for: error, in: .init(connectionId: 8)) == .checkComputer(connectionId: 8))
-        #expect(ProblemStep.step(for: PreviewSetup.error(.auth, "store.auth"), in: .init(connectionId: 7))
-            == .signIn(connectionId: 7))
+        #expect(
+            ProblemStep.step(for: PreviewSetup.error(.auth, "store.auth"), in: .init(connectionId: 7))
+                == .signIn(connectionId: 7))
     }
 
     @Test func aKeyIsMadeAndOnlyItsPublicHalfIsShown() async {

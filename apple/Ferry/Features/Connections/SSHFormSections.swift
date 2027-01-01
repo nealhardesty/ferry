@@ -40,7 +40,7 @@ struct SSHFormSections<Test: View>: View {
         } header: {
             Text("Computer")
         } footer: {
-            Text("An address as you would type it after ssh works too, such as sam@mac-mini.local.")
+            Text("An address as you would type it after ssh works too, such as \("sam@mac-mini.local").")
         }
         .onChange(of: onAddress) { _, isOn in if !isOn { ssh.takeApart() } }
 
@@ -217,7 +217,9 @@ struct SSHFormSections<Test: View>: View {
                         )
                         .accessibilityIdentifier("connection.ssh.start.in-use")
                     }
-                    Text("The away address is tried when the first does not answer: a Tailscale name works from anywhere.")
+                    Text(
+                        "The away address is tried when the first does not answer: a Tailscale name works from anywhere."
+                    )
                     Text(
                         "mosh keeps a terminal open when the network changes or the device sleeps. The computer needs mosh installed; without it the terminal uses SSH."
                     )
@@ -383,9 +385,11 @@ struct HostKeySheet: View {
                     .foregroundStyle(.secondary)
             }
             .font(.subheadline)
-            Text(verbatim: key.fingerprint)
+            Text(verbatim: key.breakable)
                 .font(.callout.monospaced())
-                .textSelection(.enabled)
+                .contextMenu {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = key.fingerprint }
+                }
                 .fixedSize(horizontal: false, vertical: true)
                 // Forty-three letters in one breath help nobody.
                 .accessibilityLabel(Text(verbatim: key.pieces.joined(separator: ", ")))

@@ -77,7 +77,8 @@
                 failure = PreviewSetup.error(.auth, SshCode.hostKeyChanged)
             }
             return PreviewTerminalSession(
-                user: ssh.user, host: ssh.host, folder: folder, size: size, failure: failure, delay: setup.delay)
+                user: ssh.user, host: ssh.host, folder: folder, size: size, failure: failure,
+                withoutMosh: ssh.mosh ? "terminal.mosh.no-answer" : nil, delay: setup.delay)
         }
 
         private func ssh(_ connectionId: Int64) throws -> SshSettings {
@@ -111,14 +112,18 @@
         private let held: Mutex<State>
         private let prompt: String
         private let mosh: Bool
+        private let withoutMosh: String?
 
         init(
             user: String = "sam", host: String = PreviewTerminal.host, folder: String? = nil,
-            size: FerryCore.TerminalSize = FerryCore.TerminalSize(columns: 80, rows: 24), failure: FerryError? = nil, mosh: Bool = false,
+            size: FerryCore.TerminalSize = FerryCore.TerminalSize(columns: 80, rows: 24), failure: FerryError? = nil,
+            mosh: Bool = false,
+            withoutMosh: String? = nil,
             delay: Duration = .zero
         ) {
             held = Mutex(State(size: size))
             self.mosh = mosh
+            self.withoutMosh = withoutMosh
             let name = host.split(separator: ".").first.map(String.init) ?? host
             let place = folder.map { $0.hasPrefix("/") ? $0 : "~/\($0)" } ?? "~"
             prompt = "\u{1b}[32m\(user)@\(name)\u{1b}[0m:\u{1b}[34m\(place)\u{1b}[0m$ "
@@ -195,6 +200,9 @@
 
         func state() -> FerryCore.TerminalState { held.withLock { $0.state } }
         func overMosh() -> Bool { mosh }
+        func notOverMosh() -> String? { withoutMosh }
+        func nextClipboard() async -> String? { nil }
+        func networkChanged() {}
         func end() { finish(.ended(exitStatus: nil, error: nil)) }
         func resize(size: FerryCore.TerminalSize) { held.withLock { $0.size = size } }
 
@@ -240,7 +248,10 @@
             case nil: break
             case "help": write("echo ls size title link copy brackets flood quiet drop exit\r\n")
             case "echo": write(rest + "\r\n")
-            case "ls": write("\u{1b}[34mDocuments\u{1b}[0m  \u{1b}[34mProjects\u{1b}[0m  notes.md  \u{1b}[32mbuild.sh\u{1b}[0m\r\n")
+            case "ls":
+                write(
+                    "\u{1b}[34mDocuments\u{1b}[0m  \u{1b}[34mProjects\u{1b}[0m  notes.md  \u{1b}[32mbuild.sh\u{1b}[0m\r\n"
+                )
             case "size":
                 let size = size
                 write("\(size.columns) by \(size.rows)\r\n")

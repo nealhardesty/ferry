@@ -8,6 +8,8 @@ import UIKit
 extension SetupStores {
     /// OpenSSH in containers (`scripts/stores/compose.yml`).
     static let ssh: UInt16 = 11022
+    /// Its UDP ports are not open, which is a firewall to mosh.
+    static let sshNoUDP: UInt16 = 11023
     static let sshFilesOnly: UInt16 = 11024
     static let sshUp = listening(on: ssh) && listening(on: sshFilesOnly)
 }
@@ -56,7 +58,8 @@ struct SSHLiveTests {
         let model = form(session, port: port)
         await model.add()
         await model.trustComputer(try #require(model.ssh.question, "no fingerprint was shown"))
-        let saved = try #require(model.saved, "\(String(describing: model.problem)) \(String(describing: model.report))")
+        let saved = try #require(
+            model.saved, "\(String(describing: model.problem)) \(String(describing: model.report))")
         do {
             try await work(session, saved, try #require(model.location))
         } catch {
@@ -83,7 +86,7 @@ struct SSHLiveTests {
             core: session.core,
             place: TerminalPlace(
                 connectionId: connection.id, locationId: location.id, name: location.name, folder: folder),
-            store: store)
+            prefersMosh: { if case .ssh(let ssh) = connection.settings { ssh.mosh } else { false } }(), store: store)
         model.laidOut(columns: 80, rows: 24)
         return model
     }
@@ -301,6 +304,84 @@ struct SSHLiveTests {
             try await until("open again") { model.phase == .open }
             try await run("echo after-the-cut", in: model)
             #expect(model.surface.visibleText.contains("before-the-cut"))
+            model.end()
+        }
+    }
+
+    // MARK: Over mosh
+
+    private func withMosh(_ session: SetupSession, _ connection: ConnectionRecord) async throws -> ConnectionRecord {
+        guard case .ssh(let ssh) = connection.settings else { return connection }
+        let wanted = SshSettings(
+            host: ssh.host, awayHost: nil, port: ssh.port, user: ssh.user, signIn: ssh.signIn, publicKey: nil,
+            hostKey: ssh.hostKey, folder: nil, mosh: true)
+        return try await session.core.updateConnection(
+            id: connection.id,
+            draft: ConnectionDraft(name: connection.name, settings: .ssh(ssh: wanted), secret: nil, accountId: nil))
+    }
+
+    /// Opened over mosh, used, resized, left and come back to; the arrows,
+    /// which need the view in application mode; a wish for the clipboard,
+    /// which comes apart from the text; and its end.
+    @Test func aTerminalOverMosh() async throws {
+        try await withComputer { session, connection, location in
+            #expect(try await session.core.terminalSupport(connectionId: connection.id).mosh)
+            let over = try await withMosh(session, connection)
+            let model = terminal(session, over, location)
+            try await until("open") { model.phase == .open }
+            try #require(model.note == nil, "not over mosh: \(String(describing: model.note))")
+            try await run("echo over-mosh", in: model)
+            model.laidOut(columns: 61, rows: 20)
+            try await run("stty size", in: model)
+            #expect(model.surface.visibleText.contains("20 61"))
+
+            model.appIsBack()
+            try await run("echo came-back", in: model)
+
+            type("echo one-more", in: model)
+            try await until("typed") { model.surface.visibleText.contains("echo one-more") }
+            type("\u{3}", in: model)
+            try await Task.sleep(for: .milliseconds(500))
+            // The line before, by the key the view sends for Up.
+            model.press(.up)
+            try await until("the last command") { model.surface.visibleText.contains("came-back") }
+            type("\u{3}", in: model)
+            // The terminal there throws away what is typed right behind a
+            // Control-C: waited for, as a person does.
+            try await Task.sleep(for: .milliseconds(500))
+
+            UIPasteboard.general.string = "mine"
+            type("printf '\\033]52;c;dGhlaXJz\\007'\r", in: model)
+            try await until("asked") { model.question == .clipboard("theirs") }
+            #expect(UIPasteboard.general.string == "mine")
+            model.answerClipboard("theirs", allow: false)
+
+            type("exit\r", in: model)
+            try await until("ended") { !model.isLive }
+            guard case .ended(let ending) = model.phase else { return }
+            #expect(ending.error == nil && !ending.whileAway)
+            // Connect Again: what was there can be scrolled back to.
+            model.connectAgain()
+            try await until("open again") { model.phase == .open }
+            try await run("echo second-time", in: model)
+            model.end()
+        }
+    }
+
+    /// UDP that does not get through: the same terminal over SSH, with one
+    /// quiet line and no error.
+    @Test func whereMoshDoesNotGetThroughItIsSSHAndSaidOnce() async throws {
+        try await withComputer(port: SetupStores.sshNoUDP) { session, connection, location in
+            let over = try await withMosh(session, connection)
+            let model = terminal(session, over, location)
+            try await until("open") { model.phase == .open }
+            guard case .overSSH(let why)? = model.note else {
+                Issue.record("nothing was said: \(String(describing: model.note))")
+                return
+            }
+            #expect(why == "terminal.mosh.no-answer")
+            #expect(errorWords(code: why) != nil)
+            try await run("echo over-ssh", in: model)
             model.end()
         }
     }

@@ -77,4 +77,45 @@ final class AppLockFlowTests: FlowTestCase {
         attach(app, "pin-waiting")
         XCTAssertTrue(element(app, "lock.screen").exists)
     }
+
+    /// A terminal is behind the lock like everything else: covered, and no
+    /// key reaches it. Unlocked, it is as it was left.
+    func testTheLockCoversATerminal() {
+        let app = launch([
+            "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "ssh", "-FerryWelcome", "skip", "-FerrySettings",
+            "security", "-FerryBiometrics", "none",
+        ])
+        turnOn(wait(app, "settings.security.app-lock", "App Lock switch"), "App Lock did not switch on")
+        tap(app, "settings.security.pin.adopt", "Use a Ferry PIN")
+        reach(app, "pin.continue", "Choose a PIN").tap()
+        wait(app, "pin.prompt", "the keypad")
+        for what in ["Next", "Set the PIN"] {
+            waitFor(element(app, "pin.dots"), "value BEGINSWITH '0'", "the entry did not start empty")
+            typePin(app, "246810")
+            tap(app, "pin.next", what)
+        }
+        waitGone(element(app, "pin.sheet"), "the PIN sheet")
+
+        goToBrowseHome(app)
+        tap(app, "home.location.Mac mini", "the computer")
+        tap(app, "folder.menu", "the folder's menu")
+        button(app, "Open Terminal Here").tap()
+        let terminal = wait(app, "terminal.screen", "the terminal")
+        func shows(_ text: String) -> Bool {
+            ((try? terminal.snapshot())?.value as? String)?.contains(text) == true
+        }
+        eventually("no prompt") { shows("sam@mac-mini") }
+        terminal.typeText("echo hidden\n")
+        eventually("no answer") { shows("\nhidden") }
+
+        leaveAndReturn(app)
+        wait(app, "lock.pin.unlock", "the lock screen's keypad")
+        attach(app, "terminal-locked")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard is up over the lock")
+        XCTAssertFalse(terminal.exists && terminal.isHittable, "the terminal can be used behind the lock")
+        typePin(app, "246810")
+        tap(app, "lock.pin.unlock", "Unlock")
+        waitGone(element(app, "lock.screen"), "the lock screen")
+        eventually("the terminal is not as it was left") { shows("\nhidden") }
+    }
 }

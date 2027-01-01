@@ -191,6 +191,11 @@ struct TerminalTests {
         }
         let first = open()
         try await until("offered") { first.note == .offersMosh }
+        let second = open()
+        try await until("open") { second.phase == .open }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(second.note == nil, "offered a second time")
+
         try await keeper.useMosh(for: first)
         #expect(first.note == .moshNext && first.isOpen)
         guard case .ssh(let ssh)? = keeper.computers[11]?.settings else {
@@ -199,14 +204,9 @@ struct TerminalTests {
         }
         #expect(ssh.mosh && ssh.hostKey == PreviewTerminal.hostKey.key)
 
-        let second = open()
-        try await until("open") { second.phase == .open }
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(second.note == nil, "offered a second time")
-
         // The stand-in's sessions go over SSH: wanted and not had, said so.
         let third = open(mosh: true)
-        try await until("said") { third.note == .overSSH }
+        try await until("said") { third.note == .overSSH("terminal.mosh.no-answer") }
     }
 
     // MARK: How it ends

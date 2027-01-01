@@ -22,8 +22,10 @@ final class TerminalFlowTests: FlowTestCase {
     }
 
     private func screen(_ app: XCUIApplication, _ holds: String, _ what: String, line: UInt = #line) {
-        waitFor(
-            element(app, "terminal.screen"), "value CONTAINS '\(holds)'", "\(what) is not on the screen", line: line)
+        let terminal = element(app, "terminal.screen")
+        eventually("\(what) is not on the screen", line: line) {
+            ((try? terminal.snapshot())?.value as? String)?.contains(holds) == true
+        }
     }
 
     private func enter(_ app: XCUIApplication, _ command: String) {
@@ -74,9 +76,8 @@ final class TerminalFlowTests: FlowTestCase {
         let app = start(["-FerrySheet", "add-connection"])
         reach(app, "connection.kind.ssh", "Computer over SSH").tap()
         type(app, "connection.ssh.host", "sam@mac-mini.local\n", "the address")
-        let way = reach(app, "connection.ssh.sign-in", "how to sign in")
-        let key = way.buttons["Key"].firstMatch
-        (key.exists ? key : app.buttons["Key"].firstMatch).tap()
+        reach(app, "connection.ssh.sign-in", "how to sign in").tap()
+        button(app, "Key").tap()
         reach(app, "connection.ssh.key.make", "Make a New Key").tap()
         _ = reach(app, "ssh.public-key", "the public half")
         _ = reach(app, "ssh.public-key.line", "the line that adds it")
@@ -106,6 +107,7 @@ final class TerminalFlowTests: FlowTestCase {
         enter(app, "drop")
         wait(app, "terminal.ended", "why it ended")
         attach(app, "terminal-ended")
+        XCTAssertFalse(app.tabBars.firstMatch.isHittable, "the tab bar takes room from the terminal")
         screen(app, "hello", "what was there before")
         tap(app, "terminal.ended.again", "Connect Again")
         waitGone(element(app, "terminal.ended"), "the line that says it ended")
@@ -121,6 +123,7 @@ final class TerminalFlowTests: FlowTestCase {
         screen(app, "\nkept", "the answer")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         waitGone(element(app, "terminal.screen"), "the terminal")
+        goToBrowseHome(app)
         openTerminal(app)
         screen(app, "\nkept", "what was there")
         choose(app, "Close Terminal")
@@ -152,6 +155,52 @@ final class TerminalFlowTests: FlowTestCase {
         attach(app, "terminal-here")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         wait(app, "folder.menu", "the folder again")
+    }
+
+    /// A folder and its terminal side by side; turned, the computer hears of
+    /// the new size.
+    func testAFolderAndATerminalSideBySide() {
+        let app = start(["-FerryBrowse", "11:"])
+        tap(app, "folder.menu", "the folder's menu", timeout: 120)
+        button(app, "Open Terminal Here").tap()
+        wait(app, "terminal.screen", "the terminal")
+        screen(app, "sam@mac-mini", "the prompt")
+        enter(app, "size")
+        screen(app, " by ", "its size")
+        let before = size(app)
+        choose(app, "Show Two Panes")
+        wait(app, "pane.second", "the second pane")
+        attach(app, "terminal-two-panes")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        eventually("the computer was not told of the new size") {
+            tapStill(element(app, "terminal.screen"))
+            enter(app, "size")
+            return size(app) != before && size(app) != nil
+        }
+        attach(app, "terminal-two-panes-turned")
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// The last "80 by 24" on the screen.
+    private func size(_ app: XCUIApplication) -> String? {
+        let text = (try? element(app, "terminal.screen").snapshot())?.value as? String ?? ""
+        return text.split(separator: "\n").last { $0.contains(" by ") }.map(String.init)
+    }
+
+    /// Dark, and at the largest text: every key can still be reached.
+    func testTheTerminalInTheDarkAndAtTheLargestText() {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        let app = start(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        openTerminal(app)
+        screen(app, "mac-mini", "the prompt")
+        enter(app, "ls")
+        attach(app, "terminal-largest-text")
+        enter(app, "drop")
+        wait(app, "terminal.ended", "why it ended")
+        attach(app, "terminal-ended-largest-text")
+        tap(app, "terminal.ended.again", "Connect Again")
+        waitGone(element(app, "terminal.ended"), "the line that says it ended")
     }
 
     /// Only a computer over SSH has one.

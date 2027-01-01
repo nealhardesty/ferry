@@ -59,8 +59,8 @@ final class TerminalModel: Identifiable {
 
     /// Said once, in a quiet line over the terminal, and taken away by a tap.
     enum Note: Equatable {
-        /// mosh was wanted, and the computer or the network did not let it.
-        case overSSH
+        /// mosh was wanted, and why SSH carries it instead: a code.
+        case overSSH(String)
         /// The computer has mosh, and the connection does not ask for it.
         case offersMosh
         /// It was asked for just now: from the next terminal on.
@@ -82,7 +82,6 @@ final class TerminalModel: Identifiable {
     @ObservationIgnored private let prefersMosh: Bool
     /// Where it is kept that mosh was offered for a connection once.
     @ObservationIgnored private let store: UserDefaults
-    @ObservationIgnored private var saidOverSSH = false
     @ObservationIgnored private(set) lazy var surface = makeSurface()
     @ObservationIgnored private let size: TerminalTextSize
     @ObservationIgnored private var screen: FerryCore.TerminalSize?
@@ -158,6 +157,9 @@ final class TerminalModel: Identifiable {
         let used = text.isEmpty ? 0 : text.count { $0 == "\n" } + 1
         let rows = Int(screen?.rows ?? 24)
         surface.feed(text: used < rows ? "\u{1b}[\(used + 1);1H" : "\u{1b}[\(rows);1H\r\n")
+        // mosh begins with an empty screen: what stands here goes up, where
+        // it can be scrolled back to.
+        if prefersMosh { surface.feed(text: "\u{1b}[\(rows);1H" + String(repeating: "\r\n", count: used)) }
         title = place.name
         connect()
     }
@@ -208,6 +210,15 @@ final class TerminalModel: Identifiable {
                     do { try await session.send(bytes: data) } catch { return }
                 }
             })
+        // Over mosh a wish for the clipboard comes apart from the text; over
+        // SSH it is in the text, and the view reports it.
+        work.append(
+            Task { [weak self] in
+                while let text = await session.nextClipboard() {
+                    guard let self, self.attempt == attempt else { return }
+                    self.asksForClipboard(text)
+                }
+            })
         work.append(
             Task { [weak self] in
                 var known = session.state()
@@ -228,11 +239,8 @@ final class TerminalModel: Identifiable {
         case .open:
             let begins = phase == .connecting
             phase = .open
-            // Also a while after it began: UDP that does not get through is
-            // found out late, and the session goes on over SSH.
-            if prefersMosh, !saidOverSSH, session?.overMosh() == false {
-                saidOverSSH = true
-                note = .overSSH
+            if begins, let why = session?.notOverMosh() {
+                note = .overSSH(why)
             } else if begins, !prefersMosh {
                 offerMosh(attempt)
             }
@@ -262,7 +270,7 @@ final class TerminalModel: Identifiable {
         guard self.attempt == attempt, isLive else { return }
         var ending = ending
         // A shell that was told to exit while the app was away said so.
-        ending.whileAway = wasAway && ending.status == nil
+        ending.whileAway = wasAway && ending.error?.kind() == .unreachable
         phase = .ended(ending)
         note = nil
         control = .off
@@ -301,6 +309,8 @@ final class TerminalModel: Identifiable {
     /// The app is in front again and the session has lived through it.
     func appIsBack() {
         guard isLive else { return }
+        // Over mosh: the computer is spoken to at once.
+        session?.networkChanged()
         // One that iOS ended says so within moments of the first try to
         // read; after that an ending has another reason.
         let attempt = attempt
@@ -423,9 +433,12 @@ extension TerminalModel: TerminalViewDelegate {
     }
 
     func clipboardCopy(source: TerminalView, content: Data) {
-        guard isLive, question == nil, !clipboardRefused, content.count <= 1_048_576,
-            let text = String(data: content, encoding: .utf8), !text.isEmpty
-        else { return }
+        guard content.count <= 1_048_576, let text = String(data: content, encoding: .utf8) else { return }
+        asksForClipboard(text)
+    }
+
+    private func asksForClipboard(_ text: String) {
+        guard isLive, question == nil, !clipboardRefused, !text.isEmpty else { return }
         question = .clipboard(text)
     }
 

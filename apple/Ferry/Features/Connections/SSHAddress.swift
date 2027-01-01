@@ -130,6 +130,11 @@ struct HostKeyShown: Equatable, Sendable {
         return algorithm
     }
 
+    /// The fingerprint for the screen: it may be broken after any letter.
+    /// Left to itself the system breaks it with a hyphen, which reads as
+    /// one letter more.
+    var breakable: String { fingerprint.map(String.init).joined(separator: "\u{200B}") }
+
     /// The fingerprint in short pieces, to compare by eye and to be read
     /// aloud: seven letters at a time, without the name of the sum.
     var pieces: [String] {

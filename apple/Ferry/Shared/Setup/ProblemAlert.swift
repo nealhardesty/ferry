@@ -228,7 +228,8 @@ struct ConnectionSignInSheet: View {
     var body: some View {
         NavigationStack {
             if let record = setup.connection(connectionId) {
-                ConnectionFormView(model: ConnectionFormModel(session: setup, editing: record),
+                ConnectionFormView(
+                    model: ConnectionFormModel(session: setup, editing: record),
                     onSaved: { _, _ in
                         dismiss()
                         done()
