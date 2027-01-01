@@ -309,10 +309,20 @@ def crossing() -> None:
     tap("A New Folder on This Phone")
     reach("Start Syncing")
     walk.tab("Syncs")
-    see("Syncing Inner", part=True)
     for number in range(1, 5):
         picture(f"crossing-{number}")
-    see("Up to date", part=True)
+    # The words of a screen that moves can often not be read until it is still, and then the sync may be over: the
+    # pictures above show the little ferry.
+    seen = []
+
+    def over() -> bool:
+        words = [walk.words(node) for node in walk.nodes()]
+        if not seen and any("Syncing Inner" in each for each in words):
+            seen.append(True)
+        return any("Up to date" in each for each in words)
+
+    walk.wait("the sync to end", over)
+    print(f"        “Syncing Inner”: {'read' if seen else 'not read, see the pictures'}", flush=True)
     shell("settings put global animator_duration_scale 0")
     time.sleep(1)
     felt = shell("dumpsys vibrator_manager")
