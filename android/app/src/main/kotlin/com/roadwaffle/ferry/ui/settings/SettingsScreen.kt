@@ -38,6 +38,8 @@ import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.openNotificationSettings
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
 import com.roadwaffle.ferry.ui.connections.stateWords
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.readable
@@ -55,6 +57,7 @@ fun SettingsScreen(
     onGit: () -> Unit,
     onOneTap: () -> Unit,
     onSecurity: () -> Unit,
+    onHelp: () -> Unit,
     onAcknowledgements: () -> Unit,
 ) {
     val nav = LocalNavigator.current
@@ -120,6 +123,12 @@ fun SettingsScreen(
                 )
                 FileRows(ferry) { problem = it }
                 SectionTitle(R.string.settings_about)
+                Row(
+                    title = stringResource(R.string.help),
+                    icon = R.drawable.ic_help,
+                    detail = stringResource(R.string.help_line),
+                    onClick = onHelp,
+                )
                 Row(
                     title = stringResource(R.string.settings_version),
                     icon = R.drawable.ic_info,
@@ -202,6 +211,7 @@ private fun BackgroundRows(
         detail = stringResource(if (awake) R.string.settings_asleep_on else R.string.settings_asleep_off),
         onClick = if (awake) null else ({ context.startActivity(context.batteryRequest()) }),
     )
+    HelpLink(HelpTopic.BACKGROUND, words = R.string.help_background)
 }
 
 private const val TELL_FINISHED = "notify.run_finished"

@@ -74,6 +74,8 @@ import com.roadwaffle.ferry.ui.git.RepositoryDialogs
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import com.roadwaffle.ferry.ui.git.openRepository
 import com.roadwaffle.ferry.ui.git.repositories
+import com.roadwaffle.ferry.ui.help.HelpRoute
+import com.roadwaffle.ferry.ui.help.help
 import com.roadwaffle.ferry.ui.lock.Guarded
 import com.roadwaffle.ferry.ui.lock.PinPurpose
 import com.roadwaffle.ferry.ui.lock.PinScreen
@@ -485,9 +487,11 @@ private fun NavGraphBuilder.screens(
             onGit = { nav.navigate(GitSettingsRoute) },
             onOneTap = { nav.navigate(QuickSyncRoute) },
             onSecurity = { nav.navigate(SecurityRoute) },
+            onHelp = { nav.navigate(HelpRoute) },
         ) { nav.navigate(AcknowledgementsRoute) }
     }
     repositories(ferry, nav, back)
+    help(nav, back)
     composable<AcknowledgementsRoute> {
         AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }
     }

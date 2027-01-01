@@ -139,6 +139,8 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     action: String? = null,
     onAction: () -> Unit = {},
+    /** Under the button, such as the way to its page in Help. */
+    below: (@Composable () -> Unit)? = null,
 ) = Column(
     modifier.fillMaxSize().aboveFold().padding(32.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -155,6 +157,7 @@ fun EmptyState(
         )
     }
     if (action != null) Button(onAction) { Text(action) }
+    below?.invoke()
 }
 
 @Composable

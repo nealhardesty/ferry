@@ -35,6 +35,8 @@ import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.bytes
@@ -118,6 +120,7 @@ fun ConflictsScreen(
                     if (sync != null && sync.mode != SyncMode.TWO_WAY) {
                         Note(stringResource(R.string.conflict_one_way))
                     }
+                    HelpLink(HelpTopic.CONFLICTS)
                 }
             }
         }
