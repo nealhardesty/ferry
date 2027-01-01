@@ -451,6 +451,35 @@ impl View {
     }
 }
 
+/// The patterns that held on side `i` from before a run to after it: its
+/// rules without every `.syncignore` that the sides did not agree on before
+/// the run, and that the run then replaced or took away. Such a file is a
+/// copy that no longer spoke (SPEC §6.14).
+fn rules_kept(before: &[View], after: &[View], i: usize) -> Vec<Rules> {
+    let mut kept = before[i].rules.clone();
+    for (pair, rules) in kept.iter_mut().enumerate() {
+        let target = if i == 0 { pair + 1 } else { i };
+        let fold = rules.fold;
+        rules.files.retain(|(side, dir, _)| {
+            let file = if dir.is_empty() {
+                ".syncignore".to_owned()
+            } else {
+                format!("{dir}/.syncignore")
+            };
+            let text = |view: &View| {
+                view.tree
+                    .iter()
+                    .find(|(path, _)| key_of(path, !fold) == file)
+                    .map(|(_, item)| item.content.clone())
+            };
+            let at = if *side == 0 { 0 } else { target };
+            let was = text(&before[at]);
+            text(&after[at]) == was || before.iter().all(|view| text(view) == was)
+        });
+    }
+    kept
+}
+
 fn filtered(path: &str) -> bool {
     path.split('/').any(|name| name == ".DS_Store")
         || path.ends_with(".log")
@@ -1220,7 +1249,15 @@ impl Driver {
         // it is among them: a run that carries a change of such a file is
         // free to act on what it no longer leaves out.
         for (i, (b, a)) in before.iter().zip(after).enumerate() {
-            let left_out = |path: &RelPath| b.left_out(path.as_str()) && a.left_out(path.as_str());
+            // So is one that settles a file the sides did not agree on, and
+            // leaves the path out again by another file it brought along.
+            let kept = rules_kept(before, after, i);
+            let left_out = |path: &RelPath| {
+                b.left_out(path.as_str())
+                    && a.left_out(path.as_str())
+                    && (b.is_excluded(path.as_str())
+                        || kept.iter().all(|rules| rules.out(path.as_str(), false)))
+            };
             for (path, item) in &b.tree {
                 if item.kind == EntryKind::File && left_out(path) && a.tree.get(path) != Some(item)
                 {
@@ -2401,6 +2438,17 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         },
         "a `.syncignore` emptied on one side: the empty file silenced the other side's patterns \
          although it was not carried over them (SPEC §6.14)",
+    ),
+    (
+        1_798_803_652,
+        Cut::Crash {
+            calls: 12,
+            after: true,
+        },
+        "a `.syncignore` deleted on the hub, whose copy on a target no longer spoke, while \
+         another target brought a new one that left out the same folder: what the run synced \
+         in between looked left out before it and after it. The check was wrong, not the \
+         engine (SPEC §6.14)",
     ),
 ];
 
