@@ -146,5 +146,4 @@ internal object TextCodec {
 }
 
 /** The only line ending there is inside Ferry. */
-internal fun String.withLineFeeds(): String =
-    if (indexOf('\r') < 0) this else replace("\r\n", "\n").replace('\r', '\n')
+internal fun String.withLineFeeds(): String = if (indexOf('\r') < 0) this else replace("\r\n", "\n").replace('\r', '\n')

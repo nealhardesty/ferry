@@ -1,7 +1,21 @@
 package com.roadwaffle.ferry.ui.editor.color
 
 /** What a piece of text is, and so how it is drawn. */
-enum class Ink { TEXT, COMMENT, STRING, NUMBER, KEYWORD, TYPE, FUNCTION, PROPERTY, PUNCTUATION, HEADING, STRONG, EMPHASIS, LINK }
+enum class Ink {
+    TEXT,
+    COMMENT,
+    STRING,
+    NUMBER,
+    KEYWORD,
+    TYPE,
+    FUNCTION,
+    PROPERTY,
+    PUNCTUATION,
+    HEADING,
+    STRONG,
+    EMPHASIS,
+    LINK,
+}
 
 /**
  * Reads a file line by line. What one line leaves open, such as a comment, is the state the next begins with, so
@@ -99,7 +113,13 @@ internal fun Language.part(
     val own = lexer ?: return state
     val inks = Inks()
     val after = own.line(Part(text, from, to), state, inks)
-    for (index in 0 until inks.size) if (inks.start(index) < to - from) out.from(from + inks.start(index), inks.ink(index))
+    for (index in 0 until inks.size) {
+        if (inks.start(index) <
+            to - from
+        ) {
+            out.from(from + inks.start(index), inks.ink(index))
+        }
+    }
     out.from(to, Ink.TEXT)
     return after
 }

@@ -183,7 +183,8 @@ internal class FoldedText(
         }
         // Somebody who deletes sees no fold: it is the letter beside it that goes.
         val isOnlyFold =
-            endLine == startLine + 1 && columnOnEndLine == 0 && columnOnStartLine == end(startLine) && isFolded(startLine)
+            endLine == startLine + 1 && columnOnEndLine == 0 && columnOnStartLine == end(startLine) &&
+                isFolded(startLine)
         val isForward = isOnlyFold && cursor.left().let { it.line == startLine && it.column == columnOnStartLine }
         val from = if (isOnlyFold && !isForward) columnOnStartLine - letterBefore(startLine) else columnOnStartLine
         val to = if (isForward) letterAfter(endLine) else columnOnEndLine

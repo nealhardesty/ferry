@@ -1048,8 +1048,6 @@
     <string name="sync_reset_body">Ferry starts over with these folders. No file is touched. The next run is a first run: it matches what is the same, copies the rest, deletes nothing, and asks first only if files are different in the two folders.</string>
 
     <!-- Markdown and HTML as pages (SPEC §22.1) -->
-    <string name="page_page">Page</string>
-    <string name="page_source">Source</string>
     <string name="page_may">What This Page May Do</string>
     <string name="page_scripts">Allow scripts in this file</string>
     <string name="page_internet">Load pictures and styles from the internet</string>

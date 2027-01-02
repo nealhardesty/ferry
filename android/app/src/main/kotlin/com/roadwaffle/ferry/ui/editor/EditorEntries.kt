@@ -94,7 +94,13 @@ internal fun KeptText(
     val scope = rememberCoroutineScope()
     LaunchedEffect(places.loaded) {
         // A text that is on the screen again says it itself.
-        val isShown = shell.panes.any { shell.pane(it).controller.currentBackStackEntry?.on<ViewerRoute>() == true }
+        val isShown =
+            shell.panes.any {
+                shell
+                    .pane(it)
+                    .controller.currentBackStackEntry
+                    ?.on<ViewerRoute>() == true
+            }
         if (places.loaded) draft = ferry.texts.leftBehind().takeIf { !isShown }
     }
     val left = draft ?: return
@@ -162,7 +168,14 @@ internal fun rememberNotes(
                 val isOpen =
                     there?.on<ViewerRoute>() == true &&
                         there.toRoute<ViewerRoute>().let { it.locationId == locationId && it.path == path }
-                if (isOpen) shell.useOther() else shell.openOther(area, then = ViewerRoute(locationId, path, editing = true))
+                if (isOpen) {
+                    shell.useOther()
+                } else {
+                    shell.openOther(
+                        area,
+                        then = ViewerRoute(locationId, path, editing = true),
+                    )
+                }
             } catch (error: Exception) {
                 if (error.isCancelled()) throw error
                 problem = error.problem()

@@ -140,13 +140,20 @@ internal class CodeLexer(
         val next = text.blankEnd(end)
         return when {
             word in keywords && !member -> Ink.KEYWORD
+
             word in types -> Ink.TYPE
+
             next < text.length && text[next] == '(' -> Ink.FUNCTION
+
             lifetimes && from > 2 && text.has(from - 3, "fn ") -> Ink.FUNCTION
+
             // Rust's macros.
             lifetimes && text.has(end, "!") && !text.has(end, "!=") -> Ink.FUNCTION
+
             word.first().isUpperCase() -> Ink.TYPE
+
             member -> Ink.PROPERTY
+
             else -> Ink.TEXT
         }
     }
@@ -258,7 +265,8 @@ internal class CodeLexer(
     }
 }
 
-private val BEFORE_PATTERN = setOf("return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do")
+private val BEFORE_PATTERN =
+    setOf("return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do")
 
 private fun words(text: String) = text.trim().split(Regex("\\s+")).toSet()
 

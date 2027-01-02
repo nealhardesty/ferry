@@ -59,7 +59,11 @@ class AcknowledgementsTest {
     fun whoeverChangesTheEditorIsToldHowToUseIt() {
         val all = list(Acknowledgements.LIBRARIES)
         val words = all.paragraphs(all.crates.single { it.name == SORA }.title)
-        for (part in listOf("Copyright (C) 2020-2026 Rosemoe", "libs.versions.toml", "GNU LESSER GENERAL PUBLIC LICENSE")) {
+        for (part in listOf(
+            "Copyright (C) 2020-2026 Rosemoe",
+            "libs.versions.toml",
+            "GNU LESSER GENERAL PUBLIC LICENSE",
+        )) {
             assertTrue(part, words.any { part in it })
         }
     }

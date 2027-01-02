@@ -2,7 +2,6 @@ package com.roadwaffle.ferry.ui.editor
 
 import android.annotation.SuppressLint
 import android.content.ClipData
-import android.content.ClipDescription
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -164,7 +163,16 @@ internal class EditorView(
 
     // Typing
 
-    private fun before(): Char? = cursor.left().let { if (it.column > 0) text.getLine(it.line)[it.column - 1] else null }
+    private fun before(): Char? =
+        cursor.left().let {
+            if (it.column >
+                0
+            ) {
+                text.getLine(it.line)[it.column - 1]
+            } else {
+                null
+            }
+        }
 
     private fun after(): Char? =
         cursor.right().let { if (it.column < text.getColumnCount(it.line)) text.getLine(it.line)[it.column] else null }
@@ -182,7 +190,11 @@ internal class EditorView(
             val line = content.getLine(left.line).subSequence(0, left.column)
             val new = Typing.newLine(line, after())
             super.commitText(new.text, false, false)
-            if (new.back > 0) content.indexer.getCharPosition(cursor.left - new.back).let { setSelection(it.line, it.column) }
+            if (new.back >
+                0
+            ) {
+                content.indexer.getCharPosition(cursor.left - new.back).let { setSelection(it.line, it.column) }
+            }
             return
         }
         when (val key = Typing.key(text, before(), after(), cursor.isSelected)) {
@@ -421,7 +433,7 @@ internal class EditorView(
         if (isSecret) {
             // Neither shown where it is copied nor kept by a clipboard that remembers.
             clip.description.extras =
-                PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                PersistableBundle().apply { putBoolean(IS_SENSITIVE, true) }
         }
         try {
             clipboardManager.setPrimaryClip(clip)
@@ -447,7 +459,11 @@ internal class EditorView(
                 buildList {
                     if (cursor.isSelected && isEditable) add(android.R.id.cut to android.R.string.cut)
                     if (cursor.isSelected) add(android.R.id.copy to android.R.string.copy)
-                    if (isEditable && clipboardManager.hasPrimaryClip()) add(android.R.id.paste to android.R.string.paste)
+                    if (isEditable &&
+                        clipboardManager.hasPrimaryClip()
+                    ) {
+                        add(android.R.id.paste to android.R.string.paste)
+                    }
                     add(android.R.id.selectAll to android.R.string.selectAll)
                 }
             words.forEachIndexed { at, (id, text) -> menu.add(Menu.NONE, id, at, text) }
@@ -602,7 +618,14 @@ internal class EditorView(
         val to = cursor.right
         if (to == from) return false
         val isLine = by == AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE
-        val words = if (isLine) text.getLineString(cursor.rightLine) else text.substring(minOf(from, to), maxOf(from, to))
+        val words =
+            if (isLine) {
+                text.getLineString(
+                    cursor.rightLine,
+                )
+            } else {
+                text.substring(minOf(from, to), maxOf(from, to))
+            }
         sendAccessibilityEventUnchecked(
             event(AccessibilityEvent.TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY, words).apply {
                 fromIndex = 0
@@ -669,6 +692,9 @@ internal class EditorView(
 
     companion object {
         const val READ_ALOUD = 20_000
+
+        /** `ClipDescription.EXTRA_IS_SENSITIVE`, which Android 12's keyboards look for as well. */
+        private const val IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
         /** As much as one app can hand another at once, with room for the rest of the message. */
         private const val CLIPBOARD_MOST = 400 * 1024

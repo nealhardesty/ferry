@@ -77,7 +77,8 @@ private fun CharSequence.valueInk(
     }
 }
 
-private val NUMBER = Regex("[-+]?(0[xob][0-9a-fA-F_]+|[0-9][0-9_]*(\\.[0-9_]+)?([eE][-+]?[0-9]+)?|\\.(inf|nan)|[0-9][0-9:TZ.+\\- ]*)")
+private val NUMBER =
+    Regex("[-+]?(0[xob][0-9a-fA-F_]+|[0-9][0-9_]*(\\.[0-9_]+)?([eE][-+]?[0-9]+)?|\\.(inf|nan)|[0-9][0-9:TZ.+\\- ]*)")
 
 internal object YamlLexer : Lexer {
     override fun line(

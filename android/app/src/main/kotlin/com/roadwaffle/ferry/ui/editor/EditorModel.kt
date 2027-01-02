@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.ui.editor
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -103,6 +104,8 @@ internal class EditorModel(
     /** The line at the top, for a view that is made anew. */
     var top = 0
 
+    /** The view while there is one: the screen takes it away when it lets go of it. */
+    @SuppressLint("StaticFieldLeak")
     var view: EditorView? = null
 
     // Find and replace
@@ -124,7 +127,17 @@ internal class EditorModel(
     private var goesOn: Int? = null
 
     fun find(replacing: Boolean) {
-        val selected = view?.let { if (it.cursor.isSelected) it.text.substring(it.cursor.left, it.cursor.right) else "" }
+        val selected =
+            view?.let {
+                if (it.cursor.isSelected) {
+                    it.text.substring(
+                        it.cursor.left,
+                        it.cursor.right,
+                    )
+                } else {
+                    ""
+                }
+            }
         // What is selected is most likely what is looked for.
         if (!selected.isNullOrBlank() && selected.length < LONGEST_QUERY && '\n' !in selected && '\r' !in selected) {
             query = selected

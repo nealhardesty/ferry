@@ -36,7 +36,10 @@ internal class OpenTexts(
         scope.launch {
             // However it was locked: an event can be missed while much happens.
             places.collect { now ->
-                now.vaults.filter { !it.unlocked }.mapNotNull { it.vault.locationId }.forEach { lockOut(it) }
+                now.vaults
+                    .filter { !it.unlocked }
+                    .mapNotNull { it.vault.locationId }
+                    .forEach { lockOut(it) }
             }
         }
         scope.launch { drafts.follow(places) }

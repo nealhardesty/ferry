@@ -278,7 +278,9 @@ internal object MarkdownLexer : Lexer {
                 out.add(0, text.length, Ink.PUNCTUATION)
                 return LineState(Open.BODY)
             }
-            return state.copy(innerState = Language.YAML.part(text, 0, text.length, state.innerState ?: LineState(), out))
+            return state.copy(
+                innerState = Language.YAML.part(text, 0, text.length, state.innerState ?: LineState(), out),
+            )
         }
         if (state.open == Open.FENCE) {
             val end = fence(text, begin)

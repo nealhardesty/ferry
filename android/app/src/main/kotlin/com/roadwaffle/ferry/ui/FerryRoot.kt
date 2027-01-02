@@ -79,6 +79,8 @@ import com.roadwaffle.ferry.ui.diagnostics.diagnostics
 import com.roadwaffle.ferry.ui.drive.DriveAccountScreen
 import com.roadwaffle.ferry.ui.drive.DriveArrivals
 import com.roadwaffle.ferry.ui.drive.driveScreens
+import com.roadwaffle.ferry.ui.editor.EditorScreen
+import com.roadwaffle.ferry.ui.editor.KeptText
 import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
 import com.roadwaffle.ferry.ui.git.RepositoryDialogs
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
@@ -118,8 +120,6 @@ import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
 import com.roadwaffle.ferry.ui.vaults.VaultSettingsScreen
-import com.roadwaffle.ferry.ui.editor.EditorScreen
-import com.roadwaffle.ferry.ui.editor.KeptText
 import com.roadwaffle.ferry.ui.viewers.Viewer
 import com.roadwaffle.ferry.ui.viewers.ViewerScreen
 import com.roadwaffle.ferry.ui.welcome.WelcomeScreen

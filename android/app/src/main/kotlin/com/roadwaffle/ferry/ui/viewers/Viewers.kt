@@ -150,7 +150,14 @@ enum class Viewer(
         fun of(path: String): Viewer? {
             val name = path.substringAfterLast('/').lowercase()
             val extension = name.substringAfterLast('.', "")
-            return if (extension.isEmpty()) TEXT.takeIf { name in NAMES } else entries.firstOrNull { extension in it.extensions }
+            return if (extension.isEmpty()) {
+                TEXT.takeIf { name in NAMES }
+            } else {
+                entries.firstOrNull {
+                    extension in
+                        it.extensions
+                }
+            }
         }
 
         /** Texts that are known by their whole name. */

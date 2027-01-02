@@ -19,7 +19,11 @@ class LexersTest {
                 val end = if (index + 1 < inks.size) inks.start(index + 1) else line.length
                 val words = line.substring(minOf(before, line.length), minOf(end, line.length)).trim()
                 val ink = inks.ink(index)
-                if (words.isNotEmpty() && ink != Ink.TEXT && ink != Ink.PUNCTUATION) found += "${ink.name.lowercase()}:$words"
+                if (words.isNotEmpty() && ink != Ink.TEXT &&
+                    ink != Ink.PUNCTUATION
+                ) {
+                    found += "${ink.name.lowercase()}:$words"
+                }
             }
         }
         return found
@@ -77,12 +81,36 @@ class LexersTest {
     fun `the languages with braces`() {
         Language.C.has("#include <stdio.h>\nint main(void) { return 0x1F; }", "keyword:#include", "string:<stdio.h>")
         Language.C.has("int main(void) { return 0x1F; }", "type:int", "function:main", "keyword:return", "number:0x1F")
-        Language.CPP.has("class A : public B { char c = '\\''; };", "keyword:class", "type:A", "keyword:public", "string:'\\''")
-        Language.JAVA.has("val x = list.size // all\n/* a\nb */ fun f()", "keyword:val", "property:size", "comment:// all", "comment:b */", "function:f")
-        Language.GO.has("func f() { s := `a\n\\`; return }", "keyword:func", "string:`a", "string:\\`", "keyword:return")
+        Language.CPP.has(
+            "class A : public B { char c = '\\''; };",
+            "keyword:class",
+            "type:A",
+            "keyword:public",
+            "string:'\\''",
+        )
+        Language.JAVA.has(
+            "val x = list.size // all\n/* a\nb */ fun f()",
+            "keyword:val",
+            "property:size",
+            "comment:// all",
+            "comment:b */",
+            "function:f",
+        )
+        Language.GO.has(
+            "func f() { s := `a\n\\`; return }",
+            "keyword:func",
+            "string:`a",
+            "string:\\`",
+            "keyword:return",
+        )
         Language.JAVASCRIPT.has("const r = /a[/]b/gi, d = a / b / c", "keyword:const", "string:/a[/]b/gi")
         assertEquals("a division is none", 1, Language.JAVASCRIPT.inks("a / b / 2").size)
-        Language.TYPESCRIPT.has("interface P { name: string; t: `x\${y}` }", "keyword:interface", "type:P", "type:string")
+        Language.TYPESCRIPT.has(
+            "interface P { name: string; t: `x\${y}` }",
+            "keyword:interface",
+            "type:P",
+            "type:string",
+        )
     }
 
     @Test(timeout = 30_000)
@@ -114,7 +142,13 @@ class LexersTest {
 
     @Test(timeout = 30_000)
     fun `data and settings`() {
-        Language.JSON.has("{\"a\": \"b\", \"n\": -1.5e+3, \"t\": true}", "property:\"a\"", "string:\"b\"", "number:-1.5e+3", "keyword:true")
+        Language.JSON.has(
+            "{\"a\": \"b\", \"n\": -1.5e+3, \"t\": true}",
+            "property:\"a\"",
+            "string:\"b\"",
+            "number:-1.5e+3",
+            "keyword:true",
+        )
         Language.YAML.has(
             "# top\nname: Ferry # x\nlist:\n  - one\n  - 2\ntext: |\n  key: no\nnext: yes",
             "comment:# top",
@@ -142,7 +176,9 @@ class LexersTest {
 
     @Test(timeout = 30_000)
     fun `a page with what is in it`() {
-        val page = "<!-- a\nb --><p class=\"big\" id=x>Tea &amp; <b>if</b></p>\n<script>\nlet a = 1\n</script>\n<style>a { color: red }</style>"
+        val page =
+            "<!-- a\nb --><p class=\"big\" id=x>Tea &amp; <b>if</b></p>\n" +
+                "<script>\nlet a = 1\n</script>\n<style>a { color: red }</style>"
         Language.HTML.has(
             page,
             "comment:<!-- a",
@@ -201,11 +237,22 @@ class LexersTest {
     /** Whatever is in a file, its colors are found, and no lexer stops or goes past the end of a line. */
     @Test(timeout = 30_000)
     fun `no text makes a lexer stumble`() {
-        val pieces = "\"'`<>/\\*#{}()[]=:;,.-_|&$@!~^%+?\t 0aZ\u00e9\u6e21".toList() + listOf("/*", "*/", "<!--", "\"\"\"", "```", "---", "<script>", "</script>")
+        val pieces =
+            "\"'`<>/\\*#{}()[]=:;,.-_|&$@!~^%+?\t 0aZ\u00e9\u6e21".toList() +
+                listOf("/*", "*/", "<!--", "\"\"\"", "```", "---", "<script>", "</script>")
         val random = java.util.Random(7)
         for (language in Language.entries.filter { it.lexer != null }) {
             repeat(400) {
-                val text = (0..random.nextInt(60)).joinToString("") { if (random.nextInt(9) == 0) "\n" else pieces[random.nextInt(pieces.size)].toString() }
+                val text =
+                    (0..random.nextInt(60)).joinToString("") {
+                        if (random.nextInt(9) ==
+                            0
+                        ) {
+                            "\n"
+                        } else {
+                            pieces[random.nextInt(pieces.size)].toString()
+                        }
+                    }
                 language.inks(text)
             }
         }

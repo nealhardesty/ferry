@@ -106,7 +106,11 @@ class FoldedTextTest {
             }
             repeat(25) {
                 val from = random.nextInt(model.length + 1)
-                val to = minOf(model.length, from + if (random.nextInt(3) == 0) random.nextInt(6000) else random.nextInt(4))
+                val to =
+                    minOf(
+                        model.length,
+                        from + if (random.nextInt(3) == 0) random.nextInt(6000) else random.nextInt(4),
+                    )
                 // Nobody can stand in the middle of a character.
                 if (listOf(from, to).none { it < model.length && model[it].isLowSurrogate() }) {
                     val a = place(from)

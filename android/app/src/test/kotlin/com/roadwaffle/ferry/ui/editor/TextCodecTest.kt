@@ -26,7 +26,14 @@ class TextCodecTest {
                 }
             for (mark in marks) {
                 for (ending in Ending.entries) {
-                    val words = if (encoding == Encoding.LATIN_1) "caf\u00e9\n\nna\u00efve\n" else "caf\u00e9 \uD83D\uDEA2\n\n\u6e21\u3057\n"
+                    val words =
+                        if (encoding ==
+                            Encoding.LATIN_1
+                        ) {
+                            "caf\u00e9\n\nna\u00efve\n"
+                        } else {
+                            "caf\u00e9 \uD83D\uDEA2\n\n\u6e21\u3057\n"
+                        }
                     val file = file(words.replace("\n", ending.text), encoding, mark)
                     val read = TextCodec.decode(file)!!
                     assertEquals("$encoding $mark $ending", words, read.text)
@@ -39,7 +46,8 @@ class TextCodecTest {
 
     @Test(timeout = 30_000)
     fun `an empty file and one that is only a mark stay what they are`() {
-        for (file in listOf(ByteArray(0)) + listOf(Encoding.UTF_8, Encoding.UTF_16LE, Encoding.UTF_16BE).map { it.markBytes }) {
+        for (file in listOf(ByteArray(0)) +
+            listOf(Encoding.UTF_8, Encoding.UTF_16LE, Encoding.UTF_16BE).map { it.markBytes }) {
             val read = TextCodec.decode(file)!!
             assertEquals("", read.text)
             assertArrayEquals(file, TextCodec.encode("", read.format))

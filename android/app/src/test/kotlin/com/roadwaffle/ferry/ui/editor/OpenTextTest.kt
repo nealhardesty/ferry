@@ -399,7 +399,10 @@ class OpenTextTest : CoreFixture() {
             again.saved()
             assertEquals(Saving.Idle, again.saving)
             assertArrayEquals("first mine-typed-secret".toByteArray(), core.readSmall(inside, "secret.txt").bytes)
-            until("nothing is kept") { texts.drafts.secret.value.isEmpty() }
+            until("nothing is kept") {
+                texts.drafts.secret.value
+                    .isEmpty()
+            }
             nowhereIn("typed-secret", temporary.root)
             assertTrue(kept.list().orEmpty().isEmpty())
         }

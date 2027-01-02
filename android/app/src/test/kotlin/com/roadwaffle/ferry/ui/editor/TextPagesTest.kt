@@ -10,7 +10,8 @@ class TextPagesTest {
     private fun pages(file: ByteArray): List<String> {
         val size = file.size.toLong()
 
-        fun read(page: Int) = TextPages.range(page, size).let { file.copyOfRange(it.first.toInt(), it.last.toInt() + 1) }
+        fun read(page: Int) =
+            TextPages.range(page, size).let { file.copyOfRange(it.first.toInt(), it.last.toInt() + 1) }
         val encoding = TextPages.encodingOf(read(0))!!
         return (0 until TextPages.count(size)).map { TextPages.text(it, size, read(it), encoding) }
     }

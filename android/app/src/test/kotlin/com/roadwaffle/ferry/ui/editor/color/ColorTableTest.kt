@@ -40,7 +40,12 @@ class ColorTableTest {
         settle(table, lines)
         repeat(600) { round ->
             val text = lines.joinToString("\n")
-            val place = { at: Int -> text.substring(0, at).let { it.count { c -> c == '\n' } to at - (it.lastIndexOf('\n') + 1) } }
+            val place = { at: Int ->
+                text.substring(0, at).let {
+                    it.count { c -> c == '\n' } to
+                        at - (it.lastIndexOf('\n') + 1)
+                }
+            }
             if (random.nextInt(3) > 0 || text.length < 20) {
                 val at = random.nextInt(text.length + 1)
                 val piece = pieces.random(random)
@@ -48,7 +53,14 @@ class ColorTableTest {
                 val changed = text.substring(0, at) + piece + text.substring(at)
                 lines = changed.split('\n')
                 val rows = piece.count { it == '\n' }
-                val endColumn = if (rows == 0) startColumn + piece.length else piece.length - piece.lastIndexOf('\n') - 1
+                val endColumn =
+                    if (rows ==
+                        0
+                    ) {
+                        startColumn + piece.length
+                    } else {
+                        piece.length - piece.lastIndexOf('\n') - 1
+                    }
                 table.inserted(startLine, startColumn, startLine + rows, endColumn)
             } else {
                 val from = random.nextInt(text.length)

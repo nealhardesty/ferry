@@ -103,7 +103,11 @@ internal fun EditorBar(
         actions = {
             if (model.isEditing) {
                 // Read anew with every change: Undo itself does not say when there is something to undo.
-                val (canUndo, canRedo) = remember(text.changes, text.content) { text.content.canUndo() to text.content.canRedo() }
+                val (canUndo, canRedo) =
+                    remember(text.changes, text.content) {
+                        text.content.canUndo() to
+                            text.content.canRedo()
+                    }
                 IconButton({ model.view?.undo() }, enabled = canUndo) {
                     Symbol(R.drawable.ic_undo, description = stringResource(R.string.editor_undo))
                 }
@@ -277,7 +281,10 @@ internal fun EditorFindBar(model: EditorModel) {
                 ) { model.replaceOne() }
                 val isFound = (model.matches?.size ?: 0) > 0
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(model::replaceOne, enabled = isFound) { Text(stringResource(R.string.editor_replace_one)) }
+                    TextButton(
+                        model::replaceOne,
+                        enabled = isFound,
+                    ) { Text(stringResource(R.string.editor_replace_one)) }
                     TextButton({ scope.launch { model.replaceAll() } }, enabled = isFound) {
                         Text(stringResource(R.string.editor_replace_all))
                     }
@@ -406,7 +413,11 @@ internal fun PagesBar(
     onTurn: (Int) -> Unit,
 ) = Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
     Row(
-        Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 56.dp).padding(horizontal = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 8.dp),
         Arrangement.SpaceBetween,
         Alignment.CenterVertically,
     ) {

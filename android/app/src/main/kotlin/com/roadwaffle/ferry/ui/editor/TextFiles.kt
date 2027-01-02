@@ -103,7 +103,13 @@ internal class TextInArchive(
         val file = fetch()
         return withContext(Dispatchers.IO) {
             val size = file.length()
-            if (size > TextFiles.EDIT_LIMIT) ReadText.Paged(size, Seen(size)) else ReadText.Whole(file.readBytes(), Seen(size))
+            if (size >
+                TextFiles.EDIT_LIMIT
+            ) {
+                ReadText.Paged(size, Seen(size))
+            } else {
+                ReadText.Whole(file.readBytes(), Seen(size))
+            }
         }
     }
 
