@@ -24,8 +24,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,6 +101,7 @@ private fun PinLock(
 ) = BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
     // In memory only: a saved state would leave the app with the PIN in it.
     var digits by remember { mutableStateOf("") }
+    var wrong by rememberSaveable { mutableIntStateOf(0) }
     val pad: @Composable () -> Unit = {
         PinPad(
             digits,
@@ -108,8 +111,12 @@ private fun PinLock(
             onDone = {
                 val typed = digits
                 digits = ""
-                ferry.launch { ferry.lock.enter(typed) }
+                ferry.launch {
+                    ferry.lock.enter(typed)
+                    if (ferry.lock.state.value.problem is LockProblem.WrongPin) wrong += 1
+                }
             },
+            wrong = wrong,
             corner =
                 if (!state.offersBiometrics) {
                     null
@@ -193,7 +200,7 @@ private fun Heading(
 
 /** Ferry's mark, as on the home screen. */
 @Composable
-private fun Mark(side: Dp) =
+internal fun Mark(side: Dp) =
     Surface(Modifier.size(side), RoundedCornerShape(side / 4), colorResource(R.color.launcher_background)) {
         // The artwork has the margin that a launcher cuts away.
         Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(side * 1.5f))

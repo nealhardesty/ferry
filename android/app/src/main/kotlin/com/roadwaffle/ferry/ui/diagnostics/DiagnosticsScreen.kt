@@ -57,6 +57,7 @@ import kotlinx.serialization.Serializable
 import uniffi.ferry_ffi.DatabaseReport
 import uniffi.ferry_ffi.LogInfo
 import uniffi.ferry_ffi.SelfTestCheck
+import uniffi.ferry_ffi.StartReport
 import java.io.File
 
 /** Settings › Diagnostics, and the screens behind it. */
@@ -115,6 +116,7 @@ internal fun DiagnosticsScreen(
     SelfTests(ferry)
     Now(ferry)
     Database(ferry)
+    LastStart(ferry)
     Log(ferry) { onPage(LogRoute) }
 }
 
@@ -264,6 +266,32 @@ private fun Database(ferry: Ferry) {
         Button(R.string.database_check) { scope.launch { look(full = true) } }
     }
     Note(stringResource(R.string.database_note))
+}
+
+/** What Ferry found when it started: after a crash, or a new version, this is where it shows. */
+@Composable
+private fun LastStart(ferry: Ferry) {
+    val start by produceState<StartReport?>(null) { quietly { value = ferry.core.startReport() } }
+    val found = start ?: return
+    SectionTitle(R.string.start_title)
+    Fact(
+        R.string.database,
+        when {
+            found.databaseCreated -> {
+                stringResource(R.string.start_created)
+            }
+
+            found.schemaBefore != found.schemaNow -> {
+                stringResource(R.string.start_upgraded, found.schemaBefore.toInt(), found.schemaNow.toInt())
+            }
+
+            else -> {
+                stringResource(R.string.start_opened)
+            }
+        },
+    )
+    val interrupted = (found.interruptedRuns + found.interruptedTransfers).toInt()
+    if (interrupted > 0) Fact(R.string.start_interrupted, "$interrupted", R.drawable.ic_history)
 }
 
 @Composable

@@ -26,6 +26,8 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.openNotificationSettings
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 
 private val Told.icon
     get() =
@@ -71,6 +73,7 @@ fun NotificationsScreen(
             )
             Note(stringResource(R.string.tell_off_note))
             Note(stringResource(R.string.tell_here))
+            HelpLink(HelpTopic.NOTIFICATIONS)
             return@SettingsPage
         }
         SectionTitle(R.string.tell_title)
@@ -94,6 +97,7 @@ fun NotificationsScreen(
             onClick = context::openNotificationSettings,
         )
         Note(stringResource(R.string.tell_here))
+        HelpLink(HelpTopic.NOTIFICATIONS)
     }
 }
 

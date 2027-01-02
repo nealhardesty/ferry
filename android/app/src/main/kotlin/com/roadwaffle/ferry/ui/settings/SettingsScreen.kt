@@ -23,7 +23,6 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Keys
 import com.roadwaffle.ferry.runtime.Notices
-import com.roadwaffle.ferry.ui.AcknowledgementsRoute
 import com.roadwaffle.ferry.ui.AppearanceRoute
 import com.roadwaffle.ferry.ui.AutomationRoute
 import com.roadwaffle.ferry.ui.FilesSettingsRoute
@@ -171,15 +170,10 @@ fun SettingsScreen(
                     onClick = { onPage(DiagnosticsRoute) },
                 )
                 Row(
-                    title = stringResource(R.string.settings_version),
+                    title = stringResource(R.string.about_title),
                     icon = R.drawable.ic_info,
                     detail = buildInfo().version,
-                )
-                Row(
-                    title = stringResource(R.string.licences_title),
-                    icon = R.drawable.ic_description,
-                    detail = stringResource(R.string.licences_detail),
-                    onClick = { onPage(AcknowledgementsRoute) },
+                    onClick = { onPage(AboutRoute) },
                 )
             }
         }

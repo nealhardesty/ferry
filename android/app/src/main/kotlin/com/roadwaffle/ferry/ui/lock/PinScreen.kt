@@ -19,9 +19,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,7 @@ fun PinScreen(
     var waitUntil by remember { mutableStateOf<Long?>(null) }
     var working by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
+    var wrong by rememberSaveable { mutableIntStateOf(0) }
 
     fun took(
         result: LockChange,
@@ -88,6 +91,7 @@ fun PinScreen(
 
             is LockChange.WrongPin -> {
                 stage = PinStage.CURRENT
+                wrong += 1
                 words = { wrongPin(result.left) }
                 waitUntil = result.waitUntil
             }
@@ -122,6 +126,7 @@ fun PinScreen(
 
             PinStage.AGAIN if typed != fresh -> {
                 stage = PinStage.NEW
+                wrong += 1
                 words = { stringResource(R.string.pin_different) }
             }
 
@@ -206,6 +211,7 @@ fun PinScreen(
                 ),
                 enabled = !working && (until == null || stage != PinStage.CURRENT),
                 onDone = ::next,
+                wrong = wrong,
             )
         }
     }

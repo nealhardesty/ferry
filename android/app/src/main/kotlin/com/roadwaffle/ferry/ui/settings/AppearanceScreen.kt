@@ -12,7 +12,8 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 internal val THEMES =
     listOf("system" to R.string.theme_system, "light" to R.string.theme_light, "dark" to R.string.theme_dark)
 
-private val VIEWS = listOf("list" to R.string.view_list, "icons" to R.string.view_icons)
+private val VIEWS =
+    listOf("list" to R.string.view_list, "icons" to R.string.view_icons, "tree" to R.string.view_tree)
 private val SIZES =
     listOf("small" to R.string.icons_small, "medium" to R.string.icons_medium, "large" to R.string.icons_large)
 

@@ -1,5 +1,7 @@
 package com.roadwaffle.ferry.ui.lock
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,20 +18,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,6 +63,8 @@ internal fun PinPad(
     enabled: Boolean,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** How often it was wrong: the dots shake each time, and the phone with them. */
+    wrong: Int = 0,
     corner: (@Composable () -> Unit)? = null,
 ) {
     val focus = remember { FocusRequester() }
@@ -84,7 +93,7 @@ internal fun PinPad(
         Arrangement.spacedBy(12.dp),
         Alignment.CenterHorizontally,
     ) {
-        Dots(digits.length)
+        Dots(digits.length, Modifier.shaken(wrong))
         for (line in listOf("123", "456", "789")) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 for (digit in line) DigitKey(digit, enabled, ::type)
@@ -130,12 +139,41 @@ private fun DigitKey(
     }
 }
 
+/** A short shake from side to side. Android's own switch for animations stills it; the words say the same. */
+@Composable
+private fun Modifier.shaken(wrong: Int): Modifier {
+    val aside = remember { Animatable(0f) }
+    val haptics = LocalHapticFeedback.current
+    // Turned or folded, the phone does not shake again for what was wrong before.
+    var seen by rememberSaveable { mutableIntStateOf(wrong) }
+    LaunchedEffect(wrong) {
+        if (wrong <= seen) return@LaunchedEffect
+        seen = wrong
+        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+        aside.snapTo(0f)
+        aside.animateTo(
+            0f,
+            keyframes {
+                durationMillis = SHAKE_MS
+                for ((at, to) in SHAKES.withIndex()) to at (at + 1) * SHAKE_MS / (SHAKES.size + 1)
+            },
+        )
+    }
+    return graphicsLayer { translationX = aside.value.dp.toPx() }
+}
+
+private const val SHAKE_MS = 360
+private val SHAKES = listOf(-10f, 10f, -7f, 7f, -3f)
+
 /** How many are typed, never which. */
 @Composable
-private fun Dots(count: Int) {
+private fun Dots(
+    count: Int,
+    modifier: Modifier,
+) {
     val words = LocalResources.current.getQuantityString(R.plurals.pin_typed, count, count)
     Row(
-        Modifier.padding(vertical = 8.dp).semantics(mergeDescendants = true) {
+        modifier.padding(vertical = 8.dp).semantics(mergeDescendants = true) {
             contentDescription = words
             liveRegion = LiveRegionMode.Polite
         },
