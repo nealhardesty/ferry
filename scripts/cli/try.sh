@@ -20,7 +20,7 @@ have docker || die "the packages are tried in containers, and there is no Docker
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/ferry-try.XXXXXX")"
 web=""
-trap '[ -z "$web" ] || kill "$web" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap '[ -z "$web" ] || { kill "$web" && wait "$web"; } 2>/dev/null || true; rm -rf "$work"' EXIT
 
 # The release page's stand-in. Containers reach it as host.docker.internal.
 bind=127.0.0.1
@@ -98,7 +98,7 @@ packages() {
         for image in ubuntu:20.04 debian:12 debian:13 fedora:latest; do
             say "$image, $processor"
             case "$image" in
-            fedora*) ready='command -v curl >/dev/null; command -v tar gzip >/dev/null || dnf -q -y install tar gzip >/dev/null 2>&1' ;;
+            fedora*) ready='command -v curl >/dev/null; dnf -q -y install tar gzip util-linux >/dev/null 2>&1' ;;
             *) ready='{ apt-get update -qq && apt-get install -qq -y --no-install-recommends curl; } >/dev/null 2>&1' ;;
             esac
             # shellcheck disable=SC2016
@@ -155,6 +155,7 @@ formula() {
             ferry --version
             ls "$(brew --prefix)/share/zsh/site-functions/_ferry" "$(brew --prefix)/etc/bash_completion.d/ferry"
             brew uninstall ferry
+            hash -r
             ! command -v ferry'
 }
 

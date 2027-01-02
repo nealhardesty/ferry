@@ -92,7 +92,7 @@ pack() { # pack NAME
     notices "$(triple "$1")" "$folder/THIRD-PARTY-NOTICES.txt"
     mkdir -p "$out"
     # No owner and no Mac attributes: the same on every computer.
-    COPYFILE_DISABLE=1 tar -C "$work" --uid 0 --gid 0 -czf "$out/.ferry-$1.tar.gz" ferry 2>/dev/null ||
+    COPYFILE_DISABLE=1 tar -C "$work" --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$out/.ferry-$1.tar.gz" ferry 2>/dev/null ||
         tar -C "$work" --owner 0 --group 0 -czf "$out/.ferry-$1.tar.gz" ferry
     mv "$out/.ferry-$1.tar.gz" "$out/ferry-$1.tar.gz"
     note "dist/cli/ferry-$1.tar.gz: $(du -h "$out/ferry-$1.tar.gz" | cut -f1 | tr -d ' ')"

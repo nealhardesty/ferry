@@ -4,7 +4,7 @@
 
 ##@ Packages of the command-line tool
 
-PACKAGE_MAKE := CARGO_BUILD_JOBS="$(CARGO_BUILD_JOBS)" $(SCRIPTS)/cli/package.sh
+PACKAGE_MAKE := $(SCRIPTS)/cli/package.sh
 
 .PHONY: cli-package
 cli-package: ## Builds the packages for Mac and Linux, both processors, into dist/cli (ONLY="linux-arm64 …" for some; Linux needs Docker)

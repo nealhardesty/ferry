@@ -18,7 +18,7 @@ bad() {
 }
 
 tar -xzf "$package" -C "$work"
-in_it="$(cd "$work" && find . -type f | sort | tr '\n' ' ')"
+in_it="$(cd "$work" && find . -type f | LC_ALL=C sort | tr '\n' ' ')"
 [ "$in_it" = "./ferry/LICENSE ./ferry/README.md ./ferry/THIRD-PARTY-NOTICES.txt ./ferry/ferry " ] ||
     bad "the package holds: $in_it"
 for needed in tokio libgit2 russh; do
