@@ -376,6 +376,37 @@ def made() -> None:
     keys("BACK")
 
 
+def pdf() -> bytes:
+    """One empty page."""
+    body, places = b"%PDF-1.4\n", []
+    for number, what in enumerate((
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>",
+    ), 1):
+        places.append(len(body))
+        body += b"%d 0 obj%sendobj\n" % (number, what)
+    table = b"".join(b"%010d 00000 n \n" % at for at in places)
+    return body + b"xref\n0 4\n0000000000 65535 f \n" + table + b"trailer<</Size 4/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % len(body)
+
+
+def notes() -> None:
+    """Notes on a PDF open beside it, ready to be typed in, in a file with its name."""
+    put("timetable.pdf", pdf())
+    home()
+    reach("timetable.pdf")
+    menu("Notes Beside It")
+    see("Hide Keyboard")
+    shows("# timetable")
+    write("late")
+    picture("17-notes")
+    ctrl("s")
+    saved("timetable notes.md", b"# timetable\n\nlate")
+    shell(f"am force-stop {walk.PACKAGE}")
+    walk.launch()
+    time.sleep(3)
+
+
 def server() -> None:
     walk.server(f"mkdir -p {walk.SHARE}; echo far >{walk.SHARE}/far.txt; chown -R ferry {walk.SHARE}")
     try:
@@ -472,6 +503,8 @@ def locations_beside() -> None:
 
 def forms() -> None:
     """Typing in the dark, with the largest letters, on a phone on its side, on a tablet, and in two panes."""
+    walk.launch()
+    time.sleep(3)  # after the vault Ferry was only just started, and shows nothing yet
     walk.locations()
     for part in ("This Phone", "Ferry", "Text"):
         reach(part)
@@ -507,7 +540,10 @@ def forms() -> None:
         time.sleep(1)
     # One text in both: the other pane has what was typed here and is in no file yet.
     wait("the text in both panes", lambda: len([t for t in texts() if "//kept" in t]) == 2)
+    see("Being edited in the other pane")
     picture("26-two-panes")
+    press(see("Edit", last=True))
+    time.sleep(2)
     write("//both")
     wait("what is typed in one, in the other", lambda: len([t for t in texts() if "//both" in t]) == 2)
     picture("27-typed-in-one")
@@ -528,7 +564,7 @@ def nowhere(when: str) -> None:
             raise Stopped(f"{when}, the vault's text is in {found}")
 
 
-STEPS = [reading, typing, find, encodings, underneath, draft, previews, large, made, server, vault, forms]
+STEPS = [reading, typing, find, encodings, underneath, draft, previews, large, made, notes, server, vault, forms]
 
 
 def main() -> int:
