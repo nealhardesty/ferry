@@ -11,7 +11,7 @@ releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `
 | TestFlight | **0.12.0 (789)**, VALID, uploaded 2027-01-01, built from `408d4d1`: 0.12.0 (779) with four faults mended (below) |
 | Never upload | `Ferry-0.11.0-701.ipa`: an older state |
 | `master` | 0.12.0 (789) as shipped, then a correction of one test of the engine, and this page |
-| Android | **0.12.0 (798)** is published, `apk-v0.12.0` from `12eae24`. **0.11.0 (740)**, `apk-v0.11.0` from `561c78b`, is before it. 0.10.0 had two privacy faults, which it mends |
+| Android | **0.13.0 (911)** is published, `apk-v0.13.0` from `1bba519`; **0.12.0 (798)**, `apk-v0.12.0` from `12eae24`, is before it. 0.9.0 to 0.12.0 kept the name of a vault's folder on the phone, which 0.13.0 mends and removes |
 | CI | On `157f555` the second iOS group failed in `restless` and `forgotten`, the two tests below. No whole green run of both iOS groups since |
 
 ## What was run for 0.12.0 (789)
