@@ -46,6 +46,10 @@ enum class Key(
     INFO(KeyEvent.KEYCODE_I, KeyEvent.META_CTRL_ON, R.string.info),
     PREVIEW(KeyEvent.KEYCODE_SPACE, 0, R.string.key_preview),
     DELETE(KeyEvent.KEYCODE_FORWARD_DEL, 0, R.string.delete),
+    EDIT(KeyEvent.KEYCODE_E, KeyEvent.META_CTRL_ON, R.string.editor_edit),
+    SAVE(KeyEvent.KEYCODE_S, KeyEvent.META_CTRL_ON, R.string.save),
+    FIND(KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON, R.string.editor_find),
+    GO_TO_LINE(KeyEvent.KEYCODE_L, KeyEvent.META_CTRL_ON, R.string.editor_go_to),
     ;
 
     companion object {
@@ -80,36 +84,53 @@ enum class Key(
             event: KeyEvent,
         ): Boolean {
             if (held) return false
-            val key = of(code, event) ?: return false
-            val work = doing.getValue(key).lastOrNull { it.area == null || it.area == pane } ?: return false
+            val work =
+                of(code, event).firstNotNullOfOrNull { key ->
+                    doing.getValue(key).lastOrNull { it.area == null || it.area == pane }
+                } ?: return false
             work.run()
             return true
         }
 
+        /** More than one where the same keys mean one thing in a folder and another in a text. */
         private fun of(
             code: Int,
             event: KeyEvent,
-        ): Key? {
+        ): List<Key> {
             // Command Delete of the iPad: with Ctrl, either of a keyboard's two keys.
             val deletes = code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL
-            if (deletes && event.hasModifiers(KeyEvent.META_CTRL_ON)) return DELETE
-            return entries.firstOrNull { it.code == code && event.hasModifiers(it.modifiers) }
+            if (deletes && event.hasModifiers(KeyEvent.META_CTRL_ON)) return listOf(DELETE)
+            return entries.filter { it.code == code && event.hasModifiers(it.modifiers) }
         }
 
         private val WINDOW = setOf(SIDEBAR, BROWSE, SYNCS, RECENTS, TWO_PANES, OTHER_PANE, ENLARGE)
+
+        /** What an open text does, while it is typed in too. */
+        val TEXT = setOf(EDIT, SAVE, FIND, GO_TO_LINE)
 
         /** For the system's own list of keys, Meta and the slash. */
         fun groups(context: Context): List<KeyboardShortcutGroup> {
             val info = { words: Int, code: Int, modifiers: Int ->
                 KeyboardShortcutInfo(context.getString(words), code, modifiers)
             }
-            val (window, folder) = entries.partition { it in WINDOW }
+            val (window, others) = entries.partition { it in WINDOW }
+            val (text, folder) = others.partition { it in TEXT }
             return listOf(
                 KeyboardShortcutGroup(
                     context.getString(R.string.key_folder),
                     listOf(info(R.string.key_open, KeyEvent.KEYCODE_ENTER, 0)) +
                         folder.map { info(it.words, it.code, it.modifiers) } +
                         info(R.string.key_menu, KeyEvent.KEYCODE_F10, KeyEvent.META_SHIFT_ON),
+                ),
+                KeyboardShortcutGroup(
+                    context.getString(R.string.key_text),
+                    text.map { info(it.words, it.code, it.modifiers) } +
+                        info(R.string.editor_undo, KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON) +
+                        info(
+                            R.string.editor_redo,
+                            KeyEvent.KEYCODE_Z,
+                            KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON,
+                        ),
                 ),
                 KeyboardShortcutGroup(
                     context.getString(R.string.key_window),

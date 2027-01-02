@@ -2,9 +2,13 @@ package com.roadwaffle.ferry.runtime
 
 import android.content.Context
 import androidx.annotation.Keep
+import com.roadwaffle.ferry.ui.editor.Drafts
+import com.roadwaffle.ferry.ui.editor.OpenTexts
+import com.roadwaffle.ferry.ui.editor.TextFiles
 import com.roadwaffle.ferry.ui.viewers.pdf.ReadingCaches
 import com.roadwaffle.ferry.ui.viewers.pdf.ReadingOptions
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -13,6 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
@@ -72,6 +77,15 @@ class Ferry(
     /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
     suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
 
+    /** The texts that are open, and what was typed in them and not saved. */
+    internal val texts =
+        OpenTexts(
+            TextFiles(core),
+            Drafts(File(folders.support, "drafts"), places.state),
+            places.state,
+            scope + Dispatchers.Main.immediate,
+        )
+
     internal val readingOptions = ReadingOptions(core, scope)
     internal val readingCaches = ReadingCaches(core, events, scope, folders.caches)
 
@@ -111,6 +125,7 @@ class Ferry(
         thumbnails.begin()
         places.begin()
         vaultFiles.begin()
+        texts.begin(events)
         readingCaches.begin()
         takenPages.begin()
         syncs.begin()

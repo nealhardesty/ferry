@@ -91,6 +91,7 @@ import com.roadwaffle.ferry.ui.drive.LeftOut
 import com.roadwaffle.ferry.ui.drive.driveWords
 import com.roadwaffle.ferry.ui.drive.isDrivePage
 import com.roadwaffle.ferry.ui.drive.withContent
+import com.roadwaffle.ferry.ui.editor.KeptInVault
 import com.roadwaffle.ferry.ui.git.RepositoryBar
 import com.roadwaffle.ferry.ui.git.rememberGitHere
 import com.roadwaffle.ferry.ui.syncs.QuickSyncItems
@@ -586,6 +587,7 @@ fun FolderScreen(
                                         ),
                                     )
                                 }
+                                KeptInVault(ferry, locationId)
                                 Button({ onUnlock(null) }, Modifier.padding(horizontal = 16.dp).testTag("unlock")) {
                                     Text(stringResource(R.string.vault_unlock))
                                 }
@@ -742,7 +744,13 @@ fun FolderScreen(
             stringResource(R.string.folder_new_create),
             firstFree(untitled, kind.ending, state.items.map { it.name }.toSet()),
             onDismiss = { newFile = null },
-            onName = model::newFile,
+            onName = { name ->
+                model.newFile(name) { made ->
+                    if (Viewer.of(made)?.isText == true) {
+                        navigator.navigate(ViewerRoute(locationId, made, editing = true))
+                    }
+                }
+            },
         )
     }
     info?.let { InfoSheet(ferry, it) { info = null } }

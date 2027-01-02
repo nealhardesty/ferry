@@ -130,7 +130,7 @@ internal fun ConflictRecord.newer(): SyncSide? {
 }
 
 /** Whether a file of this name is text, by what Ferry shows it with. */
-internal fun isText(path: String): Boolean = Viewer.of(path) in listOf(Viewer.TEXT, Viewer.PAGE)
+internal fun isText(path: String): Boolean = Viewer.of(path)?.isText == true
 
 /** Whether there are lines to compare: text in both folders, and something in one of them. */
 internal fun ConflictRecord.isComparableText(): Boolean {

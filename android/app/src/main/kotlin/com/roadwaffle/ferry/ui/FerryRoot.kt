@@ -118,6 +118,9 @@ import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
 import com.roadwaffle.ferry.ui.vaults.VaultSettingsScreen
+import com.roadwaffle.ferry.ui.editor.EditorScreen
+import com.roadwaffle.ferry.ui.editor.KeptText
+import com.roadwaffle.ferry.ui.viewers.Viewer
 import com.roadwaffle.ferry.ui.viewers.ViewerScreen
 import com.roadwaffle.ferry.ui.welcome.WelcomeScreen
 import com.roadwaffle.ferry.ui.welcome.isWelcome
@@ -233,6 +236,8 @@ import uniffi.ferry_ffi.ItemPlace
 @Serializable data class ViewerRoute(
     val locationId: Long,
     val path: String,
+    /** A text, straight into editing. */
+    val editing: Boolean = false,
 )
 
 /** A zip, opened as a folder that can only be read. */
@@ -353,6 +358,7 @@ private fun Opened(ferry: Ferry) {
     CompositionLocalProvider(LocalShell provides shell) {
         RepositoryDialogs(ferry)
         SharedToFerry(ferry)
+        KeptText(ferry, shell)
     }
 }
 
@@ -719,6 +725,9 @@ private fun NavGraphBuilder.screens(
     composable<VaultSettingsRoute> { VaultSettingsScreen(ferry, it.toRoute<VaultSettingsRoute>().id, back) }
     composable<ViewerRoute> { entry ->
         val route = entry.toRoute<ViewerRoute>()
+        if (Viewer.of(route.path)?.isText == true) {
+            return@composable EditorScreen(ferry, route.locationId, route.path, route.editing, back)
+        }
         ViewerScreen(ferry, route.locationId, route.path, back)
     }
     composable<ArchiveRoute> { entry ->
@@ -735,7 +744,11 @@ private fun NavGraphBuilder.screens(
     }
     composable<ArchiveFileRoute> { entry ->
         val route = entry.toRoute<ArchiveFileRoute>()
-        ViewerScreen(ferry, route.locationId, route.entry, back, ItemPlace(route.locationId, route.path))
+        val zip = ItemPlace(route.locationId, route.path)
+        if (Viewer.of(route.entry)?.isText == true) {
+            return@composable EditorScreen(ferry, route.locationId, route.entry, editing = false, back, zip)
+        }
+        ViewerScreen(ferry, route.locationId, route.entry, back, zip)
     }
     composable<NewVaultRoute> {
         NewVaultScreen(ferry, back) { inside ->

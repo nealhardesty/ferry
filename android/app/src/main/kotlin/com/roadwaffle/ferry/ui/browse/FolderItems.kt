@@ -37,6 +37,7 @@ import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.editor.EditItem
 import com.roadwaffle.ferry.ui.wide.Carrying
 import com.roadwaffle.ferry.ui.wide.carried
 import com.roadwaffle.ferry.words.bytes
@@ -287,6 +288,7 @@ private fun Shown.Items(
             onOther()
         }
     }
+    if (onPage == null) EditItem(item, onDismiss)
     if (item.kind == ItemKind.FOLDER) syncItems(onDismiss)
     if (onPage != null) {
         MenuItem(R.string.drive_open_browser, R.drawable.ic_open_in_new) {

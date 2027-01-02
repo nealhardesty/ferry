@@ -12,7 +12,10 @@ import uniffi.ferry_ffi.BrowseRequest
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.ItemPlace
 
-/** Which files of a folder one can be swiped to from [path], in the folder's own order; it alone when it is not there. */
+/**
+ * Which files of a folder one can be swiped to from [path], in the folder's own order; it alone when it is not
+ * there. Texts are not among them: a swipe there selects, and no change is to be lost by one.
+ */
 fun showable(
     items: List<BrowseItem>,
     path: String,
@@ -20,7 +23,7 @@ fun showable(
     items
         .filter {
             it.kind == ItemKind.FILE && !it.isDamaged && !it.isFerryInternal && it.source == null &&
-                Viewer.of(it.path) != null
+                Viewer.of(it.path)?.content != null
         }.map { it.path }
         .takeIf { path in it }
         ?: listOf(path)
@@ -78,7 +81,7 @@ suspend fun Ferry.aroundIn(
                 .listArchive(archive, parentPath(entry), null)
                 .items
                 .map { it.path }
-                .filter { Viewer.of(it) != null }
+                .filter { Viewer.of(it)?.content != null }
     }
     return if (entry in beside) beside else listOf(entry)
 }

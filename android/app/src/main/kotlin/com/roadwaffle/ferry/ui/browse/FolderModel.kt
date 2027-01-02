@@ -318,12 +318,15 @@ class FolderModel(
         onMade(made)
     }
 
-    /** An empty file, ready to be filled by an app that can. */
-    fun newFile(name: String) =
-        attempt {
-            core.newFile(locationId, path, name, ByteArray(0))
-            load(BrowseMode.CACHE_THEN_REFRESH)
-        }
+    /** An empty file, ready to be filled. */
+    fun newFile(
+        name: String,
+        onMade: (String) -> Unit,
+    ) = attempt {
+        val made = core.newFile(locationId, path, name, ByteArray(0))
+        onMade(made.path)
+        load(BrowseMode.CACHE_THEN_REFRESH)
+    }
 
     fun rename(
         item: BrowseItem,
