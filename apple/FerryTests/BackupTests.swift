@@ -385,6 +385,9 @@ struct RestoreTests {
         let sync = try #require(syncs.syncs.first { $0.sync.settings.name == PreviewBackupFile.sync })
         #expect(syncs.unpickedFolder(of: sync)?.name == PreviewBackupFile.pictures)
         #expect(syncs.status(of: sync) == .off)
+        // Nor is the location called a folder of Ferry's, which has no bookmark either.
+        let location = try #require(session.locations.first { $0.name == PreviewBackupFile.pictures })
+        #expect(location.deviceCaption == "Folder not chosen yet")
         await syncs.setEnabled(sync.sync.id, true)
         let on = try #require(syncs.sync(sync.sync.id))
         #expect(syncs.status(of: on) == .waiting("folder_not_picked"))
