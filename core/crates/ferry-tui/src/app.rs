@@ -1369,6 +1369,14 @@ impl App {
         self.value(&What::Check)["problem"].as_str().map(clean)
     }
 
+    /// Whether what waits in the setup file waits for a person, as `ferry
+    /// status` sees it: then it says which command to give. A disk that is
+    /// away does not.
+    #[must_use]
+    pub fn asks_somebody(why: &str) -> bool {
+        why.contains("'ferry ")
+    }
+
     /// Everything that needs somebody: its name, what it is, and the
     /// command.
     #[must_use]
@@ -1377,7 +1385,8 @@ impl App {
         if self.setup_needs().is_some() {
             all.push(("Setup file".to_owned(), None));
         }
-        for (name, why) in self.held("sync") {
+        let asks = |(_, why): &(String, String)| Self::asks_somebody(why);
+        for (name, why) in self.held("sync").into_iter().filter(asks) {
             all.push((
                 name,
                 Some(Need {

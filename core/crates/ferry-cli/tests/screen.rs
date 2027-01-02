@@ -312,10 +312,7 @@ fn lines_are_put_into_the_file_and_used() {
     set(&["sync", "S", "trash="]).ok();
     assert!(!std::fs::read_to_string(&file).unwrap().contains("trash"));
     let shown = bench.run(&["sync", "show", "S", "--json"]).ok().json();
-    assert_eq!(
-        shown["sync"]["settings"]["mode"], "two_way",
-        "{shown}"
-    );
+    assert_eq!(shown["sync"]["settings"]["mode"], "two_way", "{shown}");
 }
 
 #[test]

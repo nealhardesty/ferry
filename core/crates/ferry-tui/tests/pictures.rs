@@ -661,7 +661,9 @@ fn what_waits_in_the_setup_file_is_shown_and_can_be_changed() {
     press(&mut app, "g");
     let drawn = text(&mut app, 80, 24);
     assert!(drawn.contains("there is no folder ~/Films here"), "{drawn}");
-    assert!(drawn.contains("3 need you: Films"), "{drawn}");
+    // A disk that is away needs nobody, and the others still do.
+    assert!(drawn.contains("2 need you: "), "{drawn}");
+    assert!(!drawn.contains("need you: Films"), "{drawn}");
     app.key(KeyCode::Char('e').into());
     assert!(text(&mut app, 80, 24).contains("Edit Films"));
 }

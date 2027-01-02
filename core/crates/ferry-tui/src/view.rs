@@ -510,7 +510,7 @@ fn tab(app: &App, paint: &mut Paint<'_>, area: Rect) {
     {
         facts.head(&name, "in the setup file");
         facts.gap();
-        facts.sign(Mood::Needs, "It is not set up yet:");
+        facts.sign(waiting(&why), "It is not set up yet:");
         facts.line(&why, Style::new());
         facts.gap();
         facts.line(
@@ -620,8 +620,8 @@ fn entries(app: &App, paint: &mut Paint<'_>, area: Rect) {
 
 fn entry(app: &App, name: &str) -> (Mood, String, String) {
     let label = name.to_owned();
-    if app.waits(name).is_some() {
-        return (Mood::Needs, label, "waits".to_owned());
+    if let Some(why) = app.waits(name) {
+        return (waiting(&why), label, "waits".to_owned());
     }
     match app.tab {
         Tab::Syncs => {
@@ -1569,6 +1569,15 @@ fn draw_commands(app: &App, paint: &mut Paint<'_>, body: Rect, typed: &str, at: 
             paint.chosen(rows.x, y, rows.width, true);
         }
         paint.hit(rows.x, y, rows.width, Hit::Row(index));
+    }
+}
+
+/// How something looks that is in the setup file and waits.
+fn waiting(why: &str) -> Mood {
+    if App::asks_somebody(why) {
+        Mood::Needs
+    } else {
+        Mood::Waits
     }
 }
 
