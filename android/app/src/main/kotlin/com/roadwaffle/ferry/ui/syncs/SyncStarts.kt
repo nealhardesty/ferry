@@ -22,7 +22,7 @@ internal fun SyncStart.words(): String =
         SyncStart.Stop -> stringResource(R.string.stop)
         SyncStart.Review -> stringResource(R.string.sync_review_changes)
         SyncStart.Run -> stringResource(R.string.sync_now)
-        is SyncStart.Moving -> stringResource(if (isStuck) R.string.move_again else R.string.status_moving)
+        is SyncStart.Moving -> stringResource(if (isStuck) R.string.move_again else R.string.sync_now)
         SyncStart.TurnOn -> stringResource(R.string.sync_turn_on)
         is SyncStart.Unlock -> stringResource(R.string.quick_unlock, vault.vault.name)
     }

@@ -264,7 +264,12 @@ fun SyncScreen(
                     if (start == SyncStart.Stop) {
                         OutlinedButton(press, wide) { Text(start.words()) }
                     } else {
-                        Button(press, wide) { Text(start.words(), textAlign = TextAlign.Center) }
+                        // Kept in its place while the folder moves, so that nothing below it jumps under the finger.
+                        Button(
+                            press,
+                            wide,
+                            enabled = start.isOffered,
+                        ) { Text(start.words(), textAlign = TextAlign.Center) }
                     }
                 }
             }
