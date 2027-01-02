@@ -134,6 +134,9 @@ struct Happened {
     back: BTreeSet<i64>,
     /// Those whose folder is not there.
     away: BTreeSet<i64>,
+    /// The vaults that were unlocked, also those that were open already: a
+    /// command that skips damaged files has one to itself for a while.
+    unlocked: BTreeSet<i64>,
 }
 
 struct Inbox {
@@ -176,9 +179,11 @@ impl EventListener for Inbox {
                 self.happened().setup = true;
             }
             Event::SyncRunFinished { .. } => self.happened().run_ended = true,
+            Event::VaultUnlocked { vault_id } => {
+                self.happened().unlocked.insert(vault_id);
+            }
             Event::EnvironmentChanged { .. }
             | Event::SettingChanged { .. }
-            | Event::VaultUnlocked { .. }
             | Event::VaultLocked { .. } => {}
             _ => return,
         }
@@ -439,23 +444,41 @@ impl ByItself {
     /// The locations in a vault that no sync could open at the last look,
     /// and one can now.
     async fn opened(&mut self) -> Result<BTreeSet<i64>, FerryError> {
+        // A run under way may have found one locked before it was unlocked
+        // and not have said so yet: then this is asked again when it ends.
+        let unlocked = if self.core.running_syncs().is_empty() {
+            std::mem::take(&mut self.inbox.happened().unlocked)
+        } else {
+            self.inbox.happened().unlocked.clone()
+        };
         let mut vaults = (self.held)();
         for status in self.core.vaults().await? {
             if status.vault.unattended {
                 vaults.insert(status.vault.id);
             }
+            if status.skipping_unreadable {
+                // To a sync it is locked, until the command has ended.
+                vaults.remove(&status.vault.id);
+            }
         }
+        let mut again = BTreeSet::new();
         let open = if vaults.is_empty() {
             BTreeSet::new()
         } else {
             let locations = self.core.locations().await?;
-            locations
-                .into_iter()
-                .filter(|location| location.vault_id.is_some_and(|id| vaults.contains(&id)))
-                .map(|location| location.id)
-                .collect()
+            let mut open = BTreeSet::new();
+            for location in locations {
+                let Some(vault) = location.vault_id.filter(|id| vaults.contains(id)) else {
+                    continue;
+                };
+                open.insert(location.id);
+                if unlocked.contains(&vault) {
+                    again.insert(location.id);
+                }
+            }
+            open
         };
-        let opened = &open - &self.open;
+        let opened = &(&open - &self.open) | &again;
         self.open = open;
         Ok(opened)
     }

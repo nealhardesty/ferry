@@ -385,6 +385,13 @@ fn a_sync_into_a_vault_waits_for_the_person_who_opens_it() {
     bench.run(&["ls", "V:", "--skip-unreadable"]).ok();
     bench.write("home/a/three.txt", b"3");
     until("and after that", || there(&bench, "three.txt"));
+    // Nor is a run lost that came while such commands had the vault.
+    bench.write("home/a/while.txt", b"w");
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(10) {
+        bench.run(&["ls", "V:", "--skip-unreadable"]).ok();
+    }
+    until("what was held up", || there(&bench, "while.txt"));
     assert!(!files(&bench.path("home/disk")).is_empty());
 
     bench.run(&["vault", "lock", "V"]).ok();

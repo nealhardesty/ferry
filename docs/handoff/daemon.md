@@ -190,6 +190,9 @@ the data folder, which only a debug build looks at; the whole sign-in runs there
 - **The command-line program had no Google Drive in it.** Its own list of features left `drive` out.
   A build of the whole workspace has every feature, so nothing showed it until a test of `ferry-cli`
   alone asked for a sign-in. It is in the list now.
+- **A sync that came while `ls --skip-unreadable` had the vault waited until the next change.** Such a command
+  has the vault to itself, and to the daemon it had been open all along, so nothing told the sync to go
+  on. Found in a container, where the two met by chance. Every unlocking counts now.
 - `ferry repo set --auto` is gone: `--when` takes what the file takes, several times included.
 - **The question is not asked while the browser is waited for.** A question that nobody answers would hold
   the terminal after the sign-in is done, so Enter says "look whether it came".
