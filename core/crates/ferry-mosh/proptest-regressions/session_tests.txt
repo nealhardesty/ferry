@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f9039eada9df6e3f7d2f910a8150d4b158e4eb49c35e284e82e6e8af2b73e910 # shrinks to acts = [Wait(91), Wait(171), Type("\r"), Wait(316), Type(" a  a  "), Type(" aaa "), Type("\u{7f}"), Size(Size { columns: 17, rows: 4 }), Write("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa日本"), Wait(5), Type("\u{7f}"), Size(Size { columns: 5, rows: 2 })], seed = 2816865958407364628, lost = 3, doubled = 17, delay = 238, jitter = 159, always = false

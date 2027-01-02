@@ -149,6 +149,14 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// How libgit2 begins when a file is no longer as long as a moment before.
+/// It has no code for that.
+const CHANGED_WHILE_READ: [&str; 3] = [
+    "error reading file for hashing",
+    "could not read (expected ",
+    "file changed before we could read it",
+];
+
 impl From<ferry_store::Error> for Error {
     fn from(error: ferry_store::Error) -> Self {
         Self::Net(error)
@@ -161,6 +169,16 @@ impl From<git2::Error> for Error {
         let (kind, code) = match error.code() {
             ErrorCode::Locked => (Kind::Conflict, "git.busy"),
             ErrorCode::User => (Kind::Cancelled, "core.cancelled"),
+            // Another app saves it at this moment.
+            _ if CHANGED_WHILE_READ
+                .iter()
+                .any(|text| error.message().starts_with(text)) =>
+            {
+                (Kind::Conflict, "git.busy")
+            }
+            ErrorCode::NotFound if error.class() == ErrorClass::Os => {
+                (Kind::NotFound, "store.not_found")
+            }
             _ => match error.class() {
                 ErrorClass::NoMemory => (Kind::Quota, "store.quota"),
                 ErrorClass::Odb | ErrorClass::Zlib | ErrorClass::Object
