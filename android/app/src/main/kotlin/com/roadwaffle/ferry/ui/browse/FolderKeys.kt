@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.ui.common.rightClick
 import com.roadwaffle.ferry.ui.wide.Key
 import com.roadwaffle.ferry.ui.wide.OnKey
 import com.roadwaffle.ferry.words.bytes
@@ -52,22 +53,24 @@ internal fun Modifier.worked(
                 }
             }
         }
-    return onFocusChanged {
-        if (it.hasFocus) {
-            model.focused = own
-        } else if (model.focused === own) {
-            model.focused = null
+    return rightClick(shown.ticked == null && works, onMenu)
+        .onFocusChanged {
+            if (it.hasFocus) {
+                model.focused = own
+            } else if (model.focused === own) {
+                model.focused = null
+            }
+        }.onKeyEvent {
+            val event = it.nativeKeyEvent
+            val asks =
+                event.keyCode == KeyEvent.KEYCODE_MENU ||
+                    (event.keyCode == KeyEvent.KEYCODE_F10 && event.isShiftPressed)
+            if (asks && event.action == KeyEvent.ACTION_DOWN && shown.ticked == null && works) onMenu()
+            asks
+        }.semantics {
+            contentDescription = line
+            customActions = actions
         }
-    }.onKeyEvent {
-        val event = it.nativeKeyEvent
-        val asks =
-            event.keyCode == KeyEvent.KEYCODE_MENU || (event.keyCode == KeyEvent.KEYCODE_F10 && event.isShiftPressed)
-        if (asks && event.action == KeyEvent.ACTION_DOWN && shown.ticked == null && works) onMenu()
-        asks
-    }.semantics {
-        contentDescription = line
-        customActions = actions
-    }
 }
 
 /** The most used of a row's menu, and the menu itself for the rest. */

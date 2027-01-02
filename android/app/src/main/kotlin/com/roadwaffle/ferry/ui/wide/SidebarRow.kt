@@ -2,8 +2,6 @@ package com.roadwaffle.ferry.ui.wide
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,9 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -32,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.Symbol
+import com.roadwaffle.ferry.ui.common.rightClick
 
 /** One row of the sidebar. The one whose content is beside it has a ground of its own and a heavier name. */
 @Composable
@@ -63,7 +59,7 @@ fun SidebarRow(
                 Modifier
                     .weight(1f)
                     .clip(shape)
-                    .then(if (onMenu == null) Modifier else Modifier.onSecondaryClick(onMenu))
+                    .then(if (onMenu == null) Modifier else Modifier.rightClick(onMenu = onMenu))
                     .combinedClickable(
                         onLongClickLabel = onMenu?.let { stringResource(R.string.more) },
                         onLongClick = onMenu,
@@ -106,15 +102,3 @@ fun SidebarRow(
 
 private val shape = RoundedCornerShape(16.dp)
 private const val LARGE_TEXT = 1.5f
-
-/** The other button of a mouse, which Android's own long press does not cover. */
-fun Modifier.onSecondaryClick(work: () -> Unit): Modifier =
-    pointerInput(work) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (currentEvent.buttons.isSecondaryPressed) {
-                currentEvent.changes.forEach { it.consume() }
-                work()
-            }
-        }
-    }

@@ -6,7 +6,7 @@
 
 Tap a folder to open it. The line under the title is the path: tap a part of it to go there, and long-press it to copy the path.
 
-Long-press an item, or tap the button at the end of its row, for its menu.
+Long-press an item, tap the button at the end of its row, or right-click it with a mouse, for its menu.
 
 - **Copy To…** and **Move To…** ask for a folder anywhere, on the phone or on a server.
 - **Duplicate**, **Rename**, **Compress** and **Extract** work where the item is.

@@ -85,7 +85,9 @@ import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.ui.connections.CheckCertificate
+import com.roadwaffle.ferry.ui.connections.OpenTailscale
 import com.roadwaffle.ferry.ui.connections.SignInAgain
+import com.roadwaffle.ferry.ui.connections.TAILSCALE_OFF
 import com.roadwaffle.ferry.ui.drive.DriveSignInHere
 import com.roadwaffle.ferry.ui.drive.LeftOut
 import com.roadwaffle.ferry.ui.drive.driveWords
@@ -518,6 +520,7 @@ fun FolderScreen(
                 OldContents(places.driveWords(locationId, problem), model::refresh) {
                     SignInAgain(ferry, locationId)
                     CheckCertificate(ferry, places.location(locationId)?.connectionId, problem.code) { model.refresh() }
+                    if (problem.code == TAILSCALE_OFF) OpenTailscale()
                     DriveSignInHere(places, locationId, problem, onDriveAccount)
                 }
             }
@@ -572,6 +575,7 @@ fun FolderScreen(
                             CheckCertificate(ferry, places.location(locationId)?.connectionId, problem.code) {
                                 model.refresh()
                             }
+                            if (problem.code == TAILSCALE_OFF) OpenTailscale()
                             if (locked) {
                                 closed[locationId]?.let { why ->
                                     Note(
@@ -703,6 +707,7 @@ fun FolderScreen(
     FolderKeys(model, if (isSlideshow) emptyList() else state.items, selected, { selected = it }, { info = it }) {
         acts = Act(ActKind.DELETE, Selection(locationId, it))
     }
+    OnKey(Key.REFRESH) { model.refresh() }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
     OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.quick.run(it.sync.sync.id) } }
     if (damaged) {

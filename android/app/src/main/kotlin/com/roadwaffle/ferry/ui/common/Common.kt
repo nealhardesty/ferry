@@ -143,7 +143,9 @@ fun Row(
         if (onClick == null) {
             modifier
         } else {
-            modifier.combinedClickable(onLongClick = onLongClick, onClick = onClick)
+            modifier
+                .then(if (onLongClick == null) Modifier else Modifier.rightClick(onMenu = onLongClick))
+                .combinedClickable(onLongClick = onLongClick, onClick = onClick)
         },
     supportingContent = detail?.let { { Text(it, color = detailColor) } },
     leadingContent = leading ?: { Symbol(icon, tint = tint) },
