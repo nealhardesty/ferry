@@ -404,5 +404,8 @@ struct RestoreTests {
         )
         #expect(path("/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/A") == nil)
         #expect(path(nil) == nil)
+        // What the screen says of them before the restore.
+        #expect(RestoredFolder.isOwn(was: "Ferry/Notes"))
+        #expect(!RestoredFolder.isOwn(was: "/var/mobile/Camera Pictures"))
     }
 }
