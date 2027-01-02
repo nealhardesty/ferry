@@ -11,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.ferry_ffi.BrowseMode
 import uniffi.ferry_ffi.BrowsePage
 import uniffi.ferry_ffi.BrowseRequest
 import uniffi.ferry_ffi.CoreInterface
@@ -103,6 +104,29 @@ class SightTest : CoreFixture() {
             assertEquals("Box/gone.txt", model.until { it.notThere != null }.notThere)
             val then = model.until { now -> now.items.none { it.name == ".secret" } }
             assertNull(then.marked)
+        }
+
+    @Test
+    fun `one that is only in the list of last time is said to be gone as soon as that is known`() =
+        runBlocking {
+            folder("a.txt", "b.txt").until { it.items.size == 2 && !it.refreshing }
+            File(storage.root, "Box/b.txt").delete()
+            // The core does not ask for a list of a moment ago again, so this says that it does.
+            val asks =
+                object : CoreInterface by core {
+                    override suspend fun browse(request: BrowseRequest) =
+                        core.browse(request).copy(refreshing = request.mode == BrowseMode.CACHE_THEN_REFRESH)
+                }
+            val phone = places.phone().id
+            val said = MutableSharedFlow<Event>()
+            val model = FolderModel(asks, said, phone, "Box")
+            model.bring("Box/b.txt")
+            model.until { it.marked != null }
+            core.browse(BrowseRequest(phone, "Box", null, null, BrowseMode.REFRESH, 0u, 100u))
+            said.subscriptionCount.first { it > 0 }
+            said.emit(Event.ListingRefreshed(phone, "Box", changed = true))
+            assertEquals("Box/b.txt", model.until { it.notThere != null }.notThere)
+            assertNull(model.state.value.marked)
         }
 
     @Test

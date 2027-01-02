@@ -91,6 +91,9 @@ class FolderModel(
     private var hiddenToo = false
     private var sights = 0
 
+    /** The marked one was found in the list of last time, and the store has yet to say that it is still there. */
+    private var fromLastTime = false
+
     init {
         viewModelScope.launch { events.collect(::hear) }
         // The same folder in the other pane is shown so there too.
@@ -194,14 +197,19 @@ class FolderModel(
         val now = state.value
         val path =
             wanted ?: run {
-                // Deleted or renamed here, the marked one is no news to anybody.
-                if (!now.refreshing && now.items.none { it.path == now.marked }) unmark()
+                if (now.refreshing || now.marked == null) return
+                if (now.items.none { it.path == now.marked }) {
+                    // Deleted or renamed here, it is no news to anybody.
+                    mutableState.update { it.copy(marked = null, notThere = now.marked.takeIf { fromLastTime }) }
+                }
+                fromLastTime = false
                 return
             }
         if (!now.loaded) return
         when {
             now.items.any { it.path == path } -> {
                 wanted = null
+                fromLastTime = now.refreshing
                 sights += 1
                 mutableState.update { it.copy(marked = path, sight = Sight(path, sights)) }
             }
