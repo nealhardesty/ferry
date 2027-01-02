@@ -13,6 +13,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -31,10 +32,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,8 +60,10 @@ import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.ui.BrowseRoute
 import com.roadwaffle.ferry.ui.SettingsRoute
+import com.roadwaffle.ferry.ui.TransfersRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.EmptyState
+import androidx.compose.ui.layout.Layout as Measured
 import androidx.navigation.compose.composable as screen
 
 /**
@@ -72,6 +77,8 @@ fun Layout(
     shell: Shell,
     /** What a phone has at the foot; `null` where a screen has the whole height. */
     tabs: (@Composable () -> Unit)?,
+    /** What stands at the foot of a phone's folder now and then, where there are no tabs. */
+    strips: (@Composable () -> Unit)?,
     screens: NavGraphBuilder.(Navigator) -> Unit,
 ) {
     val fold = rememberFold()
@@ -99,6 +106,7 @@ fun Layout(
     val task by shell.task.controller.currentBackStackEntryAsState()
     val isTask = task?.on<NoTaskRoute>() == false
     val drops = remember(shell) { Drops(shell) }
+    var foot by remember { mutableIntStateOf(0) }
     CompositionLocalProvider(
         LocalShell provides shell,
         LocalFold provides fold,
@@ -130,9 +138,14 @@ fun Layout(
                         if (plan.sidebar == SidebarPlace.BESIDE && fold?.upright == true) null else fold,
                         covered = isTask,
                         Modifier.weight(1f).then(
-                            if (tabs != null && !plan.wide && !immersed) {
+                            if (plan.wide || immersed) {
+                                Modifier
+                            } else if (tabs != null) {
                                 // The tabs stand on the system's bar.
                                 Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                            } else if (strips != null) {
+                                // As much of the system's bar as they cover by now: the list does not jump as they come.
+                                Modifier.consumeWindowInsets(PaddingValues(bottom = with(density) { foot.toDp() }))
                             } else {
                                 Modifier
                             },
@@ -144,6 +157,7 @@ fun Layout(
                         StatusStrip(ferry, StripStyle.PILL, Modifier.navigationBarsPadding())
                     } else if (plan.sidebar == SidebarPlace.NONE) {
                         tabs?.invoke()
+                        if (tabs == null && strips != null) Foot({ foot = it }, strips)
                     }
                 }
             }
@@ -160,6 +174,28 @@ fun Layout(
 }
 
 private const val SLIDE_MS = 220
+
+/** Strips that stand on the system's bar, and take its height only with their own. */
+@Composable
+private fun Foot(
+    onHeight: (Int) -> Unit,
+    strips: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val bar = WindowInsets.navigationBars.getBottom(density)
+    Measured(
+        { Column { strips() } },
+        Modifier.background(MaterialTheme.colorScheme.surface),
+    ) { inside, constraints ->
+        val own = inside.single().measure(constraints)
+        // A strip that comes lifts itself over the bar as it grows.
+        val under = minOf(bar, own.height)
+        val height = own.height + under
+        onHeight(height)
+        layout(own.width, height) { own.place(0, 0) }
+    }
+    DisposableEffect(Unit) { onDispose { onHeight(0) } }
+}
 
 @Composable
 private fun Stack(
@@ -291,6 +327,7 @@ private fun ShellKeys(
     OnKey(
         Key.TWO_PANES,
     ) { if (shell.two) shell.other(shell.active)?.let(shell::close) else shell.openOther(shell.active) }
+    OnKey(Key.TRANSFERS) { shell.task.navigate(TransfersRoute) { launchSingleTop = true } }
     OnKey(Key.OTHER_PANE, shell.two) { shell.useOther() }
     OnKey(Key.ENLARGE, shell.two) { shell.enlarge(!shell.enlarged) }
 }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import com.roadwaffle.ferry.runtime.LiveRun
 import com.roadwaffle.ferry.runtime.SyncsState
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.SyncRoute
+import com.roadwaffle.ferry.ui.SyncsRoute
 import com.roadwaffle.ferry.ui.common.LittleFerry
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
@@ -49,14 +51,22 @@ import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.waitingWords
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.RunCounts
 import uniffi.ferry_ffi.RunRecord
 import uniffi.ferry_ffi.RunResult
+import uniffi.ferry_ffi.RunTrigger
+import uniffi.ferry_ffi.SyncOverview
 
 /** How a run ended, for the few seconds after it did. */
 data class Ending(
@@ -126,6 +136,19 @@ class StripModel(
     private val mutableEnding = MutableStateFlow<Ending?>(null)
     val ending: StateFlow<Ending?> = mutableEnding.asStateFlow()
     private var fading: Job? = null
+    private val mutableLooked = MutableStateFlow(emptySet<Long>())
+
+    /** The syncs that wait for approval and whose line in a folder was tapped: it is not said there again. */
+    val looked: StateFlow<Set<Long>> = mutableLooked.asStateFlow()
+
+    /** Whether the strip is there. Known here and not in a screen, so that going to another folder changes nothing. */
+    val shown = steady(flowOf(emptySet()))
+    val shownInFolder = steady(mutableLooked)
+
+    private fun steady(looked: Flow<Set<Long>>): StateFlow<Boolean> =
+        combine(ferry.syncs.state, mutableEnding, looked, ::said)
+            .steadied()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     init {
         viewModelScope.launch { ferry.events.collect(::hear) }
@@ -133,9 +156,16 @@ class StripModel(
 
     private suspend fun hear(event: Event) {
         when (event) {
-            is Event.SyncRunStarted -> if (mutableEnding.value?.syncId == event.syncId) seen()
-            is Event.SyncRunFinished -> ended(event)
-            else -> Unit
+            is Event.SyncRunStarted -> {
+                if (mutableEnding.value?.syncId == event.syncId) seen()
+                mutableLooked.update { it - event.syncId }
+            }
+
+            is Event.SyncRunFinished -> {
+                ended(event)
+            }
+
+            else -> {}
         }
     }
 
@@ -145,9 +175,12 @@ class StripModel(
             val ending =
                 Ending.of(event.syncId, sync.sync.settings.name, event.result, event.counts, sync.lastRun)
                     ?: return@quietly
-            val shown = mutableEnding.value
+            // Nobody asked for it, nobody saw it run, and nothing came of it.
+            val silent = ending.kind == Ending.Kind.NOTHING && sync.lastRun?.trigger != RunTrigger.MANUAL
+            if (silent && !shown.value) return@quietly
+            val before = mutableEnding.value
             // One that stays is not pushed out by one that does not.
-            if (shown != null && shown.stays && !ending.stays && shown.syncId != ending.syncId) return@quietly
+            if (before != null && before.stays && !ending.stays && before.syncId != ending.syncId) return@quietly
             fading?.cancel()
             mutableEnding.value = ending
             if (!ending.stays) {
@@ -158,6 +191,8 @@ class StripModel(
                     }
             }
         }
+
+    fun lookedAt(syncId: Long) = mutableLooked.update { it + syncId }
 
     fun seen() {
         fading?.cancel()
@@ -173,6 +208,9 @@ enum class StripStyle {
     /** Across the foot of the sidebar, or over a phone's tabs. */
     FOOT,
 
+    /** At the foot of a folder on a phone, where there are no tabs. */
+    FOLDER,
+
     /** In the corner, while the sidebar is closed. */
     PILL,
 }
@@ -187,14 +225,30 @@ private data class Line(
     val ending: Boolean = false,
 )
 
+/** The first sync that waits for the person, but for those they have [looked] at. */
+private fun SyncsState.asking(looked: Set<Long>): SyncOverview? =
+    syncs.firstOrNull { it.sync.id !in looked && status(it) == SyncStatus.NeedsApproval }
+
+internal fun said(
+    state: SyncsState,
+    ending: Ending?,
+    looked: Set<Long>,
+): Said =
+    when {
+        state.live.isNotEmpty() -> Said.RUNNING
+        ending?.holds(state) == true || state.asking(looked) != null -> Said.NEWS
+        else -> Said.NOTHING
+    }
+
 @Composable
 private fun line(
     state: SyncsState,
     ending: Ending?,
+    looked: Set<Long>,
 ): Line? {
     val context = LocalContext.current
     val running = state.live.entries.firstOrNull()
-    val waiting = state.syncs.firstOrNull { state.status(it) == SyncStatus.NeedsApproval }
+    val waiting = state.asking(looked)
     return when {
         running != null && state.live.size > 1 -> {
             Line(null, stringResource(R.string.strip_many, state.live.size), R.drawable.ic_sync, together(state))
@@ -268,19 +322,36 @@ fun StatusStrip(
     val model = viewModel { StripModel(ferry) }
     val state by ferry.syncs.state.collectAsStateWithLifecycle()
     val ending by model.ending.collectAsStateWithLifecycle()
-    val now = line(state, ending)
-    // Kept while it leaves the screen.
+    val looked by model.looked.collectAsStateWithLifecycle()
+    val inFolder = style == StripStyle.FOLDER
+    val now = line(state, ending, if (inFolder) looked else emptySet())
+    val there by (if (inFolder) model.shownInFolder else model.shown).collectAsStateWithLifecycle()
+    // Kept while it leaves the screen, and until the next thing there is to say.
     var shown by remember { mutableStateOf(now) }
     if (now != null) shown = now
+    var lists by rememberSaveable { mutableStateOf(false) }
     val open: (Line) -> Unit = { line ->
         val id = line.syncId
         if (line.ending) model.seen()
+        if (id != null && line.run == null) model.lookedAt(id)
         when {
-            shell.plan.wide -> shell.show(if (id == null) Place.Syncs else Place.Sync(id))
-            id != null -> shell.place.navigate(SyncRoute(id))
+            id == null -> lists = true
+            shell.plan.wide -> shell.show(Place.Sync(id))
+            else -> shell.place.navigate(SyncRoute(id))
         }
     }
-    AnimatedVisibility(now != null, modifier, fadeIn() + expandVertically(), fadeOut() + shrinkVertically()) {
+    if (lists) {
+        RunningSyncs(ferry, { lists = false }) {
+            if (shell.plan.wide) {
+                shell.show(
+                    Place.Syncs,
+                )
+            } else {
+                shell.place.navigate(SyncsRoute) { launchSingleTop = true }
+            }
+        }
+    }
+    AnimatedVisibility(there, modifier, fadeIn() + expandVertically(), fadeOut() + shrinkVertically()) {
         val line = shown ?: return@AnimatedVisibility
         val colors = MaterialTheme.colorScheme
         Surface(
@@ -309,7 +380,7 @@ fun StatusStrip(
                     Text(
                         line.words,
                         Modifier
-                            .weight(1f, fill = style == StripStyle.FOOT)
+                            .weight(1f, fill = style != StripStyle.PILL)
                             .padding(vertical = 8.dp),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,

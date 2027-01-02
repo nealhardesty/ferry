@@ -59,6 +59,7 @@ import com.roadwaffle.ferry.ui.help.HelpPageRoute
 import com.roadwaffle.ferry.ui.help.HelpRoute
 import com.roadwaffle.ferry.ui.places.LocationRoute
 import com.roadwaffle.ferry.ui.places.PlacesRoute
+import com.roadwaffle.ferry.ui.settings.AboutRoute
 import kotlinx.serialization.Serializable
 
 /** The bottom of the stack of short tasks: none is open. */
@@ -483,7 +484,7 @@ class Shell(
                 this is DriveSetupRoute || this is DriveAccountRoute || this is AddRepositoryRoute ||
                 this is GitHubSignInRoute || this is GitSettingsRoute || this is QuickSyncRoute ||
                 this is SecurityRoute || this is PinRoute || this is VaultSettingsRoute ||
-                this is AcknowledgementsRoute || this is LicenceRoute ||
+                this is AboutRoute || this is AcknowledgementsRoute || this is LicenceRoute ||
                 this is HelpRoute || this is HelpPageRoute ||
                 this is PlacesRoute || this is LocationRoute
 

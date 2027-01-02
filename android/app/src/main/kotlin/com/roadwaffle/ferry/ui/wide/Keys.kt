@@ -24,6 +24,8 @@ enum class Key(
     SEARCH(KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON, R.string.search),
     NEW_FOLDER(KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, R.string.folder_new),
     SYNC(KeyEvent.KEYCODE_R, KeyEvent.META_CTRL_ON, R.string.sync_now),
+    TRANSFERS(KeyEvent.KEYCODE_T, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, R.string.shortcut_transfers),
+    REFRESH(KeyEvent.KEYCODE_R, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, R.string.refresh),
     TWO_PANES(KeyEvent.KEYCODE_P, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON, R.string.key_two_panes),
     OTHER_PANE(KeyEvent.KEYCODE_O, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON, R.string.key_other_pane),
     ENLARGE(KeyEvent.KEYCODE_ENTER, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON, R.string.key_enlarge),
@@ -96,7 +98,7 @@ enum class Key(
             return entries.firstOrNull { it.code == code && event.hasModifiers(it.modifiers) }
         }
 
-        private val WINDOW = setOf(SIDEBAR, BROWSE, SYNCS, RECENTS, TWO_PANES, OTHER_PANE, ENLARGE)
+        private val WINDOW = setOf(SIDEBAR, BROWSE, SYNCS, RECENTS, TRANSFERS, TWO_PANES, OTHER_PANE, ENLARGE)
 
         /** For the system's own list of keys, Meta and the slash. */
         fun groups(context: Context): List<KeyboardShortcutGroup> {
