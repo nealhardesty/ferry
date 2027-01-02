@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.runtime
 
+import android.annotation.SuppressLint
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.problem
@@ -167,6 +168,7 @@ class FolderMoves(
     }
 
     /** From wherever it was cut off: each part finds done what is done. */
+    @SuppressLint("UsableSpace") // What Android could free by clearing caches is not counted on.
     private suspend fun carry(move: FolderMove) {
         rest(move)
         val from = File(move.from)
