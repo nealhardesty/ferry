@@ -126,7 +126,10 @@ def new_file() -> None:
         see("Save")
         wait(f"{name} on the phone", lambda: there(name))
         walk.go_back()
-        see(name)
+        # The first only puts the keyboard away. The editor has the name on it as well.
+        if shown("Save"):
+            walk.go_back()
+        wait("the folder again", lambda: not shown("Save") and shown(name))
 
 
 def compress() -> None:

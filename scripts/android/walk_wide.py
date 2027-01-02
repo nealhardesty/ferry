@@ -372,7 +372,7 @@ def not_here() -> None:
 def send(text: str, *more: str) -> None:
     extra = "".join(f" --es android.intent.extra.{more[i]} '{more[i + 1]}'" for i in range(0, len(more), 2))
     shell(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{text}'{extra} -n {walk.PACKAGE}/com.roadwaffle.ferry.MainActivity")
-    see("Save 1 file to…")
+    walk.every_place()
 
 
 def save_in(place: str) -> None:

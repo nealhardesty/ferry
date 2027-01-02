@@ -213,6 +213,13 @@ def all_places() -> None:
     wait("the list of places", lambda: (lambda shown: shown and not here(shown))(nodes()))
 
 
+def every_place() -> None:
+    """What is shared to Ferry asks in the folder the last one went to; the first time it asks in the list."""
+    wait("the question where it goes", lambda: any(words(n) in ("Save 1 file to…", "Save Here") for n in nodes()))
+    if any(words(n) == "Save Here" for n in nodes()):
+        all_places()
+
+
 def launch() -> None:
     out = shell(f"am start -W -n {PACKAGE}/com.roadwaffle.ferry.MainActivity")
     # "timeout": the computer is busy, and Android stopped counting. What is looked for next decides.
@@ -540,7 +547,7 @@ def shared_in() -> None:
         f"am start -a android.intent.action.SEND -t text/plain --eu android.intent.extra.STREAM {media} "
         f"--grant-read-uri-permission -n {PACKAGE}/com.roadwaffle.ferry.MainActivity"
     )
-    see("Save 1 file to…")
+    every_place()
     tap("ferry")
     reach(NAME)
     tap("Kept")

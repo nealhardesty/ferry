@@ -151,7 +151,7 @@ def keys() -> None:
     shell("input keycombination 113 59 46")  # Ctrl Shift R
     see("three.txt")
     shell("input keycombination 113 59 48")  # Ctrl Shift T
-    see("Copies and Moves")
+    see("No Transfers")
     go_back()
     for number, name in ((9, "Syncs"), (10, "Recents")):
         shell(f"input keycombination 113 57 {number}")
@@ -277,15 +277,22 @@ def turned() -> None:
 def outside() -> None:
     """Any app can start Ferry's screen, with whatever it likes: it goes nowhere but by a link."""
     main = f"{walk.PACKAGE}/com.roadwaffle.ferry.MainActivity"
+    # It opens in the folder it was left in, and there it stays.
+    shell(f"am force-stop {walk.PACKAGE}")
+    launch()
+    time.sleep(3)
+    usual = [words(n) for n in nodes() if words(n)]
+    if "This Phone" not in usual:
+        raise Stopped(f"it does not open where it was left: {usual}")
     for word in ("transfers", "vault-asked", "repository", "review"):
         shell(f"am force-stop {walk.PACKAGE}")
         shell(f"am start -W -n {main} -a {word}.1 --es go {word} --el id 1")
         time.sleep(3)
-        if not any(n.get("selected") == "true" and "Browse" in everything(n) for n in nodes()):
+        if [words(n) for n in nodes() if words(n)] != usual:
             raise Stopped(f"another app led to {word}")
     told = shell(f"am start -W -n {walk.PACKAGE}/com.roadwaffle.ferry.FromFerry -a transfers.0 --es go transfers")
     time.sleep(3)
-    if shown("Copies and Moves"):
+    if shown("Transfers"):
         raise Stopped(f"another app can start the inner door: {told}")
     shell(f"am start -W -a android.intent.action.VIEW -d ferry://syncs -p {walk.PACKAGE}")
     wait("a link to lead to Syncs", lambda: [n for n in nodes() if n.get("selected") == "true" and "Syncs" in everything(n)])
@@ -389,7 +396,8 @@ def automation() -> None:
     fill("Password", "walk-the-plank")
     fill("Password again", "walk-the-plank")
     reach("Create Vault")
-    see("Safe")
+    see("Safe is ready")
+    tap("Done")
     automation_page()
     tap("Let Other Apps Use Ferry")
     KEY.append(copied_key())
@@ -448,7 +456,7 @@ def told() -> None:
     """Runs that nobody watched, each with what it needs: a changed sync and a first run."""
     shell(f"mkdir -p {HOME}/Plan; echo a >{HOME}/Plan/a.txt")
     new_sync("Plan", "A New Folder on This Phone", review=False)
-    see("Up to date")
+    see("Up to date", part=True)
     number = sync_number("Plan")
     tab("Syncs")
     tap("Plan")
@@ -482,9 +490,12 @@ def told() -> None:
 def told_vault() -> None:
     """A run that waits for a locked vault: its notification leads to the vault's own question."""
     shell(f"mkdir -p {HOME}/Hidden; echo b >{HOME}/Hidden/b.txt")
-    new_sync("Hidden", "Safe", review=False)
-    see("Waiting for a vault to be unlocked")  # automation() has locked it
+    new_sync("Hidden", "Safe", review=False)  # automation() has locked it, so its password is asked for
+    see("Up to date", part=True)
     number = sync_number("Hidden and Safe")
+    automation_page()
+    ask("LOCK_VAULT", f"--el vault {number_of('Safe')}", KEY[0])
+    shell(f"echo c >{HOME}/Hidden/c.txt")
     shell("input keyevent HOME")
     time.sleep(2)
     ask("SYNC", f"--el sync {number}", KEY[0])
@@ -507,6 +518,9 @@ def new_sync(name: str, to: str, review: bool) -> None:
     ways = ("Sync This Folder…", "Sync to Another Folder…")
     press(wait("the way to a new sync", lambda: [n for n in nodes() if words(n) in ways])[0])
     tap(to)
+    if to == "Safe":
+        fill("Password", "walk-the-plank")
+        tap("Unlock")
     if review:
         reach("Review the First Run")
     reach("Start Syncing")

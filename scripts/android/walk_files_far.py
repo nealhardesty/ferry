@@ -258,6 +258,13 @@ def pick_both() -> None:
 def from_files() -> None:
     work()
     folder_menu("Add from Files…")
+    # It opens where it was last, which need not be the pictures.
+    wait("the system's picker", lambda: shown("harbor-a.png") or shown("Show roots"))
+    time.sleep(1)
+    if not shown("harbor-a.png"):
+        tap("Show roots")
+        tap(shell("getprop ro.product.model").strip(), last=True)
+        reach("Pictures")
     see("harbor-a.png")
     pick_both()
     press(wait("Select", lambda: [n for n in nodes() if words(n).lower() in ("select", "open")])[0])
