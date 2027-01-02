@@ -162,7 +162,7 @@ internal class FolderCarrier(
                 }
 
                 stampOf(file) == now -> {
-                    if (!file.delete()) throw IOException("cannot remove a file that was copied")
+                    if (!file.delete() && file.exists()) throw IOException("cannot remove a file that was copied")
                     return
                 }
             }
@@ -178,7 +178,11 @@ internal class FolderCarrier(
         clearUnfinished()
         if (from.isDirectory) {
             val there = listed()
-            for (trace in ledger.all) if (trace.isOurs(stampOf(File(to, trace.place)))) File(to, trace.place).delete()
+            for (trace in ledger.all) {
+                val copy = File(to, trace.place)
+                // One whose file is gone from the old place may be the last there is.
+                if (trace.isOurs(stampOf(copy)) && File(from, trace.path).isFile) copy.delete()
+            }
             there.files.forEach { file ->
                 namesFor(file).takeWhile { it.exists() }.firstOrNull { isSame(file, it) }?.delete()
             }

@@ -134,9 +134,11 @@ class FolderCarrierTest {
         File(to, "own.txt").put("own")
         carrier { copy() }
         File(to, "deep/b.txt").put("theirs")
+        // Gone from the old place since: the copy is the last there is.
+        File(from, "a.txt").delete()
         assertTrue(carrier { undo() })
-        assertEquals(mapOf("own.txt" to "own", "deep/b.txt" to "theirs"), to.tree())
-        assertEquals(letters, from.tree())
+        assertEquals(mapOf("own.txt" to "own", "deep/b.txt" to "theirs", "a.txt" to "one"), to.tree())
+        assertEquals(letters - "a.txt", from.tree())
     }
 
     @Test
