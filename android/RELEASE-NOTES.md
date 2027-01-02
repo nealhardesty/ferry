@@ -23,6 +23,9 @@ somewhere else the same.
   replaced, the old version was missing from the trash as well. If both sides had been edited, that could be the only
   copy of an edit. It was in every version with S3. Now the old version stays in the trash unless it is certain
   that nothing was replaced.
+- **Fixed: a sync could delete files after its server or folder was changed to another one.** It went on with what it
+  remembered of the old place, and took what was missing at the new one for deleted. Those files went to the trash. Now
+  such a sync begins anew: its first run deletes nothing, and shows you its plan.
 - **Fixed: a vault stayed open for whoever took the phone** when a sync had opened it with the password Ferry keeps for
   that. Such a vault is now locked for everybody until you open it. Opening its folder opened it too, and Lock did not
   always hold.
