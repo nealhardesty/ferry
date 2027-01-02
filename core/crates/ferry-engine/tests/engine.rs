@@ -3712,31 +3712,38 @@ async fn spec_6_13_a_name_that_was_filled_again_is_not_the_end_of_a_move() {
 /// no second copy.
 #[tokio::test(start_paused = true)]
 async fn spec_6_7_a_folder_that_was_half_moved_is_not_moved_to_a_second_name() {
-    let w = Setup::new(SyncMode::TwoWay)
-        .target(Abilities::all().without(Ability::Rename))
-        .build();
-    put(&w.hub, "pad.txt", "pad");
-    w.first_run().await;
-    put(&w.hub, "thing", "a file");
-    put(w.target(), "thing/inner.txt", "in a folder");
-    let silence = StoreError::unreachable("no answer");
-    w.target()
-        .inject(Fault::fail(silence).on(Op::Copy).when(When::Before).once());
-    for _ in 0..2 {
-        w.run().await;
-    }
-    for side in [&w.hub, w.target()] {
-        let folders: Vec<String> = side
-            .tree()
-            .into_iter()
-            .filter(|(path, item)| item.content.is_none() && path.as_str().starts_with("thing"))
-            .map(|(path, _)| path.as_str().to_owned())
-            .collect();
-        assert_eq!(folders.len(), 1, "{folders:?}");
-        assert_eq!(
-            text(side, &format!("{}/inner.txt", folders[0])).as_deref(),
-            Some("in a folder")
+    // One answer, and every one in the whole run.
+    for times in [1, u64::MAX] {
+        let w = Setup::new(SyncMode::TwoWay)
+            .target(Abilities::all().without(Ability::Rename))
+            .build();
+        put(&w.hub, "pad.txt", "pad");
+        w.first_run().await;
+        put(&w.hub, "thing", "a file");
+        put(w.target(), "thing/inner.txt", "in a folder");
+        let silence = StoreError::unreachable("no answer");
+        w.target().inject(
+            Fault::fail(silence)
+                .on(Op::Copy)
+                .when(When::Before)
+                .times(times),
         );
-        assert_eq!(text(side, "thing").as_deref(), Some("a file"));
+        w.run().await;
+        w.target().clear_faults();
+        w.run().await;
+        for side in [&w.hub, w.target()] {
+            let folders: Vec<String> = side
+                .tree()
+                .into_iter()
+                .filter(|(path, item)| item.content.is_none() && path.as_str().starts_with("thing"))
+                .map(|(path, _)| path.as_str().to_owned())
+                .collect();
+            assert_eq!(folders.len(), 1, "{folders:?}");
+            assert_eq!(
+                text(side, &format!("{}/inner.txt", folders[0])).as_deref(),
+                Some("in a folder")
+            );
+            assert_eq!(text(side, "thing").as_deref(), Some("a file"));
+        }
     }
 }

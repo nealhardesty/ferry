@@ -459,18 +459,26 @@ impl<'a> Planner<'a> {
         self.send_with_their_folders();
         self.remove_emptied_folders();
         // The folders something is copied into, and those above them.
-        let mut filled: HashSet<String> = HashSet::new();
+        let mut filled = HashSet::from([String::new()]);
+        let mut last_rules = HashSet::new();
         for item in &self.plan.items {
-            if matches!(item.action, Action::Copy { .. }) {
-                mark_above(&mut filled, &item.key);
-                filled.insert(String::new());
+            match &item.action {
+                Action::Copy { .. } => mark_above(&mut filled, &item.key),
+                Action::Trash { side, .. }
+                    if self.is_ignore_file(&item.key)
+                        && !self.lists_folder(side.other(), split_parent(&item.key).0) =>
+                {
+                    last_rules.insert(item.key.clone());
+                }
+                _ => {}
             }
         }
         self.plan.items.sort_by_key(|item| {
-            if let Some(folder) = item.ends_rules_of() {
+            if last_rules.contains(&item.key) {
                 // Before its folder is removed, or after what goes into it:
                 // never both. The deepest first, for the ones above may
                 // speak of it.
+                let folder = split_parent(&item.key).0;
                 let stage = if filled.contains(folder) { 4 } else { 1 };
                 return (stage, 1, usize::MAX - depth(folder));
             }
@@ -481,6 +489,7 @@ impl<'a> Planner<'a> {
             };
             (item.stage(), 0, order)
         });
+        self.plan.last_rules = last_rules;
         self.summarise();
         self.guards();
     }

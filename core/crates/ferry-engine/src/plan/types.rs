@@ -1,6 +1,6 @@
 //! What goes into the planner and what comes out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ferry_db::{
     ConflictKind, ConflictResolution, ConflictRule, ItemAction, Side, SideState, SnapshotChange,
@@ -9,8 +9,7 @@ use ferry_db::{
 use ferry_store::{Abilities, ContentHash, Entry, HashAlgorithm, RelPath};
 use serde::{Deserialize, Serialize};
 
-use crate::filter::{Filter, is_ignore_name};
-use crate::names::split_parent;
+use crate::filter::Filter;
 
 /// One side of a pair, as the planner sees it.
 #[derive(Clone, Copy, Debug)]
@@ -479,20 +478,6 @@ impl PlanItem {
             Action::Conflict { .. } | Action::Skip { .. } => 6,
         }
     }
-
-    /// The folder whose `.syncignore` this puts in the trash. That waits for
-    /// everything else in the folder (SPEC §6.14): what only that file
-    /// brings into the sync would be left where it is, half done, by a run
-    /// that was cut off in between.
-    pub(crate) fn ends_rules_of(&self) -> Option<&str> {
-        match &self.action {
-            // By any spelling: to wait for nothing costs nothing.
-            Action::Trash { entry, .. } if is_ignore_name(entry.name(), false) => {
-                Some(split_parent(&self.key).0)
-            }
-            _ => None,
-        }
-    }
 }
 
 /// A reason a run stops before applying anything, and asks (SPEC §6.9).
@@ -662,6 +647,12 @@ pub struct Plan {
     /// only be planned from the listing after it. The run plans the pair
     /// once more when this plan is applied.
     pub needs_follow_up: bool,
+    /// The keys of the `.syncignore` files that go to the trash because
+    /// their folder is gone from the other side. Until then they speak, so
+    /// they wait for everything else in the folder (SPEC §6.14): what only
+    /// such a file brings into the sync would be left where it is, half
+    /// done, by a run that was cut off in between.
+    pub(crate) last_rules: HashSet<String>,
     /// Whether this was planned as a first run.
     pub first_run: bool,
     /// The numbers.

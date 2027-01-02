@@ -355,18 +355,18 @@ impl<'a> Applier<'a> {
         Ok(false)
     }
 
-    /// Whether something in a folder was to change in this run and did not.
-    fn something_undone_in(&self, folder: &str) -> bool {
+    /// Whether something in the folder of `key` was to change in this run
+    /// and did not.
+    fn something_undone_beside(&self, key: &str) -> bool {
+        let folder = split_parent(key).0;
         self.state
             .undone
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .any(|key| {
-                folder.is_empty()
-                    || key
-                        .strip_prefix(folder)
-                        .is_some_and(|rest| rest.starts_with('/'))
+                key.strip_prefix(folder)
+                    .is_some_and(|rest| rest.starts_with('/'))
             })
     }
 
@@ -400,17 +400,16 @@ impl<'a> Applier<'a> {
         let mut index = 0;
         while index < items.len() && !self.stopped() {
             let stage = items[index].stage();
-            let ends_rules = items[index].ends_rules_of().is_some();
+            let is_last = |item: &PlanItem| plan.last_rules.contains(&item.key);
+            let last = is_last(&items[index]);
             let end = index
                 + items[index..]
                     .iter()
-                    .take_while(|item| {
-                        item.stage() == stage && item.ends_rules_of().is_some() == ends_rules
-                    })
+                    .take_while(|item| item.stage() == stage && is_last(item) == last)
                     .count();
             // Transfers and trashing run in parallel; renames and folder
             // work go in order, because their order matters.
-            let limit = if matches!(stage, 1 | 4) && !ends_rules {
+            let limit = if matches!(stage, 1 | 4) && !last {
                 self.parallel
             } else {
                 1
@@ -419,6 +418,13 @@ impl<'a> Applier<'a> {
                 for at in index..end {
                     if self.stopped() {
                         break;
+                    }
+                    if last && self.something_undone_beside(&items[at].key) {
+                        let skipped = Ok(Done::Skipped("changed"));
+                        if let Err(error) = self.close(ids[at], &items[at], skipped) {
+                            self.stop(Stop::Fatal(error.to_string()));
+                        }
+                        continue;
                     }
                     self.process(ids[at], &items[at]).await;
                 }
@@ -747,11 +753,6 @@ impl<'a> Applier<'a> {
             }
             Action::Trash { side, entry } => {
                 let store = self.stores.get(*side);
-                if let Some(folder) = item.ends_rules_of()
-                    && self.something_undone_in(folder)
-                {
-                    return Ok(Done::Skipped("changed"));
-                }
                 self.engine.db.begin_item(id, None, now)?;
                 match store.try_stat(&entry.path).await? {
                     Some(current) if still(entry, &current) => {}
@@ -1438,7 +1439,12 @@ impl<'a> Applier<'a> {
                     self.engine.db.begin_item(id, Some(to.as_str()), now)?;
                 }
                 if from.kind == EntryKind::Folder {
-                    move_tree_by_file(store, &from.path, to, limit, self.cancel, &hidden).await?
+                    let moved =
+                        move_tree_by_file(store, &from.path, to, limit, self.cancel, &hidden).await;
+                    if moved.is_err() && take_back_folders(store, to).await {
+                        let _ = self.engine.db.clear_item_temp(id);
+                    }
+                    moved?
                 } else {
                     carry_file(store, &from.path, to, None, self.cancel, &hidden).await?
                 }
@@ -1816,6 +1822,27 @@ async fn move_or_finish(
             }
         }
     }
+}
+
+/// Removes the folders that [`move_tree_by_file`] made under a free name
+/// when it moved nothing into them. The next try would call that name taken,
+/// take another, and leave these. `false` when something is there, or the
+/// store will not say.
+async fn take_back_folders(store: &Arc<dyn Store>, root: &RelPath) -> bool {
+    let Ok(mut below) = store.walk_all(root).await else {
+        return false;
+    };
+    if below.iter().any(|entry| entry.kind != EntryKind::Folder) {
+        return false;
+    }
+    below.sort_by(|a, b| b.path.as_str().cmp(a.path.as_str()));
+    for path in below.iter().map(|entry| &entry.path).chain([root]) {
+        // A folder that got something meanwhile refuses.
+        if sure::delete(store, path).await.is_err() {
+            return false;
+        }
+    }
+    true
 }
 
 /// Finishes a move that an earlier run began on a store that cannot
