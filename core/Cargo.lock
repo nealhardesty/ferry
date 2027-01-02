@@ -1059,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-cli"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "ferry-ffi",
@@ -1072,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-db"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -1082,7 +1082,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-engine"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1102,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-ffi"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1134,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-git"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bytes",
  "cc",
@@ -1160,7 +1160,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-mosh"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "aes",
  "data-encoding",
@@ -1178,7 +1178,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-ops"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bytes",
  "ferry-db",
@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-serve"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bytes",
  "data-encoding",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-store"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1257,14 +1257,14 @@ dependencies = [
 
 [[package]]
 name = "ferry-tests"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "ferry-ffi",
 ]
 
 [[package]]
 name = "ferry-vault"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "aes",
  "aes-gcm",
