@@ -63,7 +63,7 @@ other builds and four emulators ran. Nothing was mended: no fault in Ferry was s
    go, and for 11.7 minutes no run came, though both sides differed. In L-5 a run ended "done with problems", 90 of 150 files missing, and none followed in the next 6 minutes.
    With "every 15 minutes", the default, the next run comes by the clock; that was not tried here. Cause: `Attempt::settles` in `ferry-engine/src/schedule.rs` counts `DoneWithIssues`
    as settled. Proposal: a run with failed items is owed again, with the waits of `retry_delay`. This is the engine's, so it was left alone.
-3. **`ferry status` says "Fine" while files fail, run after run.** SPEC §28.8 wants a person told after two runs. To see it: a sync on change, `chmod 000` one file, change it, and
+3. **`ferry status` says "Fine" while files fail, run after run.** The SPEC on `daemon`, section 28.8, wants a person told after two runs. To see it: a sync on change, `chmod 000` one file, change it, and
    then change another. Both runs are "done with problems", `failed` is 1, and the status is `1 fine`, exit 0. Cause: `Needs::all` in `ferry-daemon/src/state.rs` asks `overview.issues > 0`, which
    was 0 for a failed copy. Proposal: count `run.counts.failed` too. It is not Linux's alone, so the Mac decides.
 4. **After `kill -9` in a run, a sync with `when = ["change"]` does not go on by itself.** The release build, 400 files of 1 MB, killed after 24 had arrived, `ferry daemon start`:
