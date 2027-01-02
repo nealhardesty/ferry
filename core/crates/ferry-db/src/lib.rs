@@ -137,6 +137,7 @@ mod notices;
 mod places;
 mod reading;
 mod repos;
+mod restore;
 mod retention;
 mod runs;
 mod scan;
@@ -168,12 +169,17 @@ pub use elsewhere::{Reached, Through};
 pub use error::{Error, Result};
 pub use exclusions::{Exclusion, NewExclusion, NewIssue, SyncIssue};
 pub use locations::{
-    Location, LocationKind, LocationMarker, LocationSpec, LocationUse, MarkerKind, Vault, VaultSpec,
+    Location, LocationKind, LocationMarker, LocationSpec, LocationUse, MarkerKind, Vault,
+    VaultSpec, unpicked_root,
 };
 pub use migrate::{OpenReport, SCHEMA_VERSION};
 pub use notices::{NewNotice, Notice, NoticeKind};
 pub use reading::{READING_PLACES_KEPT, ReadingLayout, ReadingPace, ReadingPlace, ReadingUnderWay};
 pub use repos::{AutoSync, Repo, RepoSpec, RepoState};
+pub use restore::{
+    FirstIds, IdsWanted, RestoredAccount, RestoredExclusion, RestoredFavourite, RestoredLocation,
+    RestoredSetup, RestoredSync,
+};
 pub use retention::{PruneReport, RetentionPolicy};
 pub use runs::{
     INTERRUPTED, ItemAction, ItemFilter, ItemOutcome, ItemState, NewRunItem, Run, RunCounts,

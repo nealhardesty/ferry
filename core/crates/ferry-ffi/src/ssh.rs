@@ -119,8 +119,8 @@ pub struct SshSettings {
     #[serde(default)]
     #[uniffi(default = None)]
     pub folder: Option<String>,
-    /// What carries a terminal.
-    #[serde(default, deserialize_with = "known_terminal")]
+    /// What carries a terminal. 0.13.0 kept a switch for mosh here instead.
+    #[serde(default, alias = "mosh", deserialize_with = "known_terminal")]
     pub terminal: SshTerminal,
     /// How the files are reached, once that was found. Ferry keeps it by
     /// itself: what a draft for a saved connection has here is not looked
@@ -162,8 +162,21 @@ where
     Ok(serde_json::from_value(value).unwrap_or(unknown))
 }
 
+/// A terminal as it was saved. The switch of 0.13.0 keeps what it said: on is
+/// mosh, and off is anything but mosh.
 fn known_terminal<'de, D: serde::Deserializer<'de>>(from: D) -> Result<SshTerminal, D::Error> {
-    known_or(SshTerminal::Automatic, from)
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Switch(bool),
+        Terminal(SshTerminal),
+    }
+    Ok(match known_or(None, from)? {
+        Some(Saved::Switch(true)) => SshTerminal::Mosh,
+        Some(Saved::Switch(false)) => SshTerminal::Tmux,
+        Some(Saved::Terminal(terminal)) => terminal,
+        None => SshTerminal::Automatic,
+    })
 }
 
 fn known_files<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<SshFiles>, D::Error> {
@@ -603,9 +616,14 @@ mod tests {
         assert_eq!(ssh.sign_in, SshSignIn::Password);
         assert_eq!((ssh.host_key.as_ref(), ssh.folder.as_ref()), (None, None));
         assert_eq!(ssh.terminal, SshTerminal::Automatic);
-        // As builds up to 0.13.0 wrote it: a switch for mosh, off.
-        let old = r#"{"host":"pi.local","user":"ann","mosh":false}"#;
-        assert_eq!(serde_json::from_str::<SshSettings>(old).unwrap(), ssh);
+        // As 0.13.0 wrote it, with a switch for mosh.
+        for (mosh, terminal) in [(true, SshTerminal::Mosh), (false, SshTerminal::Tmux)] {
+            let old = format!(r#"{{"host":"pi.local","user":"ann","folder":null,"mosh":{mosh}}}"#);
+            let old: SshSettings = serde_json::from_str(&old).unwrap();
+            assert_eq!(old.terminal, terminal);
+            let text = serde_json::to_string(&old).unwrap();
+            assert_eq!(serde_json::from_str::<SshSettings>(&text).unwrap(), old);
+        }
         assert_eq!(ssh.files, None);
         let text = serde_json::to_string(&ssh).unwrap();
         assert_eq!(serde_json::from_str::<SshSettings>(&text).unwrap(), ssh);
@@ -618,6 +636,12 @@ mod tests {
         assert_eq!(ssh.files, Some(SshFiles::Unknown));
         let text = serde_json::to_string(&ssh).unwrap();
         assert_eq!(serde_json::from_str::<SshSettings>(&text).unwrap(), ssh);
+        for odd in ["null", "7", "[]", "{}", "\"\""] {
+            let odd =
+                format!(r#"{{"host":"pi.local","user":"ann","terminal":{odd},"files":null}}"#);
+            let odd: SshSettings = serde_json::from_str(&odd).unwrap();
+            assert_eq!((odd.terminal, odd.files), (SshTerminal::Automatic, None));
+        }
     }
 
     #[test]

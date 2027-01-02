@@ -1,27 +1,46 @@
-# Moving to another phone
+# Backup, and moving to another phone
 
-*Export your setup, and hand it over with a QR code.*
+*One small file brings your setup back, here or on a new phone.*
 
-> **Note:** Not available yet. **Export the Configuration…**, in Diagnostics, says so too and writes nothing. This page describes how it will work.
+Settings › Backup makes a copy of how Ferry is set up: connections, locations, vaults, syncs, favorites, repositories and settings. Your files are not in it, and neither is what was synced before.
 
-## What an export holds
+## Setting it up
 
-One file with your connections, locations, syncs with their filters and what each does not sync, favorites, shares, repositories and settings. It never holds history or caches.
+1. Open Settings › Backup.
+2. Choose where the copies go: iCloud Drive, any folder in Files, or one of Ferry's own locations, such as a server.
+3. Type a passphrase twice, or turn off **Protect with a Passphrase**.
+4. Tap **Back Up Now**.
 
-| Item | On the new phone |
+From then on Ferry makes a new copy by itself after a change, at most once a day, and keeps the last five. If the folder is away, Ferry says so on that screen and tries again later.
+
+> **Note:** A folder in Ferry's own storage goes when Ferry is deleted. A folder chosen in Files can only be reached while Ferry is open, so copies are made then.
+
+## Passwords and the passphrase
+
+| Include Passwords | Protect with a Passphrase | What the file is |
+|---|---|---|
+| On | On | Brings everything back. Nobody can open it without the passphrase |
+| On | Off | Brings everything back. Anyone who can open the file can use the passwords in it |
+| Off | On | Passwords are asked for afterwards, and nobody sees your server names |
+| Off | Off | Passwords are asked for afterwards. Names and addresses can be read |
+
+Without the passphrase nobody can open the file, you included. Keep it in your password manager. The file is encrypted in the `age` format, which the standard `age` tool can also open.
+
+**Share a Copy…** hands one file to another app, and leaves no copy behind in Ferry.
+
+## Restoring
+
+Tap **Restore from a Backup** on the first screen of a new Ferry, or in Settings › Backup, and choose the file. Opening a file that ends in `.age` in Ferry does the same. For a backup on a server, add the server first, then touch and hold the file in Browse and choose **Restore from This Backup**.
+
+Ferry shows what the file holds before it does anything. What is here already stays as it is.
+
+## What is left to do
+
+| Item | After restoring |
 |---|---|
-| Connections | Each asks for its password on first use, unless secrets were included |
-| Locations on servers and accounts | Ready |
-| Folders on the device | Each is chosen again. A path on one device means nothing on another |
-| Syncs | Switched off until their folders are ready. The first run is a first run, so nothing is deleted |
-| Vaults | Added locked. Each asks for its password |
+| Folders on the device | Choose each one again. iOS gives no app another's folders |
+| Passwords and sign-ins | Asked for only if they were not in the file |
+| Repositories | Tap Clone |
+| Syncs | Switched off until you turn them on. The first run deletes nothing in either folder |
 
-## Secrets
-
-Passwords and keys are not in the file unless you set a passphrase. With one, the whole file is encrypted in the `age` format, which the standard `age` tool can also open.
-
-## Phone to phone
-
-The sending phone serves the export once, encrypted with a one-time key, and shows a QR code. The receiving phone scans it and fetches the file. Both phones need to be on the same network or tailnet.
-
-Sending the file any other way and opening it in Ferry works too.
+The list stays in Settings › Backup until it is empty.

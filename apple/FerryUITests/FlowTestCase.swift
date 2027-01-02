@@ -349,7 +349,9 @@ class FlowTestCase: XCTestCase {
             // takes the tap (found 2026-12-28 on an iPad's short sheet).
             var bar = screen.maxY
             if let start = placed(app.buttons["newsync.start"].firstMatch), start != frame { bar = start.minY - 50 }
-            let high = min(screen.minY + screen.height * 0.86, (keys?.minY ?? screen.maxY) - 8, bar)
+            // The strip of a running sync begins at 84 parts of a hundred on
+            // a phone, and takes the press of a row whose middle is behind it.
+            let high = min(screen.minY + screen.height * 0.82, (keys?.minY ?? screen.maxY) - 8, bar)
             if let frame {
                 let comfortable = frame.midY >= low && frame.midY <= high
                 // As far as it goes, or no part of what scrolls: on the

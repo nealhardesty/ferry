@@ -340,7 +340,7 @@ extension LiveCore {
 
 // MARK: Runs
 
-private final class LiveCloneRun: GitCloneRun {
+final class LiveCloneRun: GitCloneRun {
     private let run: RepoCloneRun
     private let events: AsyncStream<Event>
 

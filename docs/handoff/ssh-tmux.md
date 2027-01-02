@@ -6,7 +6,7 @@ by running tmux in SPEC §27. This is the API for both apps, how to test, and wh
 ## The API
 
 ```
-SshSettings.terminal: SshTerminal { Automatic, Mosh, Tmux, Plain }        // in place of `mosh: bool`; what was saved becomes Automatic
+SshSettings.terminal: SshTerminal { Automatic, Mosh, Tmux, Plain }        // in place of `mosh: bool`; a saved `true` is Mosh, `false` Tmux
 Core::open_terminal(connection_id, folder?, start: TerminalStart, size) -> TerminalSession
 TerminalStart { GoOn, InFolder, New, Session { key } }
 Core::terminal_support(connection_id) -> TerminalSupport { shell, mosh, tmux }
@@ -69,5 +69,5 @@ Containers: 11041 (an account for each tmux), 11042 (tmux where Homebrew puts it
 - While megabytes wait to be sent on a slow line, opening a terminal over tmux may take longer than its ten seconds. It is then a plain
   shell, and the quiet line says why.
 - Over mosh there is no scrolling back, and the session ends when the system ends Ferry. mosh with tmux inside would change both.
-- When `master` holds the configuration backup, add one test: a connection with `terminal` and `files` set goes through a backup and back
-  unchanged. Settings travel whole there, so no code should be needed.
+- A connection of 0.13.0 whose switch for mosh was never touched has `false` saved, and so never tries mosh until Automatic is chosen
+  for it. What was saved does not tell "left as it was" from "switched off".

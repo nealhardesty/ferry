@@ -39,7 +39,7 @@ use crate::trigger::{Conditions, Environment, Happening, Triggers, Unmet, unmet}
 use apply::{Applied, Applier, PairStores, Stop};
 pub use ops::{
     ConflictChoice, CreatedSync, ExcludeReport, MergedEntry, Overlap, Presence, merge_listing,
-    overlap,
+    overlap, overlap_of_paths,
 };
 pub use prepare::SKIPPING_UNREADABLE;
 use prepare::{PairSetup, Prepared};
@@ -1537,6 +1537,9 @@ pub(crate) fn unopened(error: &ferry_store::Error) -> (RunResult, &'static str) 
         // SPEC §8.8: not "the server did not answer". The run waits for
         // Tailscale, and says so.
         (RunResult::Waiting, "tailscale_off")
+    } else if error.reason() == Some(ferry_store::Reason::FolderNotPicked) {
+        // SPEC §13: nothing was tried. The run waits for a person.
+        (RunResult::Waiting, "folder_not_picked")
     } else if kind.is_waiting() {
         (RunResult::Waiting, kind.code())
     } else if kind == ErrorKind::Cancelled {

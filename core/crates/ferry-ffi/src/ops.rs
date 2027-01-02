@@ -1002,11 +1002,16 @@ pub(crate) fn store_error(error: &FerryError) -> ferry_store::Error {
     let detail = error.detail();
     let untrusted = detail.code == crate::codes::TLS_UNTRUSTED;
     let tailscale_off = detail.code == crate::codes::TAILSCALE_OFF;
+    let not_picked = detail.code == crate::codes::FOLDER_NOT_PICKED;
     let out = ferry_store::Error::new(
         store_kind(error.kind()),
         detail.message.unwrap_or(detail.code),
     );
-    if untrusted {
+    if not_picked {
+        // A run waits for the person who picks it (SPEC §13).
+        out.with_reason(ferry_store::Reason::FolderNotPicked)
+            .with_retryable(false)
+    } else if untrusted {
         // The one reason the app must still recognise on the way back up
         // (SPEC §8.7).
         out.with_reason(ferry_store::Reason::UntrustedCertificate)

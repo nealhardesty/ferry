@@ -127,6 +127,7 @@ enum SyncWaiting {
         case "tailscale_off": "Tailscale is off"
         case "low_power": "Waiting for Low Power Mode to end"
         case "unreachable": "Waiting for the server to answer"
+        case "folder_not_picked": "Waiting for its folder to be chosen"
         case "out_of_time": "Paused, continues later"
         case "handed_over": "iOS is finishing its transfers"
         case "retry_later": "Waiting to try again"
@@ -144,6 +145,7 @@ enum SyncWaiting {
         return switch code(in: detail) {
         case "locked": "lock"
         case "offline", "unreachable": "wifi.slash"
+        case "folder_not_picked": "folder.badge.questionmark"
         case "not_on_wifi", "wrong_wifi": "wifi.exclamationmark"
         case "not_charging": "battery.25percent"
         case "no_tailscale", "tailscale_off": "network.slash"
@@ -164,6 +166,8 @@ enum SyncWaiting {
         return switch code(in: detail) {
         case "locked": "Unlock the vault and it runs. Nothing is wrong."
         case "offline", "unreachable": "It runs when the other folder can be reached. Nothing is wrong."
+        case "folder_not_picked":
+            "It came from a backup, and one of its folders was not chosen on this device yet. Choose it and the sync runs."
         case "wrong_wifi":
             "It runs on the Wi-Fi networks named in its conditions. A network whose name Ferry cannot read is not one of them."
         case "tailscale_off":

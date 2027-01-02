@@ -90,11 +90,18 @@ pub(crate) fn secret_missing(what: &str) -> FerryError {
 pub(crate) fn settings_of(
     connection: &ferry_db::Connection,
 ) -> Result<ConnectionSettings, FerryError> {
-    let json = connection.settings.clone();
+    settings_from(connection.kind, connection.settings.clone())
+}
+
+/// As [`settings_of`], for settings that are not in the database.
+pub(crate) fn settings_from(
+    kind: DbKind,
+    json: serde_json::Value,
+) -> Result<ConnectionSettings, FerryError> {
     let unreadable = |error: serde_json::Error| {
         FerryError::new(ErrorKind::Corrupt, "connection.settings.unreadable").with_message(error)
     };
-    Ok(match connection.kind {
+    Ok(match kind {
         DbKind::Smb => ConnectionSettings::Smb {
             smb: serde_json::from_value(json).map_err(unreadable)?,
         },

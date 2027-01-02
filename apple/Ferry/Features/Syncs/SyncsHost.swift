@@ -138,6 +138,11 @@ struct SyncsHost: ViewModifier {
                     await session.cameForward()
                     applyLaunchArguments()
                     go(AppRouter.shared.pending)
+                    // A copy of the configuration, when one is due (SPEC
+                    // §13). Beside everything else: nothing waits for it.
+                    if let backups = setup?.backups {
+                        Task(priority: .utility) { await backups.makeIfDue(.opened) }
+                    }
                     #if DEBUG
                         await wakeIfAsked()
                     #endif
@@ -197,6 +202,9 @@ struct SyncsHost: ViewModifier {
             case .connection(let id):
                 model.settingsPath = [.connection(id)]
                 model.showsSettings = true
+            case .restore(let file):
+                model.showsSettings = false
+                setup?.present(.restore(file: file))
             case .unlockVault(let id):
                 setup?.present(.unlock(vaultId: id))
             case .repository(let id):

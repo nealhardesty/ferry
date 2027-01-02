@@ -209,10 +209,12 @@ impl Db {
             forget(tx, &reached(tx, Through::Location(id))?, true, now)?;
             for (folder, root) in folders {
                 tx.execute(
-                    "UPDATE location SET root_path = ?2, updated_at = ?3 WHERE id = ?1",
+                    "UPDATE location SET root_path = ?2, waits_for = NULL, updated_at = ?3 WHERE id = ?1",
                     params![folder, root, now],
                 )?;
             }
+            // A folder from a backup that waited for this (SPEC §13).
+            tx.execute("UPDATE location SET waits_for = NULL WHERE id = ?1", [id])?;
             crate::locations::put_location(tx, id, spec, now)
         })
     }

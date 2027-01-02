@@ -114,6 +114,17 @@ pub struct LocationRecord {
     #[uniffi(default = None)]
     #[serde(default)]
     pub parent_path: Option<String>,
+    /// A device folder that came from a backup and was not picked on this
+    /// device yet (SPEC §13). It has no path, nothing opens it, and the
+    /// syncs it is in wait. [`Core::pick_location_folder`] picks it.
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub waits_to_be_picked: bool,
+    /// For such a folder: where it was on the device the backup is from,
+    /// to help the person find it.
+    #[uniffi(default = None)]
+    #[serde(default)]
+    pub was: Option<String>,
 }
 
 impl From<&ferry_db::Location> for LocationRecord {
@@ -123,7 +134,12 @@ impl From<&ferry_db::Location> for LocationRecord {
             name: location.name.clone(),
             kind: location.kind.into(),
             connection_id: location.connection_id.map(|id| id.0),
-            path: location.root_path.clone(),
+            // Of a folder nobody picked yet there is none to show.
+            path: if location.waits_for.is_some() {
+                String::new()
+            } else {
+                location.root_path.clone()
+            },
             vault_id: location.vault_id.map(|id| id.0),
             has_bookmark: location.bookmark.is_some(),
             abilities: location
@@ -137,6 +153,8 @@ impl From<&ferry_db::Location> for LocationRecord {
             hidden: location.hidden,
             parent_location_id: location.parent_location_id.map(|id| id.0),
             parent_path: location.parent_path.clone(),
+            waits_to_be_picked: location.waits_for.is_some(),
+            was: location.waits_for.clone().filter(|was| !was.is_empty()),
         }
     }
 }
@@ -526,7 +544,7 @@ impl Shared {
 }
 
 /// Checks that a device location's folder is one, making it when asked.
-fn check_device_folder(path: &str, create: bool) -> Result<(), FerryError> {
+pub(crate) fn check_device_folder(path: &str, create: bool) -> Result<(), FerryError> {
     let folder = Path::new(path);
     if !folder.is_absolute() {
         return Err(

@@ -184,6 +184,8 @@ extension LocationRecord {
     /// only Ferry's own folder, or all of a place. `nil` for the rest.
     var deviceCaption: String? {
         guard kind == .device else { return nil }
+        // From a backup: it is nowhere on this device yet.
+        if waitsToBePicked { return String(localized: "Folder not chosen yet") }
         if hasBookmark {
             if WholePlace.iCloudDrive.isTop(path) { return String(localized: "All of iCloud Drive") }
             return nil

@@ -59,6 +59,7 @@ struct ErrorState: View {
     var body: some View {
         // For the button and for the sheet it opens.
         let unlisted = unlisted
+        let unpicked = error.code == BackupCode.notPicked && setup != nil ? locationId : nil
         ContentUnavailableView {
             Label {
                 Text(givesTerminalOnly ? "No Files Here" : title)
@@ -75,7 +76,10 @@ struct ErrorState: View {
                 Button("Choose One Share") { choosesOneShare = true }
                     .buttonStyle(.borderedProminent)
             }
-            if unproven != nil {
+            if let unpicked {
+                ChooseFolderButton(locationId: unpicked, identifier: "list.choose-folder") { retry?() }
+                    .buttonStyle(.borderedProminent)
+            } else if unproven != nil {
                 Button("Compare Fingerprints…") { comparesComputer = true }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("list.compare")
@@ -117,6 +121,7 @@ struct ErrorState: View {
 
     private var symbol: String {
         switch error.kind() {
+        case _ where error.code == BackupCode.notPicked: "folder.badge.questionmark"
         case .unreachable: "wifi.exclamationmark"
         case .auth: "person.crop.circle.badge.exclamationmark"
         case .permission: "hand.raised"

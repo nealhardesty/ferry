@@ -111,6 +111,7 @@ pub(crate) const COMMANDS: &[&Command] = &[
     &cmd::due::COMMAND,
     &cmd::play_url::COMMAND,
     &cmd::settings::COMMAND,
+    &cmd::config::COMMAND,
     &cmd::errors::COMMAND,
     &cmd::completions::COMMAND,
 ];

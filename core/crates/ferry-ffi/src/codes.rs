@@ -65,6 +65,11 @@ pub const TLS_UNTRUSTED: &str = "store.tls.untrusted";
 /// Tailscale.
 pub(crate) const TAILSCALE_OFF: &str = "store.unreachable.tailscale_off";
 
+/// A device folder from a backup that was not picked on this device yet
+/// (SPEC §13). The app answers it with the button that picks it:
+/// `Core::pick_location_folder`.
+pub(crate) const FOLDER_NOT_PICKED: &str = "store.unreachable.folder_not_picked";
+
 /// Every code an item, a transfer or a store error can carry.
 pub(crate) const CODES: &[Code] = &[
     // The kinds.
@@ -155,6 +160,11 @@ pub(crate) const CODES: &[Code] = &[
         "The server's certificate is not trusted.",
     ),
     row("tailscale_off", Family::Reason, "Tailscale is off."),
+    row(
+        "folder_not_picked",
+        Family::Reason,
+        "This folder came from a backup. Pick it on this device first.",
+    ),
     row(
         "share_level",
         Family::Reason,
@@ -1006,7 +1016,7 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 34] = [
+    const REASONS: [Reason; 35] = [
         Reason::HostKeyUnknown,
         Reason::HostKeyChanged,
         Reason::SignInMethod,
@@ -1017,6 +1027,7 @@ mod tests {
         Reason::FilesFailed,
         Reason::NoCommonEncryption,
         Reason::TailscaleOff,
+        Reason::FolderNotPicked,
         Reason::ShareLevel,
         Reason::SharesNotListed,
         Reason::NotAFolder,

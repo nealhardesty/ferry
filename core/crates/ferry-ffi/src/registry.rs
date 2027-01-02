@@ -279,6 +279,14 @@ impl Shared {
                 }
                 return Ok(vault);
             }
+            if location.waits_for.is_some() {
+                return Err(ferry_store::Error::unreachable(
+                    "this folder came from a backup and was not picked on this device yet",
+                )
+                .with_reason(ferry_store::Reason::FolderNotPicked)
+                .with_retryable(false)
+                .into());
+            }
             // SPEC §8.8: a host reached only over Tailscale, with
             // Tailscale off, is not tried. The answer would be a timeout
             // a minute long; this one names the cause.

@@ -60,6 +60,25 @@ fn favourite_at(c: &Sqlite, location: LocationId, path: &str) -> Result<Option<F
     .optional()?)
 }
 
+/// What [`Db::add_favourite`] writes, inside a transaction.
+pub(crate) fn put_favourite(
+    tx: &Sqlite,
+    location: LocationId,
+    path: &str,
+    kind: EntryKind,
+    name: &str,
+    now: UnixMillis,
+) -> Result<()> {
+    tx.prepare_cached(
+        "INSERT INTO favourite (location_id, path, kind, name, position, created_at) \
+         VALUES (?1, ?2, ?3, ?4, (SELECT ifnull(max(position), -1) + 1 FROM favourite), ?5) \
+         ON CONFLICT (location_id, path) DO UPDATE SET name = excluded.name, kind = excluded.kind",
+    )?
+    .execute(params![location, path, kind, name, now])
+    .map_err(|e| Error::from(e).on("favourite"))?;
+    Ok(())
+}
+
 /// Favourites.
 impl Db {
     /// Pins a folder or file at the end of the list. Pinning one that is
@@ -77,13 +96,7 @@ impl Db {
         now: UnixMillis,
     ) -> Result<Favourite> {
         self.write(|tx| {
-            tx.prepare_cached(
-                "INSERT INTO favourite (location_id, path, kind, name, position, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, (SELECT ifnull(max(position), -1) + 1 FROM favourite), ?5) \
-                 ON CONFLICT (location_id, path) DO UPDATE SET name = excluded.name, kind = excluded.kind",
-            )?
-            .execute(params![location, path, kind, name, now])
-            .map_err(|e| Error::from(e).on("favourite"))?;
+            put_favourite(tx, location, path, kind, name, now)?;
             favourite_at(tx, location, path)?.ok_or_else(|| Error::not_found("favourite", path))
         })
     }

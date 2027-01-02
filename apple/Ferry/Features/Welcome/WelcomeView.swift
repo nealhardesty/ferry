@@ -9,6 +9,7 @@ struct WelcomeView: View {
     @State private var model: WelcomeModel
     @State private var picksFolder = false
     @State private var addsConnection = false
+    @State private var restores = false
     @FocusState private var nameFocused: Bool
 
     init(session: SetupSession) {
@@ -49,6 +50,11 @@ struct WelcomeView: View {
         }
         .sheet(isPresented: $addsConnection) {
             AddConnectionView { location in model.added(location) }
+                .environment(setup)
+        }
+        .sheet(isPresented: $restores) {
+            // Everything is set up then: Welcome has nothing left to ask.
+            RestoreView(session: setup) { setup.finishWelcome() }
                 .environment(setup)
         }
         .problemAlert($model.problem)
@@ -160,6 +166,8 @@ struct WelcomeView: View {
             switch model.step {
             case .hello:
                 primary("Get Started", identifier: "welcome.start") { model.next() }
+                Button("Restore from a Backup") { restores = true }
+                    .accessibilityIdentifier("welcome.restore")
             case .name:
                 primary("Continue", identifier: "welcome.name.continue") { Task { await model.saveName() } }
             case .location:

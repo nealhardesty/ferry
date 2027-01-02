@@ -23,7 +23,7 @@ final class SmokeTests: FlowTestCase {
         if inBar.appears(within: 10) {
             tapStill(inBar)
         } else {
-            app.buttons["root.settings"].firstMatch.tap()
+            tapStill(app.buttons["root.settings"].firstMatch)
         }
         let about = app.descendants(matching: .any)["settings.about"].firstMatch
         // About is the last row: below the fold, where a list has no row yet.

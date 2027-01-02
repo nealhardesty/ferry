@@ -122,6 +122,14 @@ fn declared(key: &str) -> Option<&'static Declared> {
     DECLARED.iter().find(|declared| declared.key == key)
 }
 
+/// Whether `key` can take `value`. `None`: there is no such setting.
+pub(crate) fn fits_setting(key: &str, value: &Value) -> Option<bool> {
+    match declared(key) {
+        Some(declared) => Some((declared.fits)(value)),
+        None => key.starts_with(APP_PREFIX).then_some(true),
+    }
+}
+
 fn unknown(key: &str) -> FerryError {
     FerryError::new(ErrorKind::NotFound, "settings.key.unknown")
         .with_message(format!("there is no setting called {key}"))

@@ -21,6 +21,10 @@
     ///                            Ferry again. "UI Test Holder" is the location above it
     ///     -FerrySyncSeed books   a location "UI Test Books" with two PDFs, and nothing
     ///                            remembered of how or where any was read
+    ///     -FerrySyncSeed backup  a sync "UI Test Kept" between a folder inside Ferry's own and
+    ///                            the folder `ScriptedPicks` answers with, for a backup
+    ///     -FerrySyncSeed wiped   no location and no sync: only the two folders, each with a
+    ///                            file the other does not have, as on a new phone
     ///
     /// Nothing here is in a release build, and a person never sets it.
     @MainActor
@@ -89,6 +93,36 @@
                     name: books, connectionId: nil, path: root.path, bookmark: nil, createFolder: true, probe: true))
         }
 
+        static let kept = "UI Test Kept"
+
+        /// What a phone has before it is backed up, and what the next one
+        /// finds: two folders whose files differ.
+        private static func seedBackup(core: any CoreClient, documents: URL, wiped: Bool) async throws {
+            let files = FileManager.default
+            let root = documents.appendingPathComponent("ferry-ui-backup")
+            let picked = ScriptedPicks.picked
+            for folder in [root, picked] + (wiped ? [] : [ScriptedPicks.backups]) { try? files.removeItem(at: folder) }
+            for (folder, name) in [(root, "Only in Ferry"), (picked, "Only in Picked")] {
+                try files.createDirectory(at: folder, withIntermediateDirectories: true)
+                for name in ["Both", name] {
+                    try Data("\(name), written for a test.\n".utf8).write(
+                        to: folder.appendingPathComponent("\(name).txt"))
+                }
+            }
+            try files.createDirectory(at: ScriptedPicks.backups, withIntermediateDirectories: true)
+            guard !wiped else { return }
+            let hub = try await core.addLocation(
+                draft: LocationDraft(
+                    name: from, connectionId: nil, path: root.path, bookmark: nil, createFolder: true, probe: true))
+            let target = try await core.addLocation(
+                draft: LocationDraft(
+                    name: to, connectionId: nil, path: picked.path, bookmark: Data(picked.path.utf8),
+                    createFolder: false, probe: true))
+            _ = try await core.addSync(
+                draft: newSyncDraft(
+                    name: kept, hubLocationId: hub.id, targetLocationIds: [target.id], mode: .twoWay))
+        }
+
         static func apply(core: any CoreClient) async {
             guard !applied, let step = UserDefaults.standard.string(forKey: "FerrySyncSeed") else { return }
             applied = true
@@ -139,6 +173,8 @@
                     }
                 case "vault":
                     try await seedVault(core: core, documents: documents)
+                case "backup", "wiped":
+                    try await seedBackup(core: core, documents: documents, wiped: step == "wiped")
                 case "books":
                     try await seedBooks(core: core, documents: documents)
                 case "thin":

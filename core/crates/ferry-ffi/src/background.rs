@@ -346,6 +346,10 @@ type Sorted = (Vec<(Looked, RunTrigger)>, Vec<DueWaiting>);
 /// reach (SPEC §8.8, §16.3).
 const TAILSCALE_OFF: &str = "tailscale_off";
 
+/// The waiting reason of a side that came from a backup and was not picked
+/// on this device yet (SPEC §13).
+const FOLDER_NOT_PICKED: &str = "folder_not_picked";
+
 /// Whether a run's wait already says `held`: the code itself, or the code
 /// with the side it was met on (`tailscale_off:target`).
 fn said(last_wait: Option<&str>, held: &str) -> bool {
@@ -483,6 +487,18 @@ impl Shared {
                 .contains(&crate::backends::Tailnet::Only)
                 .then_some(TAILSCALE_OFF)
         });
+        // And so does a folder from a backup that nobody picked yet
+        // (SPEC §13), before anything else: nothing else helps.
+        let not_picked = sides.iter().any(|side| {
+            self.db
+                .location(*side)
+                .is_ok_and(|location| location.waits_for.is_some())
+        });
+        let held = if not_picked {
+            Some(FOLDER_NOT_PICKED)
+        } else {
+            held
+        };
         let capable = sides.iter().all(|side| self.reachable_unattended(*side));
         let remote = sides.iter().any(|side| {
             self.db

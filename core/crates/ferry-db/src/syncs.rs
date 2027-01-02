@@ -283,7 +283,7 @@ pub(crate) fn discard_snapshot(c: &Sqlite, pair: PairId) -> Result<()> {
     Ok(())
 }
 
-fn insert_pair(
+pub(crate) fn insert_pair(
     c: &Sqlite,
     sync: SyncId,
     hub: LocationId,
@@ -304,6 +304,38 @@ fn insert_pair(
     .execute(params![sync, target, now])
     .map_err(|e| Error::from(e).on("sync_pair"))?;
     Ok(PairId(c.last_insert_rowid()))
+}
+
+/// Adds a sync without its targets, at the end of the list.
+pub(crate) fn insert_sync(tx: &Sqlite, spec: &SyncSpec, now: UnixMillis) -> Result<SyncId> {
+    tx.execute(
+        "INSERT INTO sync (name, hub_location_id, mode, conflict_rule, triggers, conditions, filter_text, \
+         include_git, max_file_size, oldest_modified, mobile_max_size, guard_percent, trash_days, use_trash, \
+         enabled, review_first_run, needs_preview, position, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?17, 0, \
+         (SELECT ifnull(max(position), -1) + 1 FROM sync), ?16, ?16)",
+        params![
+            spec.name,
+            spec.hub_location_id,
+            spec.mode,
+            spec.conflict_rule,
+            AsJson(&spec.triggers),
+            spec.conditions.as_ref().map(AsJson),
+            spec.filter_text,
+            spec.include_git,
+            opt_int(spec.max_file_size)?,
+            spec.oldest_modified,
+            opt_int(spec.mobile_max_size)?,
+            spec.guard_percent,
+            spec.trash_days,
+            spec.use_trash,
+            spec.enabled,
+            now,
+            spec.review_first_run
+        ],
+    )
+    .map_err(|e| Error::from(e).on("sync"))?;
+    Ok(SyncId(tx.last_insert_rowid()))
 }
 
 /// One row of the Syncs screen: a sync with everything its row shows.
@@ -343,34 +375,7 @@ impl Db {
             return Err(Error::Invalid("a sync needs at least one target"));
         }
         self.write(|tx| {
-            tx.execute(
-                "INSERT INTO sync (name, hub_location_id, mode, conflict_rule, triggers, conditions, filter_text, \
-                 include_git, max_file_size, oldest_modified, mobile_max_size, guard_percent, trash_days, use_trash, \
-                 enabled, review_first_run, needs_preview, position, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?17, 0, \
-                 (SELECT ifnull(max(position), -1) + 1 FROM sync), ?16, ?16)",
-                params![
-                    spec.name,
-                    spec.hub_location_id,
-                    spec.mode,
-                    spec.conflict_rule,
-                    AsJson(&spec.triggers),
-                    spec.conditions.as_ref().map(AsJson),
-                    spec.filter_text,
-                    spec.include_git,
-                    opt_int(spec.max_file_size)?,
-                    spec.oldest_modified,
-                    opt_int(spec.mobile_max_size)?,
-                    spec.guard_percent,
-                    spec.trash_days,
-                    spec.use_trash,
-                    spec.enabled,
-                    now,
-                    spec.review_first_run
-                ],
-            )
-            .map_err(|e| Error::from(e).on("sync"))?;
-            let id = SyncId(tx.last_insert_rowid());
+            let id = insert_sync(tx, spec, now)?;
             for target in targets {
                 insert_pair(tx, id, spec.hub_location_id, *target, now)?;
             }

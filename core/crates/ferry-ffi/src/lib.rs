@@ -53,6 +53,7 @@ mod abilities;
 mod accounts;
 mod backends;
 mod background;
+mod backup;
 mod build_info;
 mod cloud;
 mod codes;
@@ -102,6 +103,11 @@ pub use crate::backends::BackendInfo;
 pub use crate::background::{
     DueRan, DueReport, DueRequest, DueRun, DueWaiting, NoticeKind, NoticeRecord, StandingState,
     SyncStanding, WakeKind,
+};
+pub use crate::backup::{
+    BackupAsked, BackupAskedKind, BackupContents, BackupFile, BackupItem, BackupItemKind,
+    BackupOptions, BackupPassphrase, BackupRestored, BackupStanding, BackupStatus, BackupWritten,
+    RestoredRepository,
 };
 pub use crate::build_info::{BuildInfo, build_info};
 pub use crate::cloud::{

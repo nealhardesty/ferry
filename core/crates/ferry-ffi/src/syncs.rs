@@ -310,6 +310,47 @@ fn spec_of(draft: SyncDraft) -> Result<ferry_db::SyncSpec, FerryError> {
     Ok(spec)
 }
 
+/// What a sync in a backup comes to (SPEC §13), checked as one that was
+/// just set up. Its first folder is not known here.
+pub(crate) fn spec_from_backup(
+    sync: &ferry_backup::Sync,
+) -> Result<ferry_db::SyncSpec, FerryError> {
+    let unknown = || {
+        FerryError::new(ErrorKind::Unsupported, "backup.item.unknown-kind")
+            .with_message("this sync has something in it that is not known here")
+    };
+    let triggers = Triggers::from_json(&sync.triggers).map_err(|_| unknown())?;
+    let conditions = sync
+        .conditions
+        .as_ref()
+        .map(Conditions::from_json)
+        .transpose()
+        .map_err(|_| unknown())?;
+    spec_of(SyncDraft {
+        name: sync.name.clone(),
+        hub_location_id: 0,
+        target_location_ids: Vec::new(),
+        mode: ferry_db::SyncMode::parse(&sync.mode)
+            .ok_or_else(unknown)?
+            .into(),
+        conflict_rule: ferry_db::ConflictRule::parse(&sync.conflict_rule)
+            .ok_or_else(unknown)?
+            .into(),
+        triggers: triggers.0.into_iter().map(Into::into).collect(),
+        conditions: conditions.map(Into::into),
+        filter_text: sync.filter.clone(),
+        include_git: sync.include_git,
+        max_file_size: sync.max_file_size,
+        oldest_modified_ms: sync.oldest_modified_ms,
+        mobile_max_size: sync.mobile_max_size,
+        guard_percent: sync.guard_percent,
+        trash_days: sync.trash_days,
+        use_trash: sync.use_trash,
+        enabled: false,
+        review_first_run: sync.review_first_run,
+    })
+}
+
 /// A sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct SyncRecord {

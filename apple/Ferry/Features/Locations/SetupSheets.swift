@@ -76,6 +76,8 @@ struct SetupSheets: ViewModifier {
             SheetStack { PlacesView() }
         case .signIn(let connectionId):
             ConnectionSignInSheet(connectionId: connectionId)
+        case .restore(let file):
+            RestoreView(session: setup, file: file)
         case .driveSetup:
             SheetStack {
                 DriveSetupView(session: setup) { location in
