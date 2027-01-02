@@ -235,6 +235,7 @@ private fun rememberFoundDeeds(
                     { nav.navigate(UnlockVaultRoute(locationId, item.path, item.path)) },
                 )
             },
+            onSkip = { out -> ferry.skip(item, out) },
             ticked = null,
             onShare = { share(listOf(item)) },
             onOpenSource = item.source?.let { { opener(item) } },

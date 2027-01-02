@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Carried
+import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Thumbnails
 import com.roadwaffle.ferry.ui.common.PointedMenu
 import com.roadwaffle.ferry.ui.common.Row
@@ -289,6 +290,19 @@ internal val IconSize.side: Dp
             IconSize.MEDIUM -> 104.dp
             IconSize.LARGE -> 148.dp
         }
+
+/** Leaves something out of its syncs, or takes it back in; the questions stand over every screen. */
+internal fun Ferry.skip(
+    item: BrowseItem,
+    out: Boolean,
+) {
+    val isFolder = item.kind == ItemKind.FOLDER
+    if (out) {
+        skips.start(item.locationId, item.path, isFolder)
+    } else {
+        skips.again(item.locationId, item.path, isFolder)
+    }
+}
 
 @Composable
 internal fun BoxScope.ItemMenu(

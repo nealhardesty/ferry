@@ -1342,6 +1342,8 @@ When a vault locks, its listings, thumbnails and loopback addresses go at once, 
 
 **Reading counts as use.** The core counts what is asked of the vault, and a file that has been opened asks for nothing more. So while a viewer shows a file of a vault, the app tells the core that it is in use, by asking for the file's details: `stat` reaches the vault each time and is answered from nothing kept. It does so when the person does something in the viewer (a touch, a page turned, a key, text typed, VoiceOver's focus moved) while a film or a sound plays, and while a document is read aloud or scrolls by itself; at most once a minute, or once in a tenth of the vault's time where that is shorter. A page that lies open untouched is not in use: the vault locks, and the page goes.
 
+**A vault that a sync opened, on Android (2027-01-02).** One that a sync opened with its kept password is open for that sync alone. For a person it is locked: nothing in it is shown or read until they open it. It is locked as soon as no run, copy or change uses it. After a new start of Ferry nobody has opened anything. What a person opened also closes after the vault's time without use by a person; syncs do not count.
+
 ### 10.6 In the app
 
 - A vault appears in Locations with a lock. Unlocking asks for the password once; it can then be kept in the Keychain behind Face ID.

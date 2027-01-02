@@ -311,14 +311,7 @@ fun FolderScreen(
                 { onMirror(item.path) },
             )
         },
-        onSkip = { out ->
-            val isFolder = item.kind == ItemKind.FOLDER
-            if (out) {
-                ferry.skips.start(locationId, item.path, isFolder)
-            } else {
-                ferry.skips.again(locationId, item.path, isFolder)
-            }
-        },
+        onSkip = { out -> ferry.skip(item, out) },
         ticked = if (deep) null else selected?.let { item.path in it },
         onShare = { share(listOf(item)) },
         onOpenSource =

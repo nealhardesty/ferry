@@ -25,6 +25,7 @@ stand for several there; keep the two in agreement.
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
 | Help: a link from a page to a screen of Ferry, a page that opens at the words that were searched for, and a test that every button a page names is in the app | SPEC §22.5, "On Android"; `HelpPagesTest.kt` | Android, 2027-01-01 | Open, later |
 | The preview of a sync calls a fault a wait: for a folder that is gone, `PairPlan.waiting` holds an error's code (`not_found: …`), and `PlanPreviewView.swift` gives it to `SyncWaiting.words`, which says "Waiting until it can run" | [syncs-catch-up.md](syncs-catch-up.md), "For the Mac" | Android, 2027-01-02, read in the code | Open, small |
+| A vault that a sync opened with its kept password is locked for a person, and Lock pressed with its folder on the screen holds. Today whoever opens Ferry next finds it open, with no Face ID | SPEC §10.5; [syncs-catch-up.md](syncs-catch-up.md), "For the Mac". Best in the core | Android, 2027-01-02, read in the code | Open. **A fault of privacy** |
 | A test that fails because Tailscale is off says so in the form | SPEC §8.8 | Android, 2027-01-02 | To be checked first |
 | The question for the local network is not asked for a sync with a vault whose files are on the device itself | `areOffLocalNetwork` in `runtime/Places.kt` | Android, 2027-01-02 | To be checked first |
 
