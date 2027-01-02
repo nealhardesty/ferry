@@ -123,6 +123,17 @@ pub fn usual_when() -> Vec<SyncTrigger> {
     ]
 }
 
+/// When a repository in the file syncs: once it has been left alone for half
+/// a minute, or every pause in writing would be a commit, and every 15
+/// minutes for what the server has.
+#[must_use]
+pub fn usual_repository_when() -> Vec<SyncTrigger> {
+    vec![
+        SyncTrigger::OnChange { delay_secs: 30 },
+        SyncTrigger::Every { minutes: 15 },
+    ]
+}
+
 impl Sync {
     /// A sync of these folders that says nothing else.
     #[must_use]
@@ -155,8 +166,7 @@ impl Sync {
     }
 }
 
-/// `[repository.NAME]`: read and checked, and not followed yet (ROADMAP
-/// §4.4, step 6).
+/// `[repository.NAME]` (SPEC §28.7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
     /// Its folder.
@@ -248,7 +258,7 @@ impl Setup {
                     Setting::unless(
                         "when",
                         words_of(&repository.when),
-                        repository.when == usual_when(),
+                        repository.when == usual_repository_when(),
                     ),
                 ]
             }),
@@ -502,7 +512,9 @@ fn word<T: PartialEq>(words: &[(&'static str, T)], value: T) -> &'static str {
         .map_or("", |(word, _)| word)
 }
 
-fn words_of(when: &[SyncTrigger]) -> Vec<String> {
+/// The entries of `when`, as the file has them.
+#[must_use]
+pub fn words_of(when: &[SyncTrigger]) -> Vec<String> {
     when.iter()
         .map(|trigger| match trigger {
             SyncTrigger::Manual => "by hand".to_owned(),
@@ -518,7 +530,11 @@ fn words_of(when: &[SyncTrigger]) -> Vec<String> {
 }
 
 /// Reads one entry of `when`.
-pub(crate) fn trigger_of(text: &str) -> Result<SyncTrigger, String> {
+///
+/// # Errors
+///
+/// Says how it is written.
+pub fn trigger_of(text: &str) -> Result<SyncTrigger, String> {
     let bad = || {
         Err(format!(
             "\"{text}\" is not a time to sync: write \"change\", \"every 15 minutes\", \

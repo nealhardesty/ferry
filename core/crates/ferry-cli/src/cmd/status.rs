@@ -149,7 +149,8 @@ fn would_start(app: &App) -> Vec<String> {
         .map(|setup| {
             let here = |sync: &ferry_config::Sync| sync.enabled && sync.is_for(&place.computer);
             let syncs = setup.syncs.iter().filter(|(_, sync)| here(sync));
-            syncs.map(|(name, _)| name.clone()).collect()
+            let syncs = syncs.map(|(name, _)| name.clone());
+            syncs.chain(setup.repositories.keys().cloned()).collect()
         })
         .unwrap_or_default()
 }
@@ -172,12 +173,23 @@ fn group(sync: &SyncState) -> Group {
     }
 }
 
+/// Whether nobody is needed for it.
+fn by_itself(trigger: &SyncTrigger) -> bool {
+    !matches!(
+        trigger,
+        SyncTrigger::Manual | SyncTrigger::OnOpen | SyncTrigger::Automation
+    )
+}
+
 async fn read(app: &App, core: &Core, known: &Known) -> Result<Status, Failure> {
     let syncs = ferry_daemon::state::read(core, known).await?;
     let setup = Setup::of(app);
-    let repositories: Vec<Repository> = core
-        .repos()
-        .await?
+    let repos = core.repos().await?;
+    let mut wants_daemon = false;
+    for repo in &repos {
+        wants_daemon |= core.repo_when(repo.id)?.iter().any(by_itself);
+    }
+    let repositories: Vec<Repository> = repos
         .into_iter()
         .filter_map(|repo| {
             let code = repo.attention?;
@@ -189,13 +201,7 @@ async fn read(app: &App, core: &Core, known: &Known) -> Result<Status, Failure> 
         })
         .collect();
     let count = |wanted: Group| syncs.iter().filter(|sync| group(sync) == wanted).count();
-    let by_itself = |trigger: &SyncTrigger| {
-        !matches!(
-            trigger,
-            SyncTrigger::Manual | SyncTrigger::OnOpen | SyncTrigger::Automation
-        )
-    };
-    let wants_daemon = core.syncs().await?.iter().any(|sync| {
+    wants_daemon |= core.syncs().await?.iter().any(|sync| {
         let settings = &sync.sync.settings;
         settings.enabled && settings.triggers.iter().any(by_itself)
     });

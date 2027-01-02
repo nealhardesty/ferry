@@ -130,6 +130,7 @@ impl Shared {
             .flatten()
             .map(|name| name.trim().to_owned())
             .filter(|name| !name.is_empty())
+            .or_else(|| locked(&self.git.called).clone())
             .unwrap_or_else(|| "Ferry".to_owned())
     }
 
@@ -739,7 +740,14 @@ impl Shared {
         let mut due = Vec::new();
         for repo in self.db.repos().unwrap_or_default() {
             let id = repo.id.0;
-            if self.git.is_running(id) || !self.repo_reachable(&repo, in_background) {
+            // Its disk is not plugged in.
+            let away = self
+                .background
+                .away
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(&repo.location_id.0);
+            if away || self.git.is_running(id) || !self.repo_reachable(&repo, in_background) {
                 continue;
             }
             let fires = Self::repo_schedules(&repo)

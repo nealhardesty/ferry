@@ -240,16 +240,18 @@ pub(crate) fn sides(sync: &SyncOverview) -> impl Iterator<Item = i64> + '_ {
         .chain(others.map(|target| target.location_id))
 }
 
+/// Whether nothing happens at this by itself.
+fn needs_somebody(when: &SyncTrigger) -> bool {
+    matches!(
+        when,
+        SyncTrigger::Manual | SyncTrigger::OnOpen | SyncTrigger::Automation
+    )
+}
+
 /// Whether a sync is switched on and has a trigger that needs nobody.
 fn runs_by_itself(sync: &SyncOverview) -> bool {
     let settings = &sync.sync.settings;
-    let needs_nobody = |when: &SyncTrigger| {
-        !matches!(
-            when,
-            SyncTrigger::Manual | SyncTrigger::OnOpen | SyncTrigger::Automation
-        )
-    };
-    settings.enabled && settings.triggers.iter().any(needs_nobody)
+    settings.enabled && !settings.triggers.iter().all(needs_somebody)
 }
 
 impl ByItself {
@@ -424,7 +426,14 @@ impl ByItself {
                 (_, next) => next,
             }
         });
-        Ok(times.chain(pauses.next_end()).min())
+        let mut repositories = None;
+        if pauses.all.is_none() {
+            // What changed while nobody watched is looked for once.
+            let look = setup || jumped || !back.is_empty();
+            self.core.start_due_repos(look).await?;
+            repositories = self.core.next_repo_look();
+        }
+        Ok(times.chain(pauses.next_end()).chain(repositories).min())
     }
 
     /// The locations in a vault that no sync could open at the last look,
@@ -550,6 +559,28 @@ impl ByItself {
                 by_name,
                 changes: watched.contains(&id),
             });
+        }
+        for repo in self.core.repos().await? {
+            let when = self.core.repo_when(repo.id)?;
+            if when.iter().all(needs_somebody) {
+                continue;
+            }
+            let changes = when
+                .iter()
+                .any(|when| matches!(when, SyncTrigger::OnChange { .. }));
+            // It may be a folder of a sync too.
+            let known = wanted
+                .iter_mut()
+                .find(|known| known.location == repo.location_id);
+            match known {
+                Some(known) => known.changes |= changes,
+                None => wanted.push(Wanted {
+                    location: repo.location_id,
+                    folder: PathBuf::from(&repo.path),
+                    by_name: true,
+                    changes,
+                }),
+            }
         }
         let mut wants = Wants::default();
         for sync in on {

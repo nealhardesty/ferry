@@ -596,6 +596,13 @@ impl Form {
             Field::new("name", "Name", Text, "What to call it.")
                 .usual(&name)
                 .must(),
+            Field::new(
+                "when",
+                "When",
+                Takes::List,
+                "change after 30 seconds, every 15 minutes, 02:00, by hand: several with commas.",
+            )
+            .usual(&shown(&repo["when"])),
             Field::new("url", "Address", Text, "The one it syncs with.").usual(&text("remote_url")),
             Field::new(
                 "author",

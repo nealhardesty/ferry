@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use ferry_ffi::{
-    CompareStatus, DiffLineKind, Event, EventListener, RepoAutoSync, RepoChangeKind,
-    RepoCloneRequest, RepoDiffHunk, RepoDiffScope, RepoHistoryRequest, RepoPhase, RepoProgress,
-    RepoPullMode, RepoRecord, RepoRun, RepoRunKind, RepoRunReport, RepoRunResult, RepoSettings,
-    RepoSignIn,
+    CompareStatus, DiffLineKind, Event, EventListener, RepoChangeKind, RepoCloneRequest,
+    RepoDiffHunk, RepoDiffScope, RepoHistoryRequest, RepoPhase, RepoProgress, RepoPullMode,
+    RepoRecord, RepoRun, RepoRunKind, RepoRunReport, RepoRunResult, RepoSettings, RepoSignIn,
+    SyncTrigger,
 };
+use serde::Serialize;
+
+use ferry_config::Kind;
 
 use crate::app::{App, ENV_ACCOUNT_TOKEN};
 use crate::args::{Args, Flag};
@@ -58,9 +61,9 @@ const SET: &[Flag] = &[
     Flag::value("url", "URL", "the address it syncs with"),
     Flag::value("name", "NAME", "what to call it"),
     Flag::value(
-        "auto",
+        "when",
         "WHEN",
-        "sync by itself: off, change[:SECONDS], every:MINUTES or daily:HH:MM",
+        "sync by itself, as in the setup file: 'change after 30 seconds, every hour', '02:00', 'by hand'",
     ),
     Flag::value(
         "author",
@@ -120,6 +123,8 @@ pub(crate) const COMMAND: Command = Command {
             overwrites the server's history. On a conflict nothing is changed and nothing\n\
             pushed, and the exit status is that of a sync that needs a look;\n\
             'push-to-new-branch' is the way out.\n\n\
+            With the daemon running it does that by itself: 'repo set NAME --when\n\
+            \"change after 30 seconds, every 15 minutes\"'.\n\n\
             With --user, the token is read from FERRY_ACCOUNT_TOKEN, from standard input\n\
             with --password-stdin, or asked for. It is kept in the secret store, never in\n\
             the repository.",
@@ -337,14 +342,27 @@ impl EventListener for Watch {
 
 async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
-    let repos = app.core().await?.repos().await?;
+    let core = app.core().await?;
+    let mut repos = Vec::new();
+    for repo in core.repos().await? {
+        let when = core.repo_when(repo.id)?;
+        let when = if when.is_empty() {
+            vec![SyncTrigger::Manual]
+        } else {
+            when
+        };
+        repos.push(Listed {
+            repo,
+            when: ferry_config::words_of(&when),
+        });
+    }
     app.out.result(&repos, |repos| {
         if repos.is_empty() {
             return "no repositories".to_owned();
         }
         let rows: Vec<Vec<String>> = repos
             .iter()
-            .map(|repo| {
+            .map(|Listed { repo, when }| {
                 vec![
                     repo.id.to_string(),
                     repo.name.clone(),
@@ -354,13 +372,16 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
                         (None, Some(at)) => format!("synced {}", out::time(at)),
                         (None, None) => "never synced".to_owned(),
                     },
+                    when.join(", "),
                     repo.remote_url.clone().unwrap_or_default(),
                     repo.path.clone(),
                 ]
             })
             .collect();
         out::table(
-            &["ID>", "NAME", "BRANCH", "STATE", "ADDRESS", "FOLDER"],
+            &[
+                "ID>", "NAME", "BRANCH", "STATE", "SYNCS", "ADDRESS", "FOLDER",
+            ],
             &rows,
         )
     });
@@ -408,7 +429,8 @@ async fn clone(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let repo = app.ended(run).await;
     watching.cancel();
     app.out.progress_done();
-    app.out.result(&repo?, |repo| {
+    let repo = write_down(&app, repo?).await?;
+    app.out.result(&repo, |repo| {
         format!("cloned \"{}\" (#{}) into {}", repo.name, repo.id, repo.path)
     });
     Ok(())
@@ -451,38 +473,63 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let sign_in = sign_in(&app, &args).await?.unwrap_or(RepoSignIn::None);
     let core = app.core().await?;
     let repo = core.add_repo(location_id, path, sign_in).await?;
+    let repo = name_after_folder(&app, repo).await?;
+    let repo = write_down(&app, repo).await?;
     app.out.result(&repo, |repo| {
-        format!("added \"{}\" (#{})", repo.name, repo.id)
+        format!(
+            "added \"{0}\" (#{1})\nIt syncs when you say so. By itself: 'ferry repo set \"{0}\" \
+             --when \"change after 30 seconds, every 15 minutes\"'",
+            repo.name, repo.id
+        )
     });
     Ok(())
 }
 
-fn auto(text: &str) -> Result<RepoAutoSync, Failure> {
-    let wrong = || {
-        Failure::usage(format!(
-            "--auto {text}: off, change[:SECONDS], every:MINUTES, daily:HH:MM"
-        ))
+/// The times at which a repository syncs, as the setup file writes them.
+fn times(text: &str) -> Result<Vec<SyncTrigger>, Failure> {
+    let line = ferry_config::line_typed(&format!("when={text}")).map_err(Failure::usage)?;
+    let Some(ferry_config::Value::List(times)) = line.1 else {
+        return Err(Failure::usage("--when needs a time, or 'by hand'"));
     };
-    let (word, rest) = text
-        .split_once(':')
-        .map_or((text, None), |(a, b)| (a, Some(b)));
-    match (word, rest) {
-        ("off", None) => Ok(RepoAutoSync::Off),
-        ("change", rest) => Ok(RepoAutoSync::OnChange {
-            delay_secs: rest.unwrap_or("30").parse().map_err(|_| wrong())?,
-        }),
-        ("every", Some(minutes)) => Ok(RepoAutoSync::Every {
-            minutes: minutes.parse().map_err(|_| wrong())?,
-        }),
-        ("daily", Some(at)) => {
-            let (hour, minute) = at.split_once(':').ok_or_else(wrong)?;
-            Ok(RepoAutoSync::Daily {
-                hour: hour.parse().map_err(|_| wrong())?,
-                minute: minute.parse().map_err(|_| wrong())?,
-            })
-        }
-        _ => Err(wrong()),
+    times
+        .iter()
+        .map(|time| ferry_config::trigger_of(time).map_err(Failure::usage))
+        .collect()
+}
+
+/// A repository with the times at which it syncs by itself.
+#[derive(Serialize)]
+struct Listed {
+    #[serde(flatten)]
+    repo: RepoRecord,
+    when: Vec<String>,
+}
+
+/// Writes a repository that is new into the setup file, under a name that
+/// fits there. It syncs when somebody says so, until it is given a time.
+async fn write_down(app: &App, repo: RepoRecord) -> Result<RepoRecord, Failure> {
+    let core = app.core().await?;
+    let change = app.changes_setup().await?;
+    app.record(change).await?;
+    Ok(core.repo(repo.id).await?)
+}
+
+/// Gives a repository that is called after its whole path its folder's name.
+async fn name_after_folder(app: &App, repo: RepoRecord) -> Result<RepoRecord, Failure> {
+    if !repo.name.starts_with(['/', '~']) {
+        return Ok(repo);
     }
+    let folder = std::path::Path::new(&repo.path).file_name();
+    let folder = folder.map_or("repository".into(), |name| name.to_string_lossy());
+    let core = app.core().await?;
+    let settings = RepoSettings {
+        name: folder.into_owned(),
+        auto_sync: repo.auto_sync.clone(),
+        author_name: repo.author_name.clone(),
+        author_email: repo.author_email.clone(),
+        commit_message: repo.commit_message.clone(),
+    };
+    Ok(core.update_repo(repo.id, settings).await?)
 }
 
 async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
@@ -491,13 +538,22 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     if args.has("pin") && args.has("no-pin") {
         return Err(Failure::usage("give --pin or --no-pin, not both"));
     }
-    let auto_sync = args.value("auto").map(auto).transpose()?;
+    let when = args.value("when").map(times).transpose()?;
+    if let Some(name) = args.value("name").filter(|name| *name != repo.name) {
+        app.is_free(Kind::Repository, name).await?;
+    }
     let sign_in = match sign_in(&app, &args).await? {
         Some(_) if args.has("signed-out") => {
             return Err(Failure::usage("--signed-out does not go with a sign-in"));
         }
         None if args.has("signed-out") => Some(RepoSignIn::None),
         given => given,
+    };
+    let change = app.changes_setup().await?;
+    // Settings know one time only.
+    let when = match when {
+        Some(when) => when,
+        None => core.repo_when(repo.id)?,
     };
     // The address first: another server drops the sign-in and the pin.
     if let Some(url) = args.value("url") {
@@ -515,20 +571,29 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let given = |name: &str, now: Option<String>| args.value(name).map(str::to_owned).or(now);
     let settings = RepoSettings {
         name: given("name", Some(repo.name.clone())).unwrap_or_default(),
-        auto_sync: auto_sync.unwrap_or_else(|| repo.auto_sync.clone()),
+        auto_sync: repo.auto_sync.clone(),
         author_name: given("author", repo.author_name.clone()),
         author_email: given("email", repo.author_email.clone()),
         commit_message: given("commit-message", repo.commit_message.clone()),
     };
     let repo = core.update_repo(repo.id, settings).await?;
+    core.set_repo_when(repo.id, when)?;
+    app.record(change).await?;
     app.out
         .result(&repo, |repo| format!("changed \"{}\"", repo.name));
     Ok(())
 }
 
 async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
-    let repo = only_repo(&app, &mut args).await?;
+    let text = args.next("<repo>")?;
+    args.done()?;
+    if app.removes_waiting(Kind::Repository, &text).await? {
+        return Ok(());
+    }
+    let repo = app.repo(&text).await?;
+    let change = app.changes_setup().await?;
     app.core().await?.remove_repo(repo.id).await?;
+    app.record(change).await?;
     app.out.result(&repo, |repo| {
         format!(
             "Ferry no longer looks after \"{}\"; its files are still in {}",
@@ -1000,28 +1065,16 @@ mod tests {
 
     #[test]
     fn when_to_sync_is_read() {
-        assert_eq!(auto("off").unwrap(), RepoAutoSync::Off);
+        assert_eq!(times("by hand").unwrap(), [SyncTrigger::Manual]);
         assert_eq!(
-            auto("change").unwrap(),
-            RepoAutoSync::OnChange { delay_secs: 30 }
+            times("change, every 30 minutes").unwrap(),
+            [
+                SyncTrigger::OnChange { delay_secs: 5 },
+                SyncTrigger::Every { minutes: 30 }
+            ]
         );
-        assert_eq!(
-            auto("change:5").unwrap(),
-            RepoAutoSync::OnChange { delay_secs: 5 }
-        );
-        assert_eq!(
-            auto("every:60").unwrap(),
-            RepoAutoSync::Every { minutes: 60 }
-        );
-        assert_eq!(
-            auto("daily:03:30").unwrap(),
-            RepoAutoSync::Daily {
-                hour: 3,
-                minute: 30
-            }
-        );
-        for wrong in ["", "on", "off:1", "every", "every:x", "daily:3"] {
-            assert!(auto(wrong).is_err(), "{wrong}");
+        for wrong in ["on", "every", "every x minutes", "25:00", "change, soon"] {
+            assert!(times(wrong).is_err(), "{wrong}");
         }
     }
 }

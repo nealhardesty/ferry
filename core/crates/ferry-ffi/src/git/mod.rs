@@ -92,6 +92,13 @@ fn info() -> GitHubSignInInfo {
 
 /// What only Ferry on a computer needs (SPEC §28.7). Not exported.
 impl Core {
+    /// What to call this computer in a commit's message, unless a setting
+    /// says something else.
+    #[doc(hidden)]
+    pub fn call_this_computer(&self, name: &str) {
+        *state::locked(&self.shared.git.called) = Some(name.to_owned());
+    }
+
     /// When a repository syncs by itself.
     ///
     /// # Errors

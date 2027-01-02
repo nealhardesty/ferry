@@ -55,7 +55,7 @@ pub(crate) const COMMAND: Command = Command {
         ),
         action!(
             "set",
-            "<connection|location|sync> <name> <key>=<value> […]",
+            "<connection|location|sync|repository> <name> <key>=<value> […]",
             "write lines into an entry, or a new entry, and use it; <key>= takes a line out",
             SET,
             set
@@ -416,11 +416,17 @@ async fn make_folders(app: &App, name: &str, lines: &[(String, Option<Value>)]) 
 }
 
 async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
-    let usage = || Failure::usage("what of? connection, location or sync");
-    let word = args.next("<connection|location|sync>")?;
-    // A vault and a repository are made by their own commands, which make
-    // or find what is in the folder.
-    let kind = [Kind::Connection, Kind::Location, Kind::Sync]
+    let usage = || Failure::usage("what of? connection, location, sync or repository");
+    let word = args.next("<connection|location|sync|repository>")?;
+    // A vault is made by its own commands, which make or find what is in the
+    // folder.
+    let kinds = [
+        Kind::Connection,
+        Kind::Location,
+        Kind::Sync,
+        Kind::Repository,
+    ];
+    let kind = kinds
         .into_iter()
         .find(|kind| kind.word() == word)
         .ok_or_else(usage)?;

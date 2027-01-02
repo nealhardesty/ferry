@@ -540,6 +540,7 @@ impl App {
         {
             core.set_setting_int(LOCK_AFTER.to_owned(), 0).await?;
         }
+        core.call_this_computer(&self.setup.place().computer);
         let core = Arc::clone(self.core.get_or_init(|| core));
         self.follow_setup(&core).await;
         Ok(core)
@@ -625,7 +626,8 @@ impl App {
             }
             Kind::Connection => core.connections().await?.iter().any(|c| c.name == name),
             Kind::Vault => core.vaults().await?.iter().any(|v| v.vault.name == name),
-            Kind::Location | Kind::Repository => true,
+            Kind::Repository => core.repos().await?.iter().any(|repo| repo.name == name),
+            Kind::Location => true,
         };
         if there || !self.setup.take_out(&core, kind, name).await? {
             return Ok(false);
@@ -647,6 +649,12 @@ impl App {
             let syncs = core.syncs().await?;
             let mut names = syncs.iter().map(|sync| &sync.sync.settings.name);
             names.any(|known| known == name).then_some("sync")
+        } else if kind == Kind::Repository {
+            let repos = core.repos().await?;
+            repos
+                .iter()
+                .any(|repo| repo.name == name)
+                .then_some("repository")
         } else if core.connections().await?.iter().any(|c| c.name == name) {
             Some("connection")
         } else if core.vaults().await?.iter().any(|v| v.vault.name == name) {

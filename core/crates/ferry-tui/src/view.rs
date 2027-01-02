@@ -1070,6 +1070,7 @@ fn about_repository(app: &App, facts: &mut Facts<'_, '_>) {
         facts.fact("To send", &count(number("ahead"), "commit", "commits"));
         facts.fact("To get", &count(number("behind"), "commit", "commits"));
     }
+    facts.fact("Syncs", &clean(&crate::form::shown(&repo["when"])));
     facts.fact(
         "Last sync",
         &repo["last_sync_ms"]

@@ -599,15 +599,19 @@ impl App {
 
     /// What the tab on show is made of.
     fn needed(&self) -> Vec<What> {
-        let mut all = vec![What::Setup, What::Check, What::Path, What::Runs];
+        let mut all = vec![
+            What::Setup,
+            What::Check,
+            What::Path,
+            What::Runs,
+            // One that has stopped needs somebody, on whatever tab they are.
+            What::Repositories,
+        ];
         match self.tab {
             Tab::Syncs | Tab::Activity => {}
             Tab::Connections => all.push(What::Connections),
             Tab::Vaults => all.push(What::Vaults),
-            Tab::Repositories => {
-                all.push(What::Repositories);
-                all.extend(self.chosen().map(What::Repository));
-            }
+            Tab::Repositories => all.extend(self.chosen().map(What::Repository)),
             Tab::Settings => all.push(What::Settings),
         }
         all
@@ -1418,6 +1422,18 @@ impl App {
                 all.push((clean(&sync.name), Some(need.clone())));
             }
         }
+        let repos = self.value(&What::Repositories);
+        for repo in repos.as_array().into_iter().flatten() {
+            if let Some(why) = repo["attention"].as_str() {
+                let name = repo["name"].as_str().map(clean).unwrap_or_default();
+                let need = Need {
+                    kind: "repository".to_owned(),
+                    words: clean(why),
+                    command: with("repo status", &name),
+                };
+                all.push((name, Some(need)));
+            }
+        }
         all
     }
 
@@ -2052,20 +2068,26 @@ impl App {
             self.say("Nothing needs you.", false);
             return;
         }
-        let here = (self.tab == Tab::Syncs)
+        let repository = self.tab == Tab::Repositories;
+        let here = (repository || self.tab == Tab::Syncs)
             .then(|| self.chosen())
             .flatten()
-            .and_then(|name| needs.iter().position(|(need, _)| *need == name));
+            .and_then(|name| {
+                needs.iter().position(|(needy, need)| {
+                    let kind = need.as_ref().is_some_and(|need| need.kind == "repository");
+                    *needy == name && kind == repository
+                })
+            });
         let next = here.map_or(0, |at| (at + 1) % needs.len());
         let (name, need) = &needs[next];
         self.find.clear();
-        if need.is_none() {
-            self.tab = Tab::Settings;
-            "Setup file is".clone_into(&mut self.chosen[Tab::Settings.place()]);
-        } else {
-            self.tab = Tab::Syncs;
-            name.clone_into(&mut self.chosen[Tab::Syncs.place()]);
-        }
+        let (tab, name) = match need {
+            None => (Tab::Settings, "Setup file is"),
+            Some(need) if need.kind == "repository" => (Tab::Repositories, name.as_str()),
+            Some(_) => (Tab::Syncs, name.as_str()),
+        };
+        self.tab = tab;
+        name.clone_into(&mut self.chosen[tab.place()]);
     }
 
     /// Enter on a tab: what is most likely wanted.

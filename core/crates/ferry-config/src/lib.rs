@@ -38,7 +38,8 @@ pub use made::{Did, Done, Held, Report, needs_secret};
 pub use place::{Home, Place, name_problem};
 pub use read::{Mistake, read};
 pub use setup::{
-    Connection, Kind, Repository, Setting, Setup, Sync, Value, Vault, mode_word, usual_when,
+    Connection, Kind, Repository, Setting, Setup, Sync, Value, Vault, mode_word, trigger_of,
+    usual_repository_when, usual_when, words_of,
 };
 
 pub use typed::line_typed;

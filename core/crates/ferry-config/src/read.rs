@@ -15,7 +15,7 @@ use toml_edit::{Document, Item, TableLike};
 use crate::place::{Home, Place, name_problem};
 use crate::setup::{
     CONFLICTS, Connection, Kind, MODES, Repository, Setup, Sync, Vault, holds_secret, trigger_of,
-    usual_when,
+    usual_repository_when,
 };
 
 /// The form of the file this version reads and writes.
@@ -223,7 +223,9 @@ impl<'a> Reader<'a> {
                     "write unlock = \"stored\" here, and give 'ferry vault unlock \"{name}\" --keep'"
                 )
             }
-            Some((Kind::Repository, _)) => "give 'ferry account add'".to_owned(),
+            Some((Kind::Repository, name)) => {
+                format!("give 'ferry repo set \"{name}\" --user NAME'")
+            }
             Some((_, name)) => format!("give 'ferry secrets ask \"{name}\"'"),
             None => "give 'ferry secrets ask'".to_owned(),
         };
@@ -342,7 +344,7 @@ impl<'a> Reader<'a> {
             }
             Kind::Repository => {
                 let folder = self.needed_place(fields, "folder");
-                let when = self.when(fields);
+                let when = self.when(fields).unwrap_or_else(usual_repository_when);
                 if let Some(folder) = folder {
                     setup.repositories.insert(name, Repository { folder, when });
                 }
@@ -542,10 +544,9 @@ impl<'a> Reader<'a> {
         self.place(&text, at)
     }
 
-    fn when(&mut self, fields: &mut Fields<'_>) -> Vec<SyncTrigger> {
-        let Some(list) = self.list(fields, "when") else {
-            return usual_when();
-        };
+    /// `None`: the line is not there.
+    fn when(&mut self, fields: &mut Fields<'_>) -> Option<Vec<SyncTrigger>> {
+        let list = self.list(fields, "when")?;
         let mut when = Vec::new();
         for (text, at) in list {
             match trigger_of(&text) {
@@ -553,7 +554,7 @@ impl<'a> Reader<'a> {
                 Err(what) => self.wrong(at, what),
             }
         }
-        when
+        Some(when)
     }
 
     // ------------------------------------------------------------ tables
@@ -706,7 +707,9 @@ impl<'a> Reader<'a> {
             }
         };
         let mut sync = Sync::new(Vec::new(), mode);
-        sync.when = self.when(fields);
+        if let Some(when) = self.when(fields) {
+            sync.when = when;
+        }
         sync.conflicts = self.choice(fields, "conflicts", CONFLICTS, ConflictRule::KeepBoth);
         for (pattern, at) in self.list(fields, "skip").unwrap_or_default() {
             if pattern.contains(['\n', '\r']) {
@@ -851,7 +854,7 @@ mod tests {
         );
         let photos = &setup.syncs["Photos"];
         assert_eq!(photos.folders[0], Place::Here("/home/sam/Pictures".into()));
-        assert_eq!(photos.when, usual_when());
+        assert_eq!(photos.when, crate::usual_when());
         let papers = &setup.syncs["Papers, encrypted"];
         assert_eq!(papers.skip, ["*.tmp", "Drafts/"]);
         assert!(papers.is_for("Mini") && !papers.is_for("server"));

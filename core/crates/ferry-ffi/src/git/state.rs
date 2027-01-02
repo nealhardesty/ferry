@@ -59,6 +59,8 @@ pub(crate) struct State {
     #[cfg(test)]
     pub(super) looks_are_slow: std::sync::atomic::AtomicBool,
     endpoints: Mutex<Endpoints>,
+    /// What this device is called where its settings do not say.
+    pub(super) called: Mutex<Option<String>>,
     /// One at a time finishes the clones that an earlier process left
     /// (`clones.rs`).
     pub(super) finishing: tokio::sync::Mutex<()>,

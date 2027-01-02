@@ -11,14 +11,14 @@ use std::fmt;
 
 use ferry_ffi::{
     AccountRecord, ConnectionDraft, ConnectionRecord, ConnectionSettings, Core, FerryError,
-    LocationDraft, LocationKind, LocationRecord, SyncDraft, SyncOverview, VaultSettings,
-    VaultStatus, new_sync_draft,
+    LocationDraft, LocationKind, LocationRecord, RepoRecord, RepoSettings, RepoSignIn, SyncDraft,
+    SyncOverview, SyncTrigger, VaultSettings, VaultStatus, new_sync_draft,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::file::State;
 use crate::place::{Home, Place, name_problem};
-use crate::setup::{Connection, Kind, Setup, Sync, Vault, trigger_of};
+use crate::setup::{Connection, Kind, Repository, Setup, Sync, Vault, trigger_of};
 
 /// Something of the file that could not be made true yet. It is tried
 /// again; everything else goes on.
@@ -127,11 +127,19 @@ pub(crate) struct Made {
     locations: Vec<LocationRecord>,
     vaults: Vec<VaultStatus>,
     syncs: Vec<SyncOverview>,
+    /// The repositories, and when each syncs by itself.
+    repos: Vec<(RepoRecord, Vec<SyncTrigger>)>,
 }
 
 impl Made {
     pub(crate) async fn look(core: &Core) -> Result<Self, FerryError> {
+        let mut repos = Vec::new();
+        for repo in core.repos().await? {
+            let when = core.repo_when(repo.id)?;
+            repos.push((repo, when));
+        }
         Ok(Self {
+            repos,
             accounts: core.accounts().await?,
             connections: core.connections().await?,
             locations: core.locations().await?,
@@ -160,6 +168,10 @@ impl Made {
             !location.hidden
                 && matches!(location.kind, LocationKind::Device | LocationKind::Remote)
                 && !self.is_unnamed(location)
+                // It carries the name of its repository.
+                && !self.repos.iter().any(|(repo, _)| {
+                    repo.location_id == location.id && repo.name == location.name
+                })
         })
     }
 
@@ -236,17 +248,7 @@ impl Made {
             .filter_map(|side| self.place(side))
             .collect();
         let mut sync = Sync::new(folders, settings.mode);
-        sync.when = settings
-            .triggers
-            .iter()
-            .map(|trigger| match trigger {
-                // Written one way only.
-                ferry_ffi::SyncTrigger::Cron { expr } => {
-                    trigger_of(&format!("cron {expr}")).unwrap_or_else(|_| trigger.clone())
-                }
-                other => other.clone(),
-            })
-            .collect();
+        sync.when = settings.triggers.iter().map(written_one_way).collect();
         sync.conflicts = settings.conflict_rule;
         sync.skip = settings
             .filter_text
@@ -312,7 +314,26 @@ impl Made {
                     .insert(record.settings.name.clone(), self.sync(overview));
             }
         }
+        for (repo, when) in &self.repos {
+            if !state.is_aside(Kind::Repository, repo.id) {
+                ids.insert((Kind::Repository, repo.name.clone()), repo.id);
+                setup
+                    .repositories
+                    .insert(repo.name.clone(), Self::repository(repo, when));
+            }
+        }
         (setup, ids)
+    }
+
+    fn repository(repo: &RepoRecord, when: &[SyncTrigger]) -> Repository {
+        Repository {
+            folder: Place::here(&repo.path),
+            when: if when.is_empty() {
+                vec![SyncTrigger::Manual]
+            } else {
+                when.iter().map(written_one_way).collect()
+            },
+        }
     }
 
     /// Takes syncs that are set aside but switched on out of what is aside,
@@ -384,7 +405,23 @@ impl Made {
                 overview.sync.settings.name.as_str(),
             )
         }));
+        all.extend(
+            self.repos
+                .iter()
+                .map(|(repo, _)| (Kind::Repository, repo.id, repo.name.as_str())),
+        );
         all
+    }
+}
+
+/// A trigger as the file's reader has it: the fields of cron apart by one
+/// space.
+fn written_one_way(trigger: &SyncTrigger) -> SyncTrigger {
+    match trigger {
+        SyncTrigger::Cron { expr } => {
+            trigger_of(&format!("cron {expr}")).unwrap_or_else(|_| trigger.clone())
+        }
+        other => other.clone(),
     }
 }
 
@@ -395,11 +432,12 @@ pub(crate) async fn give_names(core: &Core) -> Result<Vec<String>, FerryError> {
     let made = Made::look(core).await?;
     let mut places = BTreeSet::new();
     let mut syncs = BTreeSet::new();
+    let mut repositories = BTreeSet::new();
     for (kind, id, name) in made.all() {
-        let taken = if kind == Kind::Sync {
-            &mut syncs
-        } else {
-            &mut places
+        let taken = match kind {
+            Kind::Sync => &mut syncs,
+            Kind::Repository => &mut repositories,
+            _ => &mut places,
         };
         let mut wanted = name.trim().replace(':', "-");
         wanted.retain(|letter| !letter.is_control());
@@ -466,7 +504,20 @@ async fn rename(
                 core.update_sync(id, draft).await?;
             }
         }
-        Kind::Repository => {}
+        Kind::Repository => {
+            if let Some((repo, when)) = made.repos.iter().find(|(repo, _)| repo.id == id) {
+                let settings = RepoSettings {
+                    name: name.to_owned(),
+                    auto_sync: repo.auto_sync.clone(),
+                    author_name: repo.author_name.clone(),
+                    author_email: repo.author_email.clone(),
+                    commit_message: repo.commit_message.clone(),
+                };
+                core.update_repo(id, settings).await?;
+                // An app's settings know one time only.
+                core.set_repo_when(id, when.clone())?;
+            }
+        }
     }
     Ok(())
 }
@@ -547,7 +598,7 @@ impl Making<'_> {
                     Kind::Vault => self.vault(&made, &name).await,
                     Kind::Sync if !self.file.syncs[&name].is_for(self.computer) => Ok(()),
                     Kind::Sync => self.sync(&made, &name).await,
-                    Kind::Repository => Ok(()),
+                    Kind::Repository => self.repository(&made, &name).await,
                 };
                 if let Err(why) = result {
                     self.report.held.push(Held {
@@ -1013,6 +1064,84 @@ impl Making<'_> {
         Ok(())
     }
 
+    /// A folder that is a clone already, and when it syncs by itself.
+    async fn repository(&mut self, made: &Made, name: &str) -> Result<(), Why> {
+        let kind = Kind::Repository;
+        let want = self.file.repositories[name].clone();
+        let Place::Here(folder) = self.flat(&want.folder) else {
+            return Err("a repository is in a folder of this computer".into());
+        };
+        let is_there = |repo: &RepoRecord| {
+            let real = |path: &str| std::fs::canonicalize(path).ok();
+            repo.path == folder || real(&folder).is_some_and(|at| real(&repo.path) == Some(at))
+        };
+        let (id, when) = match made.repos.iter().find(|(repo, _)| is_there(repo)) {
+            Some((repo, when)) => {
+                if repo.name != name {
+                    if made.repos.iter().any(|(other, _)| other.name == name) {
+                        return Err("another repository has this name until now".into());
+                    }
+                    rename(self.core, made, kind, repo.id, name).await?;
+                    let was = format!("it was \"{}\"", repo.name);
+                    self.report.did(Did::Renamed, kind, name, was);
+                }
+                (repo.id, Some(when))
+            }
+            None if made.repos.iter().any(|(repo, _)| repo.name == name) => {
+                return Err(format!(
+                    "the folder of a repository cannot change. Give the new one another name, or \
+                     give 'ferry repo remove \"{name}\"' first"
+                )
+                .into());
+            }
+            None => {
+                if !std::path::Path::new(&folder).join(".git").exists() {
+                    return Err(format!(
+                        "there is no repository in {} yet: 'ferry repo clone' makes one",
+                        want.folder.write(self.home)
+                    )
+                    .into());
+                }
+                let place = Place::Here(folder);
+                let there = made
+                    .locations
+                    .iter()
+                    .find(|location| made.flat(location.id).as_ref() == Some(&place));
+                let location = match there {
+                    Some(location) => location.id,
+                    None => self.add(made, &place, place.write(self.home)).await?,
+                };
+                let repo = self
+                    .core
+                    .add_repo(location, String::new(), RepoSignIn::None)
+                    .await?;
+                if repo.name != name {
+                    let now = Made::look(self.core).await?;
+                    rename(self.core, &now, kind, repo.id, name).await?;
+                }
+                let note = if repo.remote_url.is_some() {
+                    format!("if its server asks for a sign-in: 'ferry repo set \"{name}\"'")
+                } else {
+                    format!("it has no address yet: 'ferry repo set \"{name}\" --url'")
+                };
+                self.report.did(Did::Added, kind, name, note);
+                (repo.id, None)
+            }
+        };
+        let same = when.is_some_and(|when| {
+            let now: Vec<SyncTrigger> = when.iter().map(written_one_way).collect();
+            now == want.when
+        });
+        if !same {
+            self.core.set_repo_when(id, want.when.clone())?;
+            if when.is_some() && !self.state.is_aside(kind, id) {
+                self.report.did(Did::Changed, kind, name, "");
+            }
+        }
+        self.back(kind, id, name);
+        Ok(())
+    }
+
     /// Sets aside what the file no longer has. What the file never had was
     /// made by a command and is not meant: the next change writes it down.
     async fn gone(&mut self) -> Result<(), FerryError> {
@@ -1041,6 +1170,10 @@ impl Making<'_> {
                     "it no longer runs. No file was touched, and it goes on where it was if you \
                      put it back. 'ferry sync remove \"{name}\"' forgets it"
                 ),
+                (Kind::Repository, _) => format!(
+                    "it no longer syncs by itself. No file was touched. 'ferry repo remove \
+                     \"{name}\"' forgets it"
+                ),
                 (Kind::Location, _) => String::new(),
                 _ => format!(
                     "its password stays stored until 'ferry {} remove \"{name}\"'",
@@ -1049,6 +1182,9 @@ impl Making<'_> {
             };
             if kind == Kind::Sync {
                 self.core.set_sync_enabled(id, false).await?;
+            }
+            if kind == Kind::Repository {
+                self.core.set_repo_when(id, Vec::new())?;
             }
             self.report.did(Did::SetAside, kind, name, note);
         }
