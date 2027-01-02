@@ -107,6 +107,7 @@ class Ferry(
                 .collect(context::wear)
         }
         launch { settings.fill(Keys.DEVICE_NAME, modelName()) }
+        launch { automation.forgetNarrower() }
         device.begin()
         thumbnails.begin()
         places.begin()

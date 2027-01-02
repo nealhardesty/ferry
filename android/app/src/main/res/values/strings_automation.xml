@@ -12,9 +12,9 @@
 
     <!-- What other apps may ask (SPEC §21.2) -->
     <string name="automation_title">Automation</string>
-    <string name="automation_line">Let apps such as Tasker start syncs and save files</string>
+    <string name="automation_line">Let apps such as Tasker start syncs, lock vaults and save files</string>
     <string name="automation_allow">Let Other Apps Use Ferry</string>
-    <string name="automation_allow_note">An app with your key can run a sync, ask how the syncs are, lock your vaults, and copy files of this phone into your favorite folders. It can show you a folder and ask you to unlock a vault, which only you can do. It cannot delete anything itself, answer a question or see a name. A sync that would delete a lot still waits for you.</string>
+    <string name="automation_allow_note">An app that has your key can start a sync, ask how the syncs are, lock a vault, ask you to unlock one, show you a favorite folder, and save files of this phone to a favorite folder.\n\nIt can never unlock a vault, answer a question, change a setting or learn a name, and it deletes and replaces no file itself. A sync that would delete a lot still waits for you.</string>
     <string name="automation_key">Key</string>
     <string name="automation_key_body">Each request must include it, so that no other app can ask. Tap to copy.</string>
     <string name="automation_copied">Copied</string>

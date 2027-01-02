@@ -28,11 +28,13 @@ class AutomationTest : CoreFixture() {
     private val shown = mutableListOf<Destination>()
     private val saved = mutableListOf<Pair<List<File>, String>>()
 
+    private val secrets = MemorySecrets()
+
     private fun automation() =
         Automation(
             core,
             syncs,
-            MemorySecrets(),
+            secrets,
             begin = { sync, _ ->
                 if (!busy) begun += sync
                 !busy
@@ -60,6 +62,30 @@ class AutomationTest : CoreFixture() {
         val report = core.runDueUntil(DueRequest(WakeKind.AUTOMATION, null, sync, inBackground = true)).wait()
         return if (sync == null) Answer.ofDue(report) else Answer.ofSync(report)
     }
+
+    @Test
+    fun `who let apps start syncs has not let them use Ferry, and the key of then is gone`() =
+        runBlocking<Unit> {
+            core.setSettingBool(Automation.NARROWER, true)
+            secrets.set(Automation.NARROWER_KEY, "a key an app has")
+            val one = automation()
+            one.forgetNarrower()
+            assertFalse(one.isAllowed())
+            assertFalse(core.settingBool(Automation.NARROWER))
+            assertFalse(Automation.NARROWER_KEY in secrets.names)
+            assertNull(one.take(Ask.EverythingDue, "a key an app has", nobody))
+
+            one.allow(true)
+            assertNull(one.take(Ask.EverythingDue, "a key an app has", nobody))
+            assertTrue(begun.isEmpty())
+            val key = one.key()
+            one.take(Ask.EverythingDue, key, nobody)
+            assertEquals(1, begun.size)
+            // At the next start nothing of the new one is touched.
+            one.forgetNarrower()
+            assertTrue(one.isAllowed())
+            assertEquals(key, one.key())
+        }
 
     @Test
     fun `nothing is heeded without leave, nor without the key`() =

@@ -218,7 +218,7 @@ internal data class LastAsk(
 
 /**
  * What other apps may ask, and whether they may (SPEC §21.2). Any app on the phone can send Ferry a request, so
- * one is heeded only while the person lets other apps start syncs, and only with the key Ferry made when they
+ * one is heeded only while the person lets other apps use Ferry, and only with the key Ferry made when they
  * did. Nothing here deletes, answers a question or unlocks anything: a vault's screen is only brought up. A run
  * started this way is one with nobody there: every guard and every condition holds.
  */
@@ -240,12 +240,21 @@ internal class Automation(
     private val mutableLast = MutableStateFlow(last)
     val last: StateFlow<LastAsk?> = mutableLast.asStateFlow()
 
-    suspend fun isAllowed(): Boolean = core.settingBool(ALLOW)
+    suspend fun isAllowed(): Boolean = core.settingText(ALLOW) == ON
 
     suspend fun allow(on: Boolean) {
         // The key first: allowed without one, nothing could be asked.
         if (on) key()
-        core.setSettingBool(ALLOW, on)
+        core.setSettingText(ALLOW, if (on) ON else OFF)
+    }
+
+    /**
+     * Through 0.13 the switch was for starting syncs and no more. Who allowed that has not allowed what there is now:
+     * it counts for nothing, and its key is gone, so that an app which has it is refused even once this is on.
+     */
+    suspend fun forgetNarrower() {
+        if (secrets.get(NARROWER_KEY) != null) secrets.delete(NARROWER_KEY)
+        if (core.settingBool(NARROWER)) core.resetSetting(NARROWER)
     }
 
     suspend fun key(): String = secrets.get(KEY) ?: newKey()
@@ -361,8 +370,12 @@ internal class Automation(
     }
 
     companion object {
-        const val ALLOW = "automation.allow_other_apps"
-        private const val KEY = "app.automation.key"
+        const val ALLOW = "app.automation.use_ferry"
+        private const val ON = "on"
+        private const val OFF = "off"
+        private const val KEY = "app.automation.use_ferry_key"
+        internal const val NARROWER = "automation.allow_other_apps"
+        internal const val NARROWER_KEY = "app.automation.key"
         private const val KEY_BYTES = 16
 
         const val RESULT = Ask.PREFIX + "RESULT"

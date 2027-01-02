@@ -25,7 +25,9 @@ closed and while App Lock is on. What needs a screen comes up behind App Lock.
 ## Day one
 
 1. In Ferry: Settings › Automation, and switch on **Let Other Apps Use Ferry**. It is off until
-   you do, and Ferry then ignores every request.
+   you do, and Ferry then ignores every request. Ferry 0.13 and earlier only let other apps start
+   syncs: if you had allowed that, switch this on again, and choose Ferry again in the app that
+   asks, since the old key no longer works.
 2. In an app that has plug-ins (Tasker: an action, then *Plugin*; MacroDroid: *Tasker/Locale
    Plugin*; Automate: *Plug-in action*), choose **Ferry**, and in Ferry the sync. That is all:
    the app is given what it needs.
