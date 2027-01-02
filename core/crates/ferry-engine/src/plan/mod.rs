@@ -242,6 +242,8 @@ struct Planner<'a> {
     /// The keys of every folder each side lists, made when first asked for.
     listed_folders: [OnceCell<HashSet<String>>; 2],
     asked: HashSet<String>,
+    /// What is left out of this pair, the `.syncignore` files included.
+    filter: Filter,
     plan: Plan,
 }
 
@@ -268,6 +270,7 @@ pub fn plan_pair(input: &PairInput<'_>) -> Plan {
         ignore_alone: Vec::new(),
         listed_folders: [OnceCell::new(), OnceCell::new()],
         asked: HashSet::new(),
+        filter: Filter::empty(),
         plan: Plan {
             first_run: input.first_run,
             ..Plan::default()
@@ -364,6 +367,7 @@ impl<'a> Planner<'a> {
         self.hub = self.build_side(Side::Hub, hub, target, &mut scope);
         self.target = self.build_side(Side::Target, target, hub, &mut scope);
         drop(scope);
+        self.filter = filter;
 
         let mut keys: Vec<&str> = Vec::with_capacity(
             self.hub.nodes.len().max(self.target.nodes.len()) + self.snap.len() / 8,
@@ -1585,6 +1589,15 @@ impl<'a> Planner<'a> {
         }
     }
 
+    /// Whether the sync leaves a file of this name alone.
+    fn left_out(&self, path: &RelPath) -> bool {
+        let mut scope = Scope {
+            memo: FilterMemo::new(&self.filter),
+            exclusions: self.input.exclusions,
+        };
+        !matches!(scope.standing(path.as_str(), false), Standing::In)
+    }
+
     /// Picks the key and the target path of a conflict copy of the
     /// target's item at `target_path` (SPEC §6.7). `None` when no side can
     /// hold the name, in which case the conflict is left open.
@@ -1983,7 +1996,9 @@ impl<'a> Planner<'a> {
                     },
                     Reason::ConflictHubVersion,
                 );
-                if two_way {
+                // SPEC §6.14: a copy whose own name is left out stays on the
+                // side it was made on.
+                if two_way && !self.left_out(&copy_path) {
                     let dest = self.dest_path(Side::Hub, &copy_key, &copy_path);
                     self.push(
                         &copy_key,

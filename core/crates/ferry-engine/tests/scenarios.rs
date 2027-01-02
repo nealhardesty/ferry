@@ -2464,6 +2464,19 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
          in between looked left out before it and after it. The check was wrong, not the \
          engine (SPEC §6.14)",
     ),
+    (
+        1_798_883_739,
+        Cut::Outage { side: 0, calls: 6 },
+        "a `.syncignore` with `*` and `!a.txt`, and `a.txt` edited on both sides: the conflict \
+         copy's own name is left out, and it went to the hub all the same, unless the run was \
+         cut before that (SPEC §6.14)",
+    ),
+    (
+        1_798_884_032,
+        Cut::Outage { side: 1, calls: 17 },
+        "a file on its way from a mounted disk to the trash, and the store away in between: \
+         the copy under its hidden name stayed, and nothing remembered it (SPEC §6.13)",
+    ),
 ];
 
 /// The seeds in [`ONCE_FAILED`] still hold.

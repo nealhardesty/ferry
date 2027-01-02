@@ -1641,6 +1641,26 @@ fn spec_6_7_rule_target_wins_in_add_only_changes_nothing_anywhere() {
 }
 
 #[test]
+fn spec_6_14_a_conflict_copy_whose_name_is_left_out_stays_where_it_was_made() {
+    let both =
+        || Case::new(SyncMode::TwoWay).history(&was(), Some(hub_edit()), Some(target_edit()));
+    let stays = [
+        "conflict f.txt BothChanged KeepBoth",
+        "rename f.txt to a conflict copy on target",
+        "copy f.txt to target",
+    ];
+    // The filter speaks of `f.txt` alone, and so leaves out its copy.
+    let mut case = both();
+    case.filter = Filter::parse("*.txt\n!f.txt");
+    expect(&case, &stays);
+    // One that leaves out something else changes nothing.
+    let mut case = both();
+    case.filter = Filter::parse("*.log");
+    let with_copy = [&stays[..], &["copy a conflict copy to hub"]].concat();
+    expect(&case, &with_copy);
+}
+
+#[test]
 fn spec_6_7_a_second_conflict_in_the_same_minute_gets_its_own_name() {
     // A conflict copy from an earlier run already has the name.
     let taken = file(
