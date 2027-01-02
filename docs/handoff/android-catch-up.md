@@ -16,27 +16,27 @@ when it was unlocked; a copy in or out of a vault could read "0 items".
 What iPhone and iPad do is in SPEC §22.2, §9.3, §10.5, §22.7, §22.8 and `apple/Ferry/Features/Editor/`. With it come: New File opens it, Edit in a
 file's menu, files over 1 MB in pages, Notes Beside It (§22.10), SVG with its source, more kinds of text shown in Ferry, and Help's lines.
 
-## B. Files
+## B. Files: done 2027-01-02, [files-catch-up.md](files-catch-up.md)
 
 | What iPhone and iPad have | State |
 |---|---|
-| Paste files, pictures and text from other apps, by menu and key | Open |
-| Add from Photos | Open |
-| The folder on screen: Add to Favorites, Remove Location in its own menu | Open |
-| Favorites on the home list: remove, put in order. Recent Folders there. Dropping on its rows | Open |
-| A phone opens where it was left | Open |
-| A swipe on a row: Delete, Move, Rename | Open |
-| One item selected: Rename, Duplicate, Get Info, its syncs; Select None | Open |
-| Why an action is off: damaged, or a shared drive that only copies | Open |
-| Get Info: the room of a share, where the item is, and Get Info in the viewer | Open |
-| The name sheet: a name that is taken or not allowed is said while typing, a free one is suggested, and what was typed stays when it fails | Open |
-| Row marks: syncing now, a vault; what is not on this device is dimmed in lists and icons | Open |
-| A delete that cannot be queued says so. Today `quietly` swallows it, and failures of Pause, Continue and Stop | Open |
-| Destination: opens where the selection is, recent folders, "here" is off where it makes no sense, a locked vault can be unlocked | Open |
-| Search: here or everywhere, hidden files, a hit's whole menu with Show in Folder, the count, Stop, "part could not be searched", a damaged file | Open |
-| Transfers: Pause, cancel a paused one, details with each failed file and Try Again, remove one, a question can wait, the list can always be opened, uploads and downloads in their own words | Open |
-| Shared to Ferry: kept until a place is chosen and if the copy fails, asked before it is thrown away, the last place remembered, several texts or links | Open |
-| A video does not start by itself but in a slideshow; picture in picture; a GIF can be stopped, and lies still where animations are off; a double tap zooms where the finger is; how far a file is fetched | Open |
+| Paste files, pictures and text from other apps, by menu and key | Done 2027-01-02 |
+| Add from Photos | Done 2027-01-02 |
+| The folder on screen: Add to Favorites, Remove Location in its own menu | Done 2027-01-02 |
+| Favorites on the home list: remove, put in order. Recent Folders there. Dropping on its rows | Done 2027-01-02 |
+| A phone opens where it was left | Done 2027-01-02 |
+| A swipe on a row: Delete, Move, Rename | Done 2027-01-02 |
+| One item selected: Rename, Duplicate, Get Info, its syncs; Select None | Done 2027-01-02 |
+| Why an action is off: damaged, or a shared drive that only copies | Done 2027-01-02 |
+| Get Info: the room of a share, where the item is, and Get Info in the viewer | Done 2027-01-02 |
+| The name sheet: a name that is taken or not allowed is said while typing, a free one is suggested, and what was typed stays when it fails | Done 2027-01-02 |
+| Row marks: syncing now, a vault; what is not on this device is dimmed in lists and icons | Done 2027-01-02 |
+| A delete that cannot be queued says so. Today `quietly` swallows it, and failures of Pause, Continue and Stop | Done 2027-01-02 |
+| Destination: opens where the selection is, recent folders, "here" is off where it makes no sense, a locked vault can be unlocked | Done 2027-01-02 |
+| Search: here or everywhere, hidden files, a hit's whole menu with Show in Folder, the count, Stop, "part could not be searched", a damaged file | Done 2027-01-02 |
+| Transfers: Pause, cancel a paused one, details with each failed file and Try Again, remove one, a question can wait, the list can always be opened, uploads and downloads in their own words | Done 2027-01-02 |
+| Shared to Ferry: kept until a place is chosen and if the copy fails, asked before it is thrown away, the last place remembered, several texts or links | Done 2027-01-02 |
+| A video does not start by itself but in a slideshow; picture in picture; a GIF can be stopped, and lies still where animations are off; a double tap zooms where the finger is; how far a file is fetched | Done 2027-01-02 |
 
 ## C. Syncs and vaults
 

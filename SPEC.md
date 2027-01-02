@@ -1148,6 +1148,7 @@ The system video and audio players need an address they can seek within. The cor
 - **Nothing is kept.** Every response says `no-store`, so a player does not write a vault's film to its disk cache. The core keeps up to 8 MB of recently read blocks in memory, which is what makes opening and seeking quick on a slow store, and drops a file's blocks when its registration ends.
 - **Failures.** A store that fails before the first byte gives an error status. One that fails part-way is asked again from the byte reached, twice; after that the connection is closed short, so a player sees an incomplete file and never a wrong one.
 - **Limits.** One address is one file: a playlist whose parts are separate files (HLS, DASH) does not play this way. A file whose size the store does not report plays but cannot be seeked. A store that cannot read a range is read from the start on every seek.
+- **Nothing makes a sound unasked.** A film or a song waits for Play; only a slideshow begins by itself. On Android a film goes into the system's small window only while it plays, alone in its window, outside a vault and with App Lock off: that window shows what the lock would hide.
 
 ### 9.6 Thumbnails
 
@@ -1336,6 +1337,8 @@ Ferry itself leaves nothing decrypted on disk. Thumbnails of vault files are kep
 | A sync records every path it tracks, so the next run can tell what changed | **The same: a sync into or out of a vault records the paths it tracks, in the clear, in the app's private database.** A sync cannot work otherwise: this is the one exception to the rule, and it is the user's choice to make |
 
 When a vault locks, its listings, thumbnails and loopback addresses go at once, its working copies are wiped (an edit that another app made in one and that was not yet saved back is lost), and its finished jobs leave the Transfers list.
+
+**Pages of a PDF, on Android (0.14.0).** Pages saved or printed out of a vault, or saved into one, are made in memory, 256 MB at most, so no plain file is left on the way.
 
 **An open file closes with its vault.** Whatever locks it (the user, ten minutes without use, the app lock, removal), every viewer that shows a file of the vault closes, in every pane and at once, with what stands over it: the page list, the file's details, the share sheet, a slideshow. So does a zip of the vault that is open as a folder, and what a search in the vault has found. Nothing is asked first. The folder underneath shows the locked state, with one line more: "The file that was open here was closed when the vault locked", or, after the ten minutes, "The vault locked because it was not used for a while. The file that was open here was closed." With the app lock the files close before the app has the core's word, so that nothing of them is there when the lock screen goes. A screen that the vault was locked in, such as Settings, stays.
 
@@ -1917,6 +1920,8 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 
 **Show in Folder, on iPhone and iPad (after 0.12.0).** On a file in Recents, Continue Reading and Favorites, and on a search hit, by a long press. It opens the folder in the same pane, scrolled to the file, in whichever view the folder has: however far down the file is, and with the hidden files shown on that screen if it is a hidden one (the location's switch stays as it is). The file is marked by a tinted ground and heavier letters until something is opened, and VoiceOver goes on from it. A slideshow comes to the picture; a file it does not show is shown in the list. A file that is no longer there is said so in a line. It is not offered for a file in a locked vault or in a location that is gone.
 
+**The same on Android (0.14.0).** Show in Folder looks in the list of last time first. That a file is gone is said only when the place has answered. In a slideshow it goes to that picture; a file that is no slide is shown in a list until something is opened. A file in Recents or Favorites is asked for before it opens, for at most a second. If it is gone, Ferry says so and offers to remove the row; an answer that comes later is offered on the way back. A file whose server does not answer offers Try Again.
+
 **New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve. Once something was chosen or typed, a swipe or a tap beside the sheet no longer closes it; Cancel does, and an untouched one still closes either way (after 0.8.0).
 
 | Thing | Answer already given |
@@ -2120,6 +2125,8 @@ Inside a sync's target folder, excluded items sit in their normal place in the l
 - **Slideshow.** Pictures and films only; the screen says how many other files the folder holds. Swipe, or let it play: a picture stays for 2, 4, 8 or 15 seconds (4 unless changed; one setting for the app), a film plays to its end and then the next begins, and after the last comes the first. Full Screen hides everything but the picture and a tap brings the controls back. The device does not sleep while it plays.
 
 **On Android (2027-01-01).** The same Tree and Slideshow, with the pace as the same one setting (`app.slideshow.seconds`). A picture's time counts from when it is on the screen, not from when it was asked for, and only the next picture is fetched ahead, only while it plays. A film that cannot be played is passed after the same time. A slideshow closes when its vault locks.
+
+Its keys work also where a film stands (Android, 0.14.0).
 
 ### 17.5 Ferry's own files in a synced folder
 
@@ -3391,3 +3398,5 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-02 | **Android reads `targetPackage` in `shortcuts.xml` as it is written.** With a `@string` there the icon's shortcut is listed and opens nothing. All three did nothing in every release through 0.13.0, and the walk had not seen it, because it started the screens itself | The device's log; `ShortcutsTest` |
 | 2027-01-02 | Android's file watcher hears what Ferry's own run writes, up to two seconds after its last file | `ChangeWatcher`; a sync that was stopped ran again |
 | 2027-01-02 | **A replaced version was lost for good when the answer to the overwrite was lost** (P1), in every release through 0.13.0, with S3 and a computer over SSH. The engine copies the old file to the trash, overwrites, and took the copy away again after any error, as if nothing had been replaced. The model and the scenarios had not met it: it takes a fault after the effect, on a store with whole writes and a copy of its own | Trials on Linux, a computer that stopped for 45 to 90 s; `spec_6_8_the_replaced_version_survives_a_lost_answer` |
+| 2027-01-02 | Media3's player takes the keyboard focus when its controls come up | Keys of the screen around it are taken on the way down (`onPreviewKeyEvent`); found in a slideshow, where Space played the film alone |
+| 2027-01-02 | A listing fetched moments ago is not asked for again, so a file deleted elsewhere in those seconds is still listed | `walk_files_far.py` |

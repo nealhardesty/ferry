@@ -28,15 +28,15 @@ stand for several there; keep the two in agreement.
 | A vault that a sync opened with its kept password is locked for a person, and Lock pressed with its folder on the screen holds. Today whoever opens Ferry next finds it open, with no Face ID | SPEC §10.5; [syncs-catch-up.md](syncs-catch-up.md), "For the Mac". Best in the core | Android, 2027-01-02, read in the code | Open. **A fault of privacy** |
 | A test that fails because Tailscale is off says so in the form | SPEC §8.8 | Android, 2027-01-02 | To be checked first |
 | The question for the local network is not asked for a sync with a vault whose files are on the device itself | `areOffLocalNetwork` in `runtime/Places.kt` | Android, 2027-01-02 | To be checked first |
+| “Added”, not “Uploaded”, for what was pasted or shared onto this iPhone or iPad | [files-catch-up.md](files-catch-up.md) | Android, 2027-01-02 | Proposed |
+| A name that cannot be used is refused without a technical code under the words | SPEC §16.2 | Android, 2027-01-02 | To be checked first |
+| The slideshow's keys work also where a film stands. On Android the film's own controls took Space and the arrows | SPEC §17.4 | Android, 2027-01-02 | To be checked first, with a keyboard |
 
 ## Android owes (the Windows machine)
 
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
-| Saving pages of a PDF out of a vault leaves no plain file on the way. `TakenPages.kt` writes the made PDF into app storage and gives it to `upload`; `new_file` takes up to 256 MB as bytes since 0.13.0 | SPEC §10.4; ARCHITECTURE §9.1 | The Mac, 2027-01-01, read in the code | Open, small |
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
-| Show in Folder opens the folder **with the file in sight and marked**, however far down it is, and with hidden files shown for the moment if it is one; a slideshow comes to the picture, a file it does not show is shown in the list. A file that is gone is said to be no longer in the folder. Not offered for a file in a locked vault. On Android the folder opens at its top, and it is always offered | SPEC §16.2, "Show in Folder" | iPhone and iPad, 2027-01-01 | Open |
-| A file that is gone is offered for removal from Recents or Favorites when it is opened there. On Android `rememberPathOpener` only opens the viewer, which says that it is gone (read in the code) | SPEC §16.2, "The next file" | iPhone and iPad, 2027-01-01 | Open |
 | SSH: Add Location › Computer over SSH, with an address typed as after `ssh`, a password or a key, and the rest under Options; computers found by Bonjour (`_ssh._tcp`, `_sftp-ssh._tcp`) | SPEC §16.2, "A computer over SSH". The address is taken apart when its field is left. `SSHAddress.swift` lists the forms it knows, and its tests can be copied | iPhone and iPad, 2027-01-01 | Open. The core's part is on `master` since 0.13.0 |
 | SSH: the fingerprint before anything is sent, and both when it changed. Everywhere a connection "needs sign-in" for that reason, the words and the step are others: Check its fingerprint, Compare Fingerprints… | SPEC §16.2. `stateCode` tells the two apart; asking for the password again there would be wrong | iPhone and iPad, 2027-01-01 | Open |
 | SSH: a key made in Ferry, chosen from a file or pasted; its public half to copy, to share, and as one line that adds it on the computer | SPEC §16.2. The private half is never in a view | iPhone and iPad, 2027-01-01 | Open |
@@ -59,6 +59,9 @@ stand for several there; keep the two in agreement.
 
 | What | Where | When |
 |---|---|---|
+| Android: Show in Folder brings the file into sight and marks it, in all four views | SPEC §16.2, `ui/browse/FilePlaces.kt` | 2027-01-02, with this row |
+| Android: a file that is gone is offered for removal from Recents and Favorites | SPEC §16.2, `ui/browse/FilePlaces.kt` | 2027-01-02, with this row |
+| Android: pages of a PDF leave a vault without a plain file, printed ones too | SPEC §10.4, `runtime/TakenPages.kt` | 2027-01-02, with this row |
 | Android: Welcome, Diagnostics with Background Activity, the keys, what is felt and said at the end of a run, the drawings | SPEC §22.3, §22.6 to §22.8; [touches.md](touches.md) | 2027-01-01, with this row |
 | Android: the PDF reader's second part: contents with chapters, Reading Options and papers, the line through the book, turning at the edges, Scroll by Itself, what is left, the card of a link, Continue Reading, selecting, Show as Text, Read Aloud, Save or Print Pages | SPEC §22.10, §20.5; [pdf-reader.md](pdf-reader.md), [pdf-words.md](pdf-words.md), [pdf-file.md](pdf-file.md) | 2027-01-01, with this row |
 | Android: Settings as on iPhone: appearance, recents, a switch for each notification, the device's name | SPEC §18, §20.5, `ui/settings/` | 2027-01-01, with this row |
