@@ -1028,11 +1028,11 @@ fn the_next_run_is_known_for_a_schedule_and_for_nothing_else() {
         let listed = core.syncs().await?;
         assert_eq!(listed[0].next_run_ms, next);
 
-        // A time of day is in local time, as the app last said.
-        draft.triggers = vec![crate::syncs::SyncTrigger::Daily {
-            hour: 3,
-            minute: 30,
-        }];
+        // A time of day is in local time, as the app last said. It is half a
+        // day away: a journey east over the time itself would leave a run
+        // owed at once (SPEC §5.7).
+        let hour = u8::try_from((last / 3_600_000 + 12) % 24).unwrap();
+        draft.triggers = vec![crate::syncs::SyncTrigger::Daily { hour, minute: 30 }];
         core.update_sync(sync, draft).await?;
         core.set_utc_offset_minutes(0);
         let utc = core.next_sync_run(sync).await?.unwrap();
@@ -1040,7 +1040,10 @@ fn the_next_run_is_known_for_a_schedule_and_for_nothing_else() {
         let east = core.next_sync_run(sync).await?.unwrap();
         assert!(utc > last && east > last);
         assert_eq!((utc - east).rem_euclid(86_400_000), 2 * 3_600_000);
-        assert_eq!(utc.rem_euclid(86_400_000), (3 * 60 + 30) * 60_000);
+        assert_eq!(
+            utc.rem_euclid(86_400_000),
+            (i64::from(hour) * 60 + 30) * 60_000
+        );
 
         // Switched off, nothing fires; and there is no such sync.
         core.set_sync_enabled(sync, false).await?;
