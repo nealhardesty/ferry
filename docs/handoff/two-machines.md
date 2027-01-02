@@ -9,6 +9,7 @@ entry for Android, with the first commands, where the code stands and what is ne
 | | Mac | Windows machine |
 |---|---|---|
 | Works on | `apple/`, `core/`, `mk/ios.mk`, `scripts/ios/`, TestFlight, versions, `ROADMAP.md` | `android/`, `mk/android.mk`, `scripts/android/`, `scripts/bindings/kotlin.sh`, the Android parts of SPEC §20 and ARCHITECTURE |
+| Tries | | `ferry`, the program for a computer, on Linux and in WSL2: [linux-jobs.md](linux-jobs.md) |
 | Cannot do | | Build or test anything of Apple's |
 | Branch | Its own, from `master` | Its own, from `master`, such as `android` |
 | Reaches `master` | By pull request | By pull request, with `make android-build android-test android-lint` passing |
@@ -42,6 +43,7 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 
 | Wanted | Why | State |
 |---|---|---|
+| **A fault that can lose data: merge pull request 17** (branch `fix-replaced-version`) | On a store that replaces a file in one step and can copy (S3, a computer over SSH), the engine copies the old version to the trash, overwrites, and deleted that copy after *any* error, though the overwrite can have happened. Lost answer, a retry that meets its own first write, or an arrival that proves damaged: the old version is nowhere (SPEC §7, P1). In every release through 0.13.0 | **Mended on the PC, 2027-01-02**, with a test that fails without it. Android 0.14.0 will have it. To do on the Mac: build the iPhone app on it, merge, take it into `ssh-shell-files` and `daemon`, and put out a release |
 | A debug core that can be pointed at a stand-in for GitHub, and a stand-in that keeps running | The GitHub screens on Android have never run (`android.md`, "What is next", 5) | Not begun. Additive, so it may be made on the Windows machine |
 | Where a PDF was left, kept for each file: the layout (continuous, one page, two pages, two with the title page alone) and the page, read and written by location and path | Both apps' PDF reader (ROADMAP §4.6, 2) keeps it in Ferry's own database. As `folder_view` does for a folder: it has to follow a rename and go with the file. Android builds the layouts meanwhile | **Done, 2026-12-30**, with bookmarks: `readingPlace`, `setReadingPlace`, `readingBookmarks`, `setReadingBookmark` (SPEC §17.6, §22.10; database schema 10). It follows a rename and a move, and goes with the file. In a vault it is kept in memory only. On `master` with 0.11.0; until then on the branch `mac-next`. Android uses it since 2026-12-30 |
 | `a_search_streams_hits_and_can_be_cancelled` (`ferry-ffi/src/ops/tests.rs:316`) fails now and then | It failed the core job of CI on Ubuntu for d54ae71 on 2026-12-30 (run 52794213576): `next_batch()` after `cancel()` still gave a batch. Either the test must allow the one already found, or `cancel` must drop it. No app is affected: both leave the search | **Mended, 2026-12-30**: a cancelled search brings nothing more. The core chose by chance between the two; the test now asks 24 times, with hits waiting. On `mac-next`, and on `master` with 0.11.0 |
@@ -53,8 +55,19 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 | A folder on an SD card or a USB drive can be synced without a pulled card reading as deletions | Android shows cards and drives since 2027-01-01, and keeps every sync off them: pulled out in the middle of a scan, one can give a shorter list with no error, which looks like files the person deleted (SPEC §7). Needed: (1) the app gives each location on the device the ID of its volume, and can say whether the same one is still mounted; the ID stands for the identity of the top folder (SPEC §6.19). (2) That is asked before and after each scan; without the volume the run waits and makes no plan. (3) Before anything is removed or replaced because a volume that can be taken out does not list it, scan once more after about 2 s with the volume still there, as §6.23 does. (4) `keeps_file_numbers` is false for FAT and exFAT. In the Android app `PlacesState.isOnCard` is then the one thing to take out | Not begun |
 | An S3 server's own certificate can be trusted, as a WebDAV server's can | `S3Settings` has no pinned certificate. Add one, optional, and give it to `S3Config.with_tls(TlsOptions::new().with_pinned(..))` in `ferry-ffi/src/backends.rs`. It changes a record that Swift makes too, so it is for the Mac to add. Android's form says meanwhile that it cannot trust one | Not begun. Both apps then ask the same question as for WebDAV |
 | A copy that is cancelled while its card is out leaves nothing behind | `.name.~tmp-jobN` stayed on the card and nothing was seen to take it away (Android, 2027-01-01). The Android app pauses such a copy instead, so it is met only when a person cancels it meanwhile | Not begun. Small |
-| The configuration can be exported | SPEC §13, and nothing of it is built: `exportConfiguration` in `LiveCore+Setup.swift` throws `NotBuilt`, so the button in the iPhone's Diagnostics fails today (read in the code on the PC, 2027-01-01). Wanted: one call, such as `export_configuration(destination, passphrase: Option<String>)`; passwords only with a passphrase, sealed with `age`; without one the file says what was left out. Android shows no button until then | Not begun |
+| The configuration can be exported | SPEC §13, and nothing of it is built: `exportConfiguration` in `LiveCore+Setup.swift` throws `NotBuilt`, so the button in the iPhone's Diagnostics fails today (read in the code on the PC, 2027-01-01). Wanted: one call, such as `export_configuration(destination, passphrase: Option<String>)`; passwords only with a passphrase, sealed with `age`; without one the file says what was left out. Android shows no button until then | **Built, on branch `config-backup`** (2027-01-02), not on `master` yet: see below the table |
 | The setting `reading.dark_pages` can go | Android reads `reading.paper` since 2027-01-01, and nothing in `apple/` names the old one. It is declared in `ferry-db/src/settings.rs`; the migration `0011_reading_on.sql`, which carries an old value over, stays | Not begun. Small |
+
+**For the Windows machine, 2027-01-02: the configuration backup.** The core's half is on the branch `config-backup`, and Android can begin.
+- Merge `config-backup` into your own branch. The calls, in order, with every error code, are in `docs/handoff/config-backup.md` there; what the iPhone does and
+  what Android owes is in `ios-backup.md` and `parity.md` there.
+- Its core passed 1,855 tests on `c2e5c56c`; one small core commit after that (`fdc57bfd`) has run only its own tests. The iPhone screens are being tested.
+- **Do not bring it to `master`:** the Mac does that when the iPhone app has passed. Android's half comes after it, or together with it.
+- The owner's word: the passphrase is offered and on to begin with, and may be skipped with passwords in the file. Never refuse that, never ask twice; one plain line says what it means.
+- To be learned on a real phone (the last two open questions of `ROADMAP.md` there): time and memory of the encryption in the background, and whether a Google sign-in from an iPhone's file works on Android.
+
+**Also for the Windows machine, 2027-01-02:** thank you for the round on Linux. Findings 2 to 5 and 7, and the tests that wait for fixed times, are being mended on `daemon`.
+The screen can be tried now (L-11): `docs/handoff/daemon.md` on `daemon`. Finding 1 stands: no `cifs` mount and no privileged container on a computer in use.
 
 **For the Mac, 2027-01-01: the version is 0.13.0 since the Android release of that name.** The owner asked for it from the PC. Nothing under
 `core/` changed but the number. Take the next number from `VERSION` as always.
@@ -66,7 +79,8 @@ wrote them. What Android owes, with the calls, is in `parity.md`; the design is 
   The calls are in `ssh-shell-files.md`.
 - The terminal view has to be in application cursor mode for mosh (`ssh-mosh.md`).
 - A program for a computer's terminal (ROADMAP §4.4, a daemon and a text screen) is being built on the branch `daemon`. It
-  needs nothing from Android. Later somebody has to try it in WSL2 on the Windows machine.
+  needs nothing from Android. **Its trials on Linux and in WSL2 are the Windows
+  machine's since 2027-01-02, by the owner's word: [linux-jobs.md](linux-jobs.md).**
 
 **Seen in CI by the Windows machine, 2026-12-31:** on `157f555` the second iOS test group failed in two unit tests,
 `PDFReaderTests/restless(act:layout:)` and `PDFReaderTests/forgotten`. Everything else passed. Not looked into here. On `ccfcf33` (run 52997097538) the first group
