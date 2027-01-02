@@ -696,7 +696,7 @@ def viewers() -> None:
             raise Stopped(f"{name} is not shown")
         go_back()
     tap("d.txt")
-    see("first line")
+    see("first line", part=True)  # the editor says all of its text as one
     go_back()
 
 

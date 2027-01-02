@@ -303,13 +303,13 @@ def slideshow_empty() -> None:
 
 
 def viewer_slideshow() -> None:
-    """From picture to picture, past the film and the text."""
+    """From picture to picture, past the film. The text is not counted: it opens in the editor."""
     work()
     tap("Trip")
     see("Play")
     view("List")
     tap("a-red.png")
-    see("1 of 6")
+    see("1 of 5")
     tap("Slideshow")
     shows(BLUE)
     shows(GREEN)
@@ -407,7 +407,7 @@ def links() -> None:
     follow("ferry://open?location=1&path=Ferry/Views/Work")
     see("plain.txt") if there("Work/plain.txt") else see("Letters")
     follow("ferry://open?location=1&path=Ferry/Views/Trip/a-red.png")
-    see("1 of 6")
+    see("1 of 5")
     shell("input keyevent BACK")
     see("Trip")
     follow("ferry://open?location=99&path=x")
