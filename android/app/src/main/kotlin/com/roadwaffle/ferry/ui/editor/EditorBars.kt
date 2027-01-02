@@ -59,9 +59,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -230,6 +232,9 @@ private fun Switched(
 internal fun EditorFindBar(model: EditorModel) {
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf(allSelected(model.query)) }
+    // What the field begins with is selected, also when it is opened again: typing replaces it.
+    LaunchedEffect(model.query) { if (model.query != query.text) query = allSelected(model.query) }
     val keys =
         Modifier.onPreviewKeyEvent { event ->
             val isDown = event.type == KeyEventType.KeyDown
@@ -258,8 +263,12 @@ internal fun EditorFindBar(model: EditorModel) {
         TopAppBar(
             title = {
                 Field(
-                    model.query,
-                    model::queryChanged,
+                    query,
+                    {
+                        query = it
+                        // A moved cursor is no other word to look for.
+                        if (it.text != model.query) model.queryChanged(it.text)
+                    },
                     R.string.editor_find,
                     Modifier.focusRequester(focus).testTag("find"),
                     model.found(),
@@ -276,9 +285,13 @@ internal fun EditorFindBar(model: EditorModel) {
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                var instead by remember { mutableStateOf(TextFieldValue(model.by)) }
                 Field(
-                    model.by,
-                    { model.by = it },
+                    instead,
+                    {
+                        instead = it
+                        model.by = it.text
+                    },
                     R.string.editor_replace_with,
                     Modifier.weight(1f).testTag("replace-with"),
                     null,
@@ -299,6 +312,8 @@ internal fun EditorFindBar(model: EditorModel) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
+private fun allSelected(words: String) = TextFieldValue(words, TextRange(0, words.length))
+
 @Composable
 private fun EditorModel.found(): String {
     val size = matches?.size ?: return ""
@@ -311,8 +326,8 @@ private fun EditorModel.found(): String {
 
 @Composable
 private fun Field(
-    words: String,
-    onWords: (String) -> Unit,
+    words: TextFieldValue,
+    onWords: (TextFieldValue) -> Unit,
     @StringRes label: Int,
     modifier: Modifier,
     about: String?,
