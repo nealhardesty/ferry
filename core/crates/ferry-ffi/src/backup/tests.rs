@@ -155,8 +155,12 @@ impl Device {
         };
         let shared = Arc::clone(&self.core.shared);
         let to = path.clone();
-        let written =
-            run(async move { shared.write_backup(to, options, Cost::for_tests()).await }).unwrap();
+        let written = run(async move {
+            shared
+                .write_backup(to, options, None, Cost::for_tests())
+                .await
+        })
+        .unwrap();
         (path, written)
     }
 
@@ -1519,6 +1523,61 @@ fn a_secret_of_a_backup_is_in_no_log_and_no_debug_output() {
         for (name, text) in files(Path::new(&device.config.support_dir)) {
             assert!(!text.contains(MARK), "{name}");
         }
+    }
+}
+
+/// A phone takes a computer's backup as it takes another phone's. The setup
+/// file in it says nothing to a phone, and the value that keeps a computer
+/// from locking vaults is not in it.
+#[test]
+fn a_backup_of_a_computer_is_one_like_any_other() {
+    let old = filled();
+    let core = Arc::clone(&old.core);
+    let path = old.path("computer.json").to_string_lossy().into_owned();
+    let to = path.clone();
+    run(async move {
+        let lock = "security.vault_lock_after_secs".to_owned();
+        core.set_setting_int(lock, 0).await?;
+        let options = BackupOptions {
+            include_secrets: false,
+            passphrase: BackupPassphrase::None,
+        };
+        let file = "version = 1\n[sync.More]\n".to_owned();
+        core.write_backup_of_computer(to, options, file).await
+    })
+    .unwrap();
+    let (plain, _) = old.write("plain.json", false, None);
+
+    let new = Device::new();
+    let file = new.open(&path, None).unwrap();
+    assert_eq!(file.setup_file(), Some("version = 1\n[sync.More]\n"));
+    let other = new.open(&plain, None).unwrap();
+    assert_eq!(other.setup_file(), None);
+    let lock = |contents: &BackupContents| {
+        contents
+            .items
+            .iter()
+            .any(|item| item.name == "security.vault_lock_after_secs")
+    };
+    let (of_computer, of_phone) = (contents(&file), contents(&other));
+    assert!(lock(&of_phone) && !lock(&of_computer));
+    assert_eq!(of_computer.items.len() + 1, of_phone.items.len());
+
+    let done = restore(&file, suggested(&file)).unwrap();
+    assert!(!done.sync_ids.is_empty() && !done.to_pick.is_empty());
+    for sync in new.core.database().syncs().unwrap() {
+        assert!(!sync.enabled, "{}", sync.name);
+    }
+    // What is here now is known by the name it has in the file.
+    let here = run(Arc::clone(&file).places_here()).unwrap();
+    for (kind, name) in [
+        (BackupItemKind::Connection, "NAS"),
+        (BackupItemKind::Location, "Phone"),
+    ] {
+        assert!(
+            here.iter()
+                .any(|(k, n, _)| (*k, n.as_str()) == (kind, name))
+        );
     }
 }
 

@@ -149,6 +149,11 @@ pub struct Setup {
     /// Repositories.
     #[serde(default)]
     pub repositories: Vec<Repository>,
+    /// The setup file of the computer it is from, `ferry.toml`, without its
+    /// comments: it says more than the lists above, such as which computers
+    /// a sync is for. Never a secret. A phone has none and passes it over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_file: Option<String>,
 }
 
 /// An account with Google or GitHub.
@@ -461,6 +466,7 @@ impl Setup {
             favorites: Vec::new(),
             shares: Vec::new(),
             repositories: Vec::new(),
+            setup_file: None,
         }
     }
 

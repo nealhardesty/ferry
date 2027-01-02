@@ -3,14 +3,14 @@
 use std::sync::Arc;
 
 use ferry_ffi::{
-    CompareStatus, DiffLineKind, Event, EventListener, RepoChangeKind, RepoCloneRequest,
-    RepoDiffHunk, RepoDiffScope, RepoHistoryRequest, RepoPhase, RepoProgress, RepoPullMode,
-    RepoRecord, RepoRun, RepoRunKind, RepoRunReport, RepoRunResult, RepoSettings, RepoSignIn,
-    SyncTrigger,
+    CompareStatus, DiffLineKind, ErrorKind, Event, EventListener, RepoChangeKind, RepoCloneRequest,
+    RepoCloneRun, RepoDiffHunk, RepoDiffScope, RepoHistoryRequest, RepoPhase, RepoProgress,
+    RepoPullMode, RepoRecord, RepoRun, RepoRunKind, RepoRunReport, RepoRunResult, RepoSettings,
+    RepoSignIn, SyncTrigger,
 };
 use serde::Serialize;
 
-use ferry_config::Kind;
+use ferry_config::{Kind, Place};
 
 use crate::app::{App, ENV_ACCOUNT_TOKEN};
 use crate::args::{Args, Flag};
@@ -44,6 +44,11 @@ const CLONE: &[Flag] = &[
     Flag::value("branch", "BRANCH", "check this branch out"),
     Flag::value("depth", "N", "fetch only the last N commits of each branch"),
     PIN,
+    Flag::value(
+        "restored",
+        "NAME",
+        "one that came with 'ferry config import', with its address and sign-in; no <url> then",
+    ),
 ];
 
 const PIN: Flag = Flag::value(
@@ -130,7 +135,13 @@ pub(crate) const COMMAND: Command = Command {
             the repository.",
     actions: &[
         action!("list", "", "list the repositories", &[], list),
-        action!("clone", "<url>", "make a working copy", CLONE, clone),
+        action!(
+            "clone",
+            "<url>|--restored <name>",
+            "make a working copy",
+            CLONE,
+            clone
+        ),
         action!(
             "find",
             "<location>[:<path>]",
@@ -400,7 +411,74 @@ async fn place_of(app: &App, text: &str, create: bool) -> Result<(i64, String), 
     Ok((place.location.id, place.path))
 }
 
+/// Clones a repository that came with a backup: where its setup file had it,
+/// or where the command says.
+async fn clone_restored(app: Arc<App>, args: Args, name: &str) -> Result<(), Failure> {
+    let core = app.core().await?;
+    args.done()?;
+    let refused = ["account", "user", "name", "branch", "depth", "pin"];
+    if let Some(flag) = refused.iter().find(|flag| args.has(flag)) {
+        return Err(Failure::usage(format!(
+            "--{flag} does not go with --restored: it has its own"
+        )));
+    }
+    let all = core.restored_repositories().await?;
+    let Some(repository) = all.into_iter().find(|repository| repository.name == name) else {
+        return Err(Failure::new(
+            ErrorKind::NotFound,
+            "backup.repository.unknown",
+            format!("no repository called \"{name}\" came with a backup and waits to be cloned"),
+        ));
+    };
+    let setup = app.setup.used().unwrap_or_default();
+    let in_file = setup.repositories.values().find_map(|entry| {
+        let Place::Here(path) = &entry.folder else {
+            return None;
+        };
+        let path = std::path::Path::new(path);
+        (path.file_name()? == repository.name.as_str())
+            .then(|| path.parent()?.to_str().map(str::to_owned))
+            .flatten()
+    });
+    let (location_id, parent_path) = match args.value("into").or(in_file.as_deref()) {
+        Some(into) => {
+            let (location_id, path) = place_of(&app, into, true).await?;
+            (Some(location_id), path)
+        }
+        None => (None, String::new()),
+    };
+    let run = core.clone_restored_repository(repository.id, location_id, parent_path)?;
+    let repo = cloned(&app, run).await?;
+    // An entry of the setup file that waited for it says what it is called
+    // and when it syncs.
+    app.setup.apply(&core, &[]).await?;
+    finish_clone(&app, repo).await
+}
+
+async fn cloned(app: &App, run: Arc<RepoCloneRun>) -> Result<RepoRecord, Failure> {
+    let core = app.core().await?;
+    let watching = core.subscribe(Arc::new(Watch {
+        out: app.out.clone(),
+        job: run.id(),
+    }))?;
+    let repo = app.ended(run).await;
+    watching.cancel();
+    app.out.progress_done();
+    Ok(repo?)
+}
+
+async fn finish_clone(app: &App, repo: RepoRecord) -> Result<(), Failure> {
+    let repo = write_down(app, repo).await?;
+    app.out.result(&repo, |repo| {
+        format!("cloned \"{}\" (#{}) into {}", repo.name, repo.id, repo.path)
+    });
+    Ok(())
+}
+
 async fn clone(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    if let Some(name) = args.value("restored").map(str::to_owned) {
+        return clone_restored(app, args, &name).await;
+    }
     let url = args.next("<url>")?;
     args.done()?;
     let (location_id, parent_path) = match args.value("into") {
@@ -420,20 +498,9 @@ async fn clone(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         depth: args.number("depth")?,
         pinned_certificate: args.value("pin").map(str::to_owned),
     };
-    let core = app.core().await?;
-    let run = core.clone_repo(request)?;
-    let watching = core.subscribe(Arc::new(Watch {
-        out: app.out.clone(),
-        job: run.id(),
-    }))?;
-    let repo = app.ended(run).await;
-    watching.cancel();
-    app.out.progress_done();
-    let repo = write_down(&app, repo?).await?;
-    app.out.result(&repo, |repo| {
-        format!("cloned \"{}\" (#{}) into {}", repo.name, repo.id, repo.path)
-    });
-    Ok(())
+    let run = app.core().await?.clone_repo(request)?;
+    let repo = cloned(&app, run).await?;
+    finish_clone(&app, repo).await
 }
 
 async fn find(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
@@ -590,7 +657,15 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
 async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let text = args.next("<repo>")?;
     args.done()?;
-    if app.removes_waiting(Kind::Repository, &text).await? {
+    let core = app.core().await?;
+    let restored = core.restored_repositories().await?;
+    let there = core.repos().await?.iter().any(|repo| repo.name == text);
+    let restored = restored.into_iter().find(|one| !there && one.name == text);
+    if let Some(repository) = &restored {
+        core.forget_restored_repository(repository.id.clone())
+            .await?;
+    }
+    if app.removes_waiting(Kind::Repository, &text).await? || restored.is_some() {
         return Ok(());
     }
     let repo = app.repo(&text).await?;

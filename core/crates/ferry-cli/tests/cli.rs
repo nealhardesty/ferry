@@ -2097,10 +2097,14 @@ fn a_setup_goes_from_one_installation_to_another() {
         .ok()
         .json();
     assert_eq!(shown["items"].as_array().unwrap().len(), 3);
+    assert_eq!(shown["setup_file"].as_array().unwrap().len(), 0);
     let none = new.run(&["sync", "list", "--json"]).ok().json();
     assert_eq!(none.as_array().unwrap().len(), 0);
 
     let file = old.text("setup.json");
+    // Two computers do not have each other's folders.
+    std::fs::rename(old.path("plain"), old.path("plain-before")).unwrap();
+    std::fs::rename(old.path("there"), old.path("there-before")).unwrap();
     let done = new.run(&["config", "import", &file, "--yes"]).ok();
     assert!(done.out.contains("location pick"), "{}", done.out);
     assert!(done.out.contains("switched off"), "{}", done.out);

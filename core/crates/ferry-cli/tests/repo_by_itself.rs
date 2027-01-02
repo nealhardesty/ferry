@@ -170,3 +170,21 @@ fn a_repository_follows_the_setup_file() {
     assert!(!setup(&bench).contains("repository"), "{}", setup(&bench));
     assert_eq!(read(&work.join("notes"), "a.txt"), "one\n");
 }
+
+/// The folder it was cloned into has no name of its own, and nothing but the
+/// repository uses it. Changing the setup file once let go of both.
+#[test]
+fn a_repository_stays_when_the_setup_file_changes() {
+    let server = Server::start();
+    server.commit("a.txt", "one\n");
+    let bench = Bench(common::Bench::new());
+    std::fs::create_dir_all(bench.0.path("home/src")).unwrap();
+    std::fs::create_dir_all(bench.0.path("home/work")).unwrap();
+    let into = ["--into", "./home/src", "--user", USER];
+    bench.ok(&[&["repo", "clone", &server.url()][..], &into].concat());
+    let text = format!("{}\n[location.Work]\nfolder = \"~/work\"\n", setup(&bench));
+    bench.0.write("data/ferry.toml", text.as_bytes());
+    bench.ok(&["config", "apply"]);
+    let list = bench.json(&["repo", "list"]);
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+}

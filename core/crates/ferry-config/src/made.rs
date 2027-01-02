@@ -124,7 +124,7 @@ impl Report {
 pub(crate) struct Made {
     accounts: Vec<AccountRecord>,
     connections: Vec<ConnectionRecord>,
-    locations: Vec<LocationRecord>,
+    pub(crate) locations: Vec<LocationRecord>,
     vaults: Vec<VaultStatus>,
     syncs: Vec<SyncOverview>,
     /// The repositories, and when each syncs by itself.
@@ -146,6 +146,33 @@ impl Made {
             vaults: core.vaults().await?,
             syncs: core.syncs().await?,
         })
+    }
+
+    /// The locations that lead somewhere, by ID.
+    pub(crate) fn had(&self) -> Vec<i64> {
+        let there = self.locations.iter().filter(|l| !l.waits_to_be_picked);
+        there.map(|location| location.id).collect()
+    }
+
+    /// Whether a location is, or is in, a folder that came with a backup and
+    /// that nobody has picked here yet (SPEC §13). It leads nowhere, so the
+    /// file cannot say where it is: the entry is written once it is picked.
+    fn waits(&self, id: i64) -> bool {
+        let Some(location) = self.locations.iter().find(|location| location.id == id) else {
+            return false;
+        };
+        let vault = || {
+            let vault = self
+                .vaults
+                .iter()
+                .find(|status| Some(status.vault.id) == location.vault_id)?;
+            Some(vault.vault.storage_location_id)
+        };
+        location.waits_to_be_picked
+            || location
+                .parent_location_id
+                .or_else(vault)
+                .is_some_and(|within| self.waits(within))
     }
 
     /// A location that was made for a folder written out in the file has no
@@ -175,7 +202,7 @@ impl Made {
         })
     }
 
-    fn connection_name(&self, id: Option<i64>) -> String {
+    pub(crate) fn connection_name(&self, id: Option<i64>) -> String {
         self.connections
             .iter()
             .find(|connection| Some(connection.id) == id)
@@ -284,6 +311,7 @@ impl Made {
         }
         for location in self.named() {
             if !state.is_aside(Kind::Location, location.id)
+                && !self.waits(location.id)
                 && let Some(place) = self.flat(location.id)
             {
                 ids.insert((Kind::Location, location.name.clone()), location.id);
@@ -293,6 +321,7 @@ impl Made {
         for status in &self.vaults {
             let vault = &status.vault;
             if !state.is_aside(Kind::Vault, vault.id)
+                && !self.waits(vault.storage_location_id)
                 && let Some(within) = self.place(vault.storage_location_id)
             {
                 ids.insert((Kind::Vault, vault.name.clone()), vault.id);
@@ -307,7 +336,10 @@ impl Made {
         }
         for overview in &self.syncs {
             let record = &overview.sync;
-            if !state.is_aside(Kind::Sync, record.id) {
+            let waits = Self::sides(overview)
+                .into_iter()
+                .any(|side| self.waits(side));
+            if !state.is_aside(Kind::Sync, record.id) && !waits {
                 ids.insert((Kind::Sync, record.settings.name.clone()), record.id);
                 setup
                     .syncs
@@ -1204,11 +1236,22 @@ impl Making<'_> {
     async fn sweep(&mut self) -> Result<(), FerryError> {
         let made = Made::look(self.core).await?;
         for location in &made.locations {
-            if location.hidden || !made.is_unnamed(location) {
+            if location.hidden || !made.is_unnamed(location) || made.waits(location.id) {
                 continue;
             }
-            let uses = self.core.location_use(location.id).await?;
-            if uses.removable && uses.repos == 0 && uses.shares == 0 && uses.favourites == 0 {
+            // What is in it goes with it: a repository that was cloned into
+            // it has a location of its own in there.
+            let inside = made
+                .locations
+                .iter()
+                .filter(|inner| inner.parent_location_id == Some(location.id))
+                .map(|inner| inner.id);
+            let mut in_use = false;
+            for id in std::iter::once(location.id).chain(inside) {
+                let uses = self.core.location_use(id).await?;
+                in_use |= !uses.removable || uses.repos + uses.shares + uses.favourites > 0;
+            }
+            if !in_use {
                 self.core.remove_location(location.id).await?;
             }
         }

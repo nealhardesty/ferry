@@ -32,6 +32,7 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use ferry_backup::{Cost, ReadError, Setup, WriteError};
+use ferry_db::keys;
 use serde::Serialize;
 use zeroize::Zeroizing;
 
@@ -398,6 +399,7 @@ impl Shared {
         &self,
         destination: String,
         options: BackupOptions,
+        setup_file: Option<String>,
         cost: Cost,
     ) -> Result<BackupWritten, FerryError> {
         self.ensure_running()?;
@@ -418,7 +420,13 @@ impl Shared {
         // Taken before the secrets are read: a change in between makes the
         // next copy due, and not the other way round.
         let fingerprint = self.backup_fingerprint()?;
-        let setup = self.gather(options.include_secrets).await?;
+        let mut setup = self.gather(options.include_secrets).await?;
+        if setup_file.is_some() {
+            // A computer never locks a vault for idleness (SPEC §28.5). On a
+            // phone the same value would take a protection away.
+            setup.settings.remove(keys::VAULT_LOCK_AFTER_SECS.key());
+        }
+        setup.setup_file = setup_file;
         let (encrypted, items) = (passphrase.is_some(), count(&setup));
         let asked_for = asked_for(&setup);
         let path = destination.clone();
@@ -535,6 +543,81 @@ impl BackupFile {
     }
 }
 
+/// For a computer, which has a setup file beside the database. No app calls
+/// these.
+impl BackupFile {
+    /// The setup file of the computer the backup is from, if it is from one.
+    #[must_use]
+    pub fn setup_file(&self) -> Option<&str> {
+        self.setup.setup_file.as_deref()
+    }
+
+    /// The connections, locations and vaults of the file that are here, each
+    /// with the name it has in the file and its ID here. Here it may have
+    /// another name.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn places_here(
+        self: Arc<Self>,
+    ) -> Result<Vec<(BackupItemKind, String, i64)>, FerryError> {
+        runtime::run(async move {
+            let look = self.shared()?.look_at(&self.setup)?;
+            let known = |found: Option<&look::Found>| match found {
+                Some(look::Found::Here(id)) => Some(*id),
+                _ => None,
+            };
+            let mut places = Vec::new();
+            for item in &self.setup.connections {
+                if let Some(id) = known(look.connections.get(&item.id)) {
+                    places.push((BackupItemKind::Connection, item.name.clone(), id));
+                }
+            }
+            for item in self
+                .setup
+                .locations
+                .iter()
+                .filter(|item| look::is_shown(item))
+            {
+                if let Some(id) = known(look.locations.get(&item.id)) {
+                    places.push((BackupItemKind::Location, item.name.clone(), id));
+                }
+            }
+            for item in &self.setup.vaults {
+                if let Some(id) = known(look.vaults.get(&item.id)) {
+                    places.push((BackupItemKind::Vault, item.name.clone(), id));
+                }
+            }
+            Ok(places)
+        })
+        .await
+    }
+}
+
+impl Core {
+    /// As [`write_backup`](Self::write_backup), for a computer: its setup
+    /// file goes along. No app calls this.
+    ///
+    /// # Errors
+    ///
+    /// As [`write_backup`](Self::write_backup).
+    pub async fn write_backup_of_computer(
+        &self,
+        destination: String,
+        options: BackupOptions,
+        setup_file: String,
+    ) -> Result<BackupWritten, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared
+                .write_backup(destination, options, Some(setup_file), Cost::USUAL)
+                .await
+        })
+        .await
+    }
+}
+
 #[uniffi::export]
 impl BackupFile {
     /// What the file holds, and how each item stands to what is here now.
@@ -602,8 +685,12 @@ impl Core {
         options: BackupOptions,
     ) -> Result<BackupWritten, FerryError> {
         let shared = Arc::clone(&self.shared);
-        runtime::run(async move { shared.write_backup(destination, options, Cost::USUAL).await })
-            .await
+        runtime::run(async move {
+            shared
+                .write_backup(destination, options, None, Cost::USUAL)
+                .await
+        })
+        .await
     }
 
     /// Reads a backup file. Nothing is changed: [`BackupFile::contents`]

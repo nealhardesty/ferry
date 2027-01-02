@@ -2,6 +2,7 @@
 //! when the person wants the secrets in it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use ferry_backup::{AskedKind, DeviceKind, MadeBy, Secret, Setup};
 use ferry_db::{LocationId, LocationKind, keys};
@@ -380,8 +381,15 @@ impl Shared {
             if let Some(name) = &repo.secret_ref {
                 wanted.push((Slot::Repository(setup.repositories.len()), name.clone()));
             }
+            let location = self.db.location(repo.location_id)?;
+            // On a computer a folder without a name is called by its path.
+            let folder = Path::new(&location.root_path).file_name();
+            let name = match folder.and_then(|name| name.to_str()) {
+                Some(folder) if !crate::git::is_clone_name(&location.name) => folder.to_owned(),
+                _ => location.name.clone(),
+            };
             setup.repositories.push(ferry_backup::Repository {
-                name: self.db.location(repo.location_id)?.name.clone(),
+                name,
                 address: repo.remote_url.clone(),
                 branch: repo.branch.clone(),
                 account: repo.account_id.map(|id| number(id.0)).transpose()?,

@@ -283,11 +283,12 @@ async fn pick(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let folder = args.next("<folder>")?;
     args.done()?;
     let path = app.folder_path(&folder)?;
-    let change = app.changes_setup().await?;
+    let mut change = app.changes_setup().await?;
     let core = app.core().await?;
-    let picked = core
-        .pick_location_folder(location.id, path, None, args.has("create"))
+    core.pick_location_folder(location.id, path, None, args.has("create"))
         .await?;
+    change.name_what_came(&core).await?;
+    let picked = core.location(location.id).await?;
     app.record(change).await?;
     app.out.result(&picked, describe);
     Ok(())

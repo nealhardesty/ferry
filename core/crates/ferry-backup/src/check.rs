@@ -20,6 +20,9 @@ pub const MAX_NAME: usize = 255;
 /// key is the longest there is.
 pub const MAX_TEXT: usize = 64 * 1024;
 
+/// The longest setup file of a computer, in bytes.
+const MAX_SETUP_FILE: usize = 1024 * 1024;
+
 type Checked = Result<(), String>;
 
 /// Collects where in the file something is, for the error.
@@ -128,6 +131,11 @@ fn each<T>(
 }
 
 pub(crate) fn check(setup: &Setup) -> Checked {
+    if let Some(text) = &setup.setup_file
+        && (text.len() > MAX_SETUP_FILE || text.contains('\0'))
+    {
+        return Err("setup_file: it is too long or no text".to_owned());
+    }
     if setup.ferry != KIND || setup.format == 0 || setup.format > FORMAT {
         return Err("its kind or format".to_owned());
     }

@@ -1,5 +1,6 @@
 //! The setup file on disk, and what this computer remembers about it.
 
+use std::collections::BTreeMap;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
@@ -112,6 +113,10 @@ pub(crate) struct State {
     /// What of the file could not be made true yet.
     #[serde(default)]
     pub held: Vec<Held>,
+    /// For syncs that came with a backup and are not in the file before
+    /// their folders are picked: their lines `computers` and `not_on`.
+    #[serde(default)]
+    pub limits: BTreeMap<String, (Option<Vec<String>>, Vec<String>)>,
 }
 
 impl State {

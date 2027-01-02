@@ -38,13 +38,21 @@ const SET: &[Flag] = &[
 
 pub(crate) const COMMAND: Command = Command {
     name: "config",
-    summary: "the setup file: where it is, what it says, whether it is right",
+    summary: "the setup file: what it says, whether it is right, and a backup of it all",
     about: "Connections, vaults, locations and syncs are in one text file, ferry.toml, which is\n\
             yours to change and to keep in Git. Commands change the same file and keep your\n\
             comments. A change is used at the next command, or within two seconds by a daemon.\n\
             A mistake in it changes nothing: what was set up before goes on.\n\n\
             It is ~/.config/ferry/ferry.toml, or what FERRY_CONFIG names, or in the data folder\n\
-            when --data-dir names one. Passwords are never in it: 'ferry help secrets'.",
+            when --data-dir names one. Passwords are never in it: 'ferry help secrets'.\n\n\
+            'ferry config export setup.age --with-secrets' writes one file to take elsewhere, to\n\
+            a phone too: everything you set up, what is in ferry.toml, favorites, web shares and\n\
+            settings; no files of yours and no history. It asks for a passphrase and encrypts the\n\
+            file, in the form the 'age' tool opens too. Without --with-secrets the file names\n\
+            each password and key that will be asked for instead.\n\n\
+            'ferry config import setup.age' shows what a file has and changes nothing. With --yes\n\
+            or --only it adds items. What you have already stays as it is. Syncs come in\n\
+            switched off, and their first run deletes nothing.",
     actions: &[
         action!("path", "", "where the setup file is", &[], path),
         action!("show", "", "what it says", SHOW, show),

@@ -16,6 +16,7 @@
 //! first run, which deletes nothing. And a folder that was only known
 //! because the file listed it is forgotten once nothing uses it.
 
+mod carry;
 mod file;
 mod made;
 mod place;
@@ -34,6 +35,7 @@ use std::time::Duration;
 use ferry_ffi::{Core, FerryError};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
+pub use carry::{Added, Carried, Names};
 pub use made::{Did, Done, Held, Report, needs_secret};
 pub use place::{Home, Place, name_problem};
 pub use read::{Mistake, read};
@@ -199,6 +201,8 @@ pub struct Change {
     _alone: OwnedMutexGuard<()>,
     before: Setup,
     ids: BTreeMap<(Kind, String), i64>,
+    /// The locations that were there, and led somewhere.
+    had: Vec<i64>,
     /// What to say beside the command's own result.
     pub notes: Vec<String>,
 }
@@ -543,6 +547,7 @@ impl Keeper {
         Ok(Change {
             keeper: Arc::clone(self),
             _alone: alone,
+            had: made.had(),
             before,
             ids,
             notes,
@@ -714,7 +719,22 @@ impl Change {
         state.aside.retain(|aside| there.contains(aside));
         // Switched on by the command: it is meant again, with what it uses.
         made.take_back(&mut state);
-        let (after, ids) = made.setup(&state);
+        let (mut after, ids) = made.setup(&state);
+        // What a backup said of a sync that had to wait for its folders.
+        state.limits.retain(|name, (computers, not_on)| {
+            let Some(sync) = after.syncs.get_mut(name) else {
+                // Unless somebody has removed it.
+                return made
+                    .all()
+                    .iter()
+                    .any(|(kind, _, has)| *kind == Kind::Sync && *has == name.as_str());
+            };
+            if !self.before.syncs.contains_key(name) {
+                sync.computers.clone_from(computers);
+                sync.not_on.clone_from(not_on);
+            }
+            false
+        });
         let renamed: BTreeMap<(Kind, String), String> = ids
             .iter()
             .filter_map(|((kind, name), id)| {
