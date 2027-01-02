@@ -101,6 +101,8 @@ pub struct Parts {
     pub stated: Arc<tokio::sync::Mutex<()>>,
     /// Called when a run has ended and none is under way.
     pub at_rest: Box<dyn Fn() + Send + Sync>,
+    /// The vaults that somebody opened and that stay open.
+    pub held: Box<dyn Fn() -> BTreeSet<i64> + Send + Sync>,
 }
 
 impl Parts {
@@ -116,6 +118,7 @@ impl Parts {
             known: Known::default(),
             stated: Arc::default(),
             at_rest: Box::new(|| ()),
+            held: Box::new(BTreeSet::new),
         }
     }
 }
@@ -175,7 +178,8 @@ impl EventListener for Inbox {
             Event::SyncRunFinished { .. } => self.happened().run_ended = true,
             Event::EnvironmentChanged { .. }
             | Event::SettingChanged { .. }
-            | Event::VaultUnlocked { .. } => {}
+            | Event::VaultUnlocked { .. }
+            | Event::VaultLocked { .. } => {}
             _ => return,
         }
         self.something.notify_one();
@@ -193,6 +197,9 @@ pub struct ByItself {
     minute: Duration,
     stated: Arc<tokio::sync::Mutex<()>>,
     at_rest: Box<dyn Fn() + Send + Sync>,
+    held: Box<dyn Fn() -> BTreeSet<i64> + Send + Sync>,
+    /// The locations in a vault that a sync can open at the moment.
+    open: BTreeSet<i64>,
     syncs: Vec<SyncOverview>,
     wanted: Vec<Wanted>,
     wants: Wants,
@@ -275,6 +282,8 @@ impl ByItself {
             minute: parts.minute,
             stated: parts.stated,
             at_rest: parts.at_rest,
+            held: parts.held,
+            open: BTreeSet::new(),
             syncs: Vec::new(),
             wanted: Vec::new(),
             wants: Wants::default(),
@@ -365,6 +374,7 @@ impl ByItself {
             .into_iter()
             .map(|due| (due.sync_id, due.trigger))
             .collect();
+        let opened = self.opened().await?;
         let pauses = self.core.pauses();
         let standings = self.core.sync_standings().await?;
         for standing in &standings {
@@ -378,6 +388,16 @@ impl ByItself {
             // A disk is back: one run, for whatever it missed. That also
             // answers a run that stopped because its folder was empty.
             if runs_by_itself(sync) && sides(sync).any(|side| back.contains(&side)) {
+                self.missed.insert(id);
+            }
+            // The vault it waited for has been opened, or its password kept.
+            if standing.trigger.is_some()
+                && standing
+                    .waiting_for
+                    .as_deref()
+                    .is_some_and(|code| code.starts_with("locked"))
+                && sides(sync).any(|side| opened.contains(&side))
+            {
                 self.missed.insert(id);
             }
             if self.missed.contains(&id) {
@@ -405,6 +425,30 @@ impl ByItself {
             }
         });
         Ok(times.chain(pauses.next_end()).min())
+    }
+
+    /// The locations in a vault that no sync could open at the last look,
+    /// and one can now.
+    async fn opened(&mut self) -> Result<BTreeSet<i64>, FerryError> {
+        let mut vaults = (self.held)();
+        for status in self.core.vaults().await? {
+            if status.vault.unattended {
+                vaults.insert(status.vault.id);
+            }
+        }
+        let open = if vaults.is_empty() {
+            BTreeSet::new()
+        } else {
+            let locations = self.core.locations().await?;
+            locations
+                .into_iter()
+                .filter(|location| location.vault_id.is_some_and(|id| vaults.contains(&id)))
+                .map(|location| location.id)
+                .collect()
+        };
+        let opened = &open - &self.open;
+        self.open = open;
+        Ok(opened)
     }
 
     /// Starts a run if there is room, and no run has one of its folders.

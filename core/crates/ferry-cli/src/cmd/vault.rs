@@ -31,11 +31,12 @@ const IN: Flag = Flag::value(
 );
 const KEEP: Flag = Flag::switch(
     "keep",
-    "keep the password in the secret store, so later commands do not ask",
+    "keep the password in the secret store: no command asks for it, and syncs open the vault \
+     by themselves",
 );
 const UNATTENDED: Flag = Flag::switch(
     "unattended",
-    "with --keep: let a sync unlock the vault by itself, in the background",
+    "goes with --keep, which means the same without it",
 );
 const LOCK_AFTER: Flag = Flag::value(
     "lock-after",
@@ -75,9 +76,10 @@ pub(crate) const COMMAND: Command = Command {
             ferry vault create Papers --in NAS:vaults/papers\n  \
             ferry put tax-return.pdf Papers:2026/\n  \
             ferry ls -l Papers:2026\n\n\
-            A vault's keys never outlive the command, so each command that looks inside one\n\
-            unlocks it: with the password ferry was asked to keep ('vault unlock NAME\n\
-            --keep'), or by asking. 'vault lock' stops keeping a password.\n\n\
+            A command that looks inside a vault unlocks it: with the password ferry was\n\
+            asked to keep ('vault unlock NAME --keep'), or by asking, and it locks when the\n\
+            command ends. With the daemon running, 'vault unlock NAME' opens it until\n\
+            'vault lock NAME' or the end of the daemon, and its syncs run meanwhile.\n\n\
             CAUTION: Ferry's vault code is written from Cryptomator's published format and\n\
             has not been audited. Keep a second copy of anything you cannot lose. 'ferry\n\
             vault notices' has this and what the format does and does not hide.",
@@ -108,14 +110,14 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "unlock",
             "<vault>",
-            "check the password; with --keep, keep it for later commands",
+            "open a vault until it is locked or the daemon stops; with --keep, from now on",
             UNLOCK,
             unlock
         ),
         action!(
             "lock",
             "<vault> | --all",
-            "stop keeping the password, so the next command asks again",
+            "lock a vault and stop keeping its password, so the next command asks again",
             LOCK,
             lock
         ),
@@ -202,10 +204,12 @@ fn describe(shown: &Shown) -> String {
     ));
     text.push_str(&format!(
         "password  {}\n",
-        match (vault.keep_password, vault.unattended) {
-            (true, true) => "kept; syncs may unlock it in the background",
-            (true, false) => "kept",
-            (false, _) => "not kept: asked for each time",
+        if vault.keep_password {
+            "kept; syncs open it by themselves"
+        } else if status.unlocked {
+            "not kept: open until it is locked or the daemon stops"
+        } else {
+            "not kept: asked for each time"
         }
     ));
     for notice in &shown.notices {
@@ -239,14 +243,14 @@ fn lock_after_flag(args: &Args) -> Result<Option<u32>, Failure> {
     args.number::<u32>("lock-after")
 }
 
-fn keep_flags(args: &Args) -> Result<(bool, bool), Failure> {
-    let (keep, unattended) = (args.has("keep"), args.has("unattended"));
-    if unattended && !keep {
+fn keeps(args: &Args) -> Result<bool, Failure> {
+    let keep = args.has("keep");
+    if args.has("unattended") && !keep {
         return Err(Failure::usage(
             "--unattended needs --keep: a vault cannot unlock itself without its password",
         ));
     }
-    Ok((keep, unattended))
+    Ok(keep)
 }
 
 /// The location a vault's files are in: the one named, or a new location
@@ -322,7 +326,7 @@ async fn create(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             return Err(Failure::usage(format!("--cipher {other}: gcm or ctr-hmac")));
         }
     };
-    let (keep_password, unattended) = keep_flags(&args)?;
+    let keep_password = keeps(&args)?;
     let lock_after_secs = lock_after_flag(&args)?;
     let core = app.core().await?;
     app.is_free(Kind::Vault, &name).await?;
@@ -348,7 +352,7 @@ async fn create(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         password: password.as_str().to_owned(),
         cipher,
         keep_password,
-        unattended,
+        unattended: keep_password,
         lock_after_secs,
     };
     let change = app.changes_setup().await?;
@@ -466,10 +470,12 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
                     status.vault.id.to_string(),
                     status.vault.name.clone(),
                     stored,
-                    match (status.vault.keep_password, status.vault.unattended) {
-                        (true, true) => "kept, for background sync",
-                        (true, false) => "kept",
-                        (false, _) => "asked for",
+                    if status.vault.keep_password {
+                        "kept"
+                    } else if status.unlocked {
+                        "asked for, open now"
+                    } else {
+                        "asked for"
                     }
                     .to_owned(),
                     lock_after(status.lock_after_secs),
@@ -492,9 +498,10 @@ async fn info(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
 async fn unlock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let found = app.vault(&args.next("<vault>")?).await?;
     args.done()?;
-    let (keep, unattended) = keep_flags(&args)?;
+    let keep = keeps(&args)?;
     let core = app.core().await?;
     let id = found.vault.id;
+    let mut stays = false;
     // With a kept password and nothing to change, this is only a check
     // that it still opens the vault.
     let mut status = if found.vault.keep_password && !keep {
@@ -510,7 +517,7 @@ async fn unlock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 name: status.vault.name.clone(),
                 lock_after_secs: status.vault.lock_after_secs,
                 keep_password: true,
-                unattended,
+                unattended: true,
             };
             let change = app.changes_setup().await?;
             let status = core
@@ -519,18 +526,27 @@ async fn unlock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             app.record(change).await?;
             status
         } else {
+            stays = app.holds_vault(id, password.as_str());
             status
         }
     };
     if !status.unlocked {
         status = core.vault(id).await?;
     }
+    // What waited in the setup file for the vault to be open can go on.
+    let name = &status.vault.name;
+    let held = app.setup.held();
+    if held.iter().any(|held| held.vault.as_ref() == Some(name)) {
+        app.setup.follow(&core, true).await?;
+    }
     let kept = status.vault.keep_password;
     let result = shown(&app, status, Vec::new()).await?;
     app.out.result(&result, |result| {
         let mut text = format!("the password opens \"{}\"\n", result.status.vault.name);
         text.push_str(if kept {
-            "it is kept in the secret store: later commands will not ask\n"
+            "it is kept in the secret store: no command asks for it, and syncs open the vault\n"
+        } else if stays {
+            "the vault stays open until 'ferry vault lock' or until the daemon stops\n"
         } else {
             "it is not kept: each command that looks inside will ask (--keep changes that)\n"
         });
@@ -588,7 +604,7 @@ async fn lock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
 async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let found = app.vault(&args.next("<vault>")?).await?;
     args.done()?;
-    let (keep, unattended) = keep_flags(&args)?;
+    let keep = keeps(&args)?;
     if keep && args.has("forget") {
         return Err(Failure::usage("--keep and --forget cannot both be given"));
     }
@@ -606,7 +622,7 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         settings.unattended = false;
     } else if keep {
         settings.keep_password = true;
-        settings.unattended = unattended;
+        settings.unattended = true;
         if !vault.keep_password {
             password = Some(app.vault_password(&vault.name, false)?);
         }

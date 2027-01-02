@@ -640,8 +640,10 @@ fn entry(app: &App, name: &str) -> (Mood, String, String) {
         }
         Tab::Vaults => {
             let has = app.entry(&What::Vaults, name);
-            if has["vault"]["unattended"] == true {
+            if has["vault"]["keep_password"] == true {
                 (Mood::Fine, label, "opens".to_owned())
+            } else if has["unlocked"] == true {
+                (Mood::Fine, label, "open".to_owned())
             } else {
                 (Mood::Off, label, "locked".to_owned())
             }
@@ -1013,15 +1015,20 @@ fn about_vault(app: &App, facts: &mut Facts<'_, '_>) {
     facts.head(&name, "vault");
     facts.line(&app.setting("vault", &name, "in"), Style::new());
     facts.gap();
-    if has["vault"]["unattended"] == true {
+    if has["vault"]["keep_password"] == true {
         facts.sign(
             Mood::Fine,
             "Syncs open it by themselves; its password is kept",
         );
+    } else if has["unlocked"] == true {
+        facts.sign(
+            Mood::Fine,
+            "Open until you lock it or the daemon stops. K keeps its password.",
+        );
     } else {
         facts.sign(
             Mood::Off,
-            "Its password is not kept for syncs, so what uses it waits. u keeps it.",
+            "Locked: what uses it waits. u opens it, K keeps its password.",
         );
     }
     facts.fact("Used by", &used_by(app, &name));

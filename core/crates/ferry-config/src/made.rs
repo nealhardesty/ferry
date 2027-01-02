@@ -825,6 +825,14 @@ impl Making<'_> {
             self.core.update_vault(has.vault.id, settings, None).await?;
             self.report
                 .did(Did::Changed, kind, name, "its password is no longer stored");
+        } else if want.stored && has.vault.keep_password && !has.vault.unattended {
+            let settings = VaultSettings {
+                name: name.to_owned(),
+                lock_after_secs: has.vault.lock_after_secs,
+                keep_password: true,
+                unattended: true,
+            };
+            self.core.update_vault(has.vault.id, settings, None).await?;
         } else if want.stored && !has.vault.keep_password {
             return Err(format!(
                 "its password is not stored yet: 'ferry vault unlock \"{name}\" --keep'"

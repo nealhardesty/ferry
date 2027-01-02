@@ -318,7 +318,7 @@ async fn ask_vault(app: &App, status: &VaultStatus) -> Result<(), Failure> {
         name: vault.name.clone(),
         lock_after_secs: vault.lock_after_secs,
         keep_password: true,
-        unattended: vault.unattended,
+        unattended: true,
     };
     core.update_vault(vault.id, settings, Some(password.as_str().to_owned()))
         .await?;

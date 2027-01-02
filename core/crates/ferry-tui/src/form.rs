@@ -896,9 +896,9 @@ impl Form {
                 let keeps = self.value("keep") == "true";
                 let mut all = vec![words];
                 if keeps && how == "create" {
-                    all[0].extend(owned(&["--keep", "--unattended"]));
+                    all[0].extend(owned(&["--keep"]));
                 } else if keeps {
-                    all.push(owned(&["vault", "unlock", name, "--keep", "--unattended"]));
+                    all.push(owned(&["vault", "unlock", name, "--keep"]));
                 }
                 all
             }

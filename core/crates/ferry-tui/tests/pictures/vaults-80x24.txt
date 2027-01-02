@@ -4,8 +4,8 @@
  – Private           locked │ Private                                     vault
                             │ NAS:private
                             │
-                            │ – Its password is not kept for syncs, so what
-                            │   uses it waits. u keeps it.
+                            │ – Locked: what uses it waits. u opens it, K keeps
+                            │   its password.
                             │ Used by         Papers, encrypted
                             │
                             │
@@ -18,7 +18,7 @@
                             │
                             │
                             │
-                            │ u keep password, so syncs open it   D remove
-                            │ N new vault
+                            │ u unlock   K keep password, so syncs open it
+                            │ D remove   N new vault
 ────────────────────────────────────────────────────────────────────────────────
  Camera: copying DSC_0192.raw  31 MB of 48 MB               : commands   ? keys

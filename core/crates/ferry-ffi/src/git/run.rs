@@ -641,11 +641,42 @@ impl Shared {
 
     // ------------------------------------------------------- auto-sync
 
-    fn auto_trigger(repo: &ferry_db::Repo) -> Option<Trigger> {
-        if repo.auto_sync == AutoSync::Off {
-            return None;
+    /// When a repository syncs by itself. An app writes one trigger, a
+    /// computer's setup file a list.
+    pub(crate) fn repo_triggers(repo: &ferry_db::RepoSpec) -> Vec<Trigger> {
+        let Some(json) = repo.schedule.clone() else {
+            return Vec::new();
+        };
+        if json.is_array() {
+            serde_json::from_value(json).unwrap_or_default()
+        } else if repo.auto_sync == AutoSync::Off {
+            Vec::new()
+        } else {
+            serde_json::from_value(json).into_iter().collect()
         }
-        serde_json::from_value(repo.schedule.clone()?).ok()
+    }
+
+    /// The schedules of a repository.
+    fn repo_schedules(repo: &ferry_db::RepoSpec) -> Vec<Schedule> {
+        let triggers = Self::repo_triggers(repo).into_iter();
+        triggers
+            .filter_map(|trigger| match trigger {
+                Trigger::Scheduled(schedule) => Some(schedule),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// How long a repository is left quiet after a change. `None`: a change
+    /// starts nothing.
+    pub(crate) fn repo_change_delay(repo: &ferry_db::RepoSpec) -> Option<u32> {
+        let triggers = Self::repo_triggers(repo).into_iter();
+        triggers
+            .filter_map(|trigger| match trigger {
+                Trigger::OnChange { delay_secs } => Some(delay_secs),
+                _ => None,
+            })
+            .min()
     }
 
     /// When a repository is next owed a run by its schedule. In the past:
@@ -691,6 +722,16 @@ impl Shared {
     /// round, or a change that nothing has carried, such as one from
     /// before the app was last closed.
     pub(crate) async fn due_repos(self: &Arc<Self>, in_background: bool) -> Vec<i64> {
+        self.due_repos_of(in_background, true).await
+    }
+
+    /// The same. Without `look`, for somebody who is told of changes, only a
+    /// repository that could not be reached is looked into for some.
+    pub(crate) async fn due_repos_of(
+        self: &Arc<Self>,
+        in_background: bool,
+        look: bool,
+    ) -> Vec<i64> {
         if !self.repo_may_run() {
             return Vec::new();
         }
@@ -701,27 +742,29 @@ impl Shared {
             if self.git.is_running(id) || !self.repo_reachable(&repo, in_background) {
                 continue;
             }
-            match Self::auto_trigger(&repo) {
-                Some(Trigger::Scheduled(schedule)) => {
-                    if self
-                        .next_repo_run(&repo, &schedule)
-                        .is_some_and(|at| at <= now)
-                    {
-                        due.push(id);
-                    }
-                }
-                Some(Trigger::OnChange { .. }) => {
-                    // One that waits for a person would only stop again.
-                    let waits = repo.state == RepoState::NeedsAttention
-                        || locked(&self.git.changed).contains_key(&id)
-                        || locked(&self.git.not_before)
-                            .get(&id)
-                            .is_some_and(|at| *at > now);
-                    if !waits && self.repo_has_work(id).await {
-                        due.push(id);
-                    }
-                }
-                _ => {}
+            let fires = Self::repo_schedules(&repo)
+                .iter()
+                .filter_map(|schedule| self.next_repo_run(&repo, schedule))
+                .any(|at| at <= now);
+            if fires {
+                due.push(id);
+                continue;
+            }
+            if Self::repo_change_delay(&repo).is_none() {
+                continue;
+            }
+            let again = locked(&self.git.not_before).get(&id).copied();
+            // One that waits for a person would only stop again.
+            let waits = repo.state == RepoState::NeedsAttention
+                || locked(&self.git.changed).contains_key(&id)
+                || again.is_some_and(|at| at > now);
+            if waits || (!look && again.is_none()) {
+                continue;
+            }
+            if self.repo_has_work(id).await {
+                due.push(id);
+            } else {
+                locked(&self.git.not_before).remove(&id);
             }
         }
         due
@@ -767,10 +810,14 @@ impl Shared {
             .unwrap_or_default()
             .iter()
             .filter(|repo| self.repo_reachable(repo, true))
-            .filter_map(|repo| match Self::auto_trigger(repo)? {
-                Trigger::Scheduled(schedule) => self.next_repo_run(repo, &schedule),
-                Trigger::OnChange { .. } => locked(&self.git.not_before).get(&repo.id.0).copied(),
-                _ => None,
+            .filter_map(|repo| {
+                let by_time = Self::repo_schedules(repo);
+                let by_time = by_time
+                    .iter()
+                    .filter_map(|schedule| self.next_repo_run(repo, schedule));
+                let again = Self::repo_change_delay(repo)
+                    .and_then(|_| locked(&self.git.not_before).get(&repo.id.0).copied());
+                by_time.chain(again).min()
             })
             // One that is due and is held back is looked at again later.
             .map(|at| at.max(now_ms() + 60_000))
@@ -785,7 +832,7 @@ impl Shared {
             return;
         };
         for repo in repos {
-            let Some(Trigger::OnChange { delay_secs }) = Self::auto_trigger(&repo) else {
+            let Some(delay_secs) = Self::repo_change_delay(&repo) else {
                 continue;
             };
             let Ok(root) = self.repo_root(&repo) else {
@@ -800,7 +847,7 @@ impl Shared {
         }
     }
 
-    fn settle_then_sync_repo(&self, id: i64, delay_secs: u32) {
+    pub(crate) fn settle_then_sync_repo(&self, id: i64, delay_secs: u32) {
         if locked(&self.git.changed).insert(id, now_ms()).is_some() {
             // Its task is waiting already, and sees the later time.
             return;
@@ -831,7 +878,10 @@ impl Shared {
                 let Some(shared) = core.upgrade() else { return };
                 locked(&shared.git.changed).remove(&id);
                 // What was written may have been git's own doing.
-                if shared.repo_may_run() && shared.repo_has_work(id).await {
+                if shared.repo_may_run()
+                    && shared.pauses().all.is_none()
+                    && shared.repo_has_work(id).await
+                {
                     let _ = shared.start_repo_run(id, Work::Sync { message: None }, true);
                 }
             },

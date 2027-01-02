@@ -188,10 +188,8 @@ fn real(path: &Path) -> PathBuf {
 }
 
 pub(super) fn auto_sync_of(spec: &ferry_db::RepoSpec) -> RepoAutoSync {
-    let trigger = spec
-        .schedule
-        .clone()
-        .and_then(|json| serde_json::from_value::<Trigger>(json).ok());
+    // The first of several, for an app that knows one.
+    let trigger = Shared::repo_triggers(spec).into_iter().next();
     match (spec.auto_sync, trigger) {
         (AutoSync::OnChange, Some(Trigger::OnChange { delay_secs })) => {
             RepoAutoSync::OnChange { delay_secs }

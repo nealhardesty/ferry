@@ -332,3 +332,79 @@ fn why_names_the_rule_and_the_file_it_is_in() {
     let none = why("plain");
     assert!(none.starts_with("No sync has plain"), "{none}");
 }
+
+const PASSWORD: &str = "correct horse battery staple";
+
+/// A vault whose password is not kept: its sync waits after every start,
+/// goes on as soon as somebody opens the vault, and the vault stays open.
+#[test]
+fn a_sync_into_a_vault_waits_for_the_person_who_opens_it() {
+    let mut bench = bench(&["a", "disk"], "");
+    let disk = bench.path("home/disk/v").to_string_lossy().into_owned();
+    bench
+        .with_password(PASSWORD, &["vault", "create", "V", "--in", &disk])
+        .ok();
+    let setup = std::fs::read_to_string(bench.path("data/ferry.toml")).unwrap();
+    let setup = format!("{setup}\n{}", two("\"~/a\", \"V:\"", "\"change\""));
+    bench.write("data/ferry.toml", setup.as_bytes());
+    bench.run(&["config", "apply", "--yes"]).ok();
+    bench.write("home/a/one.txt", b"1");
+    bench.start_daemon();
+    let waits = |bench: &Bench| sync_now(bench)["needs"][0]["kind"] == "vault";
+    until("it waits for the vault", || waits(&bench));
+    let status = bench.run(&["status"]);
+    assert!(
+        status.out.contains("ferry vault unlock V"),
+        "{}",
+        status.out
+    );
+
+    // A command that looks inside opens it for itself alone.
+    bench.with_password(PASSWORD, &["ls", "V:"]).ok();
+    bench.run(&["ls", "V:"]).fails(11);
+    bench
+        .with_password("wrong", &["vault", "unlock", "V"])
+        .fails(3);
+    bench.run(&["ls", "V:"]).fails(11);
+
+    let said = bench
+        .with_password(PASSWORD, &["vault", "unlock", "V"])
+        .ok();
+    assert!(said.out.contains("stays open"), "{}", said.out);
+    let there = |bench: &Bench, name: &str| {
+        let ran = bench.run(&["cat", &format!("V:{name}")]);
+        ran.status == 0
+    };
+    until("its sync has run", || there(&bench, "one.txt"));
+    // And again, with nobody there.
+    bench.write("home/a/two.txt", b"2");
+    until("the next one too", || there(&bench, "two.txt"));
+    // A command that skips damaged files leaves it as it was.
+    bench.run(&["ls", "V:", "--skip-unreadable"]).ok();
+    bench.write("home/a/three.txt", b"3");
+    until("and after that", || there(&bench, "three.txt"));
+    assert!(!files(&bench.path("home/disk")).is_empty());
+
+    bench.run(&["vault", "lock", "V"]).ok();
+    bench.run(&["ls", "V:"]).fails(11);
+    bench
+        .with_password(PASSWORD, &["vault", "unlock", "V"])
+        .ok();
+    bench.run(&["ls", "V:"]).ok();
+    bench.run(&["daemon", "restart"]).ok();
+    bench.run(&["ls", "V:"]).fails(11);
+
+    // Kept, it is open after every start.
+    bench.write("home/a/four.txt", b"4");
+    until("it waits again", || waits(&bench));
+    bench
+        .with_password(PASSWORD, &["vault", "unlock", "V", "--keep"])
+        .ok();
+    until("what waited has run", || there(&bench, "four.txt"));
+    bench.run(&["daemon", "restart"]).ok();
+    bench.write("home/a/five.txt", b"5");
+    until("after a restart", || there(&bench, "five.txt"));
+    let setup = std::fs::read_to_string(bench.path("data/ferry.toml")).unwrap();
+    assert!(setup.contains("unlock = \"stored\""), "{setup}");
+    bench.run(&["daemon", "stop"]).ok();
+}

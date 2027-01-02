@@ -562,7 +562,11 @@ impl Needs<'_> {
         });
         let failed_by = failed.and_then(|run| run.error_code.as_deref());
         if let Some(code) = waits.filter(|code| code.starts_with("locked")) {
-            return Ok(Some(need("vault", words_or(code), &["sync", "run", name])));
+            let Some(vault) = self.vault().await? else {
+                return Ok(Some(need("vault", words_or(code), &["sync", "run", name])));
+            };
+            let words = format!("the vault \"{vault}\" is locked");
+            return Ok(Some(need("vault", words, &["vault", "unlock", &vault])));
         }
         if let Some(code) = waits
             .into_iter()
@@ -588,6 +592,24 @@ impl Needs<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// The vault the sync waits for, by name.
+    async fn vault(&self) -> Result<Option<String>, FerryError> {
+        let locations = self.core.locations().await?;
+        let used: Vec<i64> = sides(self.overview)
+            .filter_map(|side| locations.iter().find(|location| location.id == side))
+            .filter_map(|location| location.vault_id)
+            .collect();
+        let vaults = self.core.vaults().await?;
+        let mut shut: Vec<_> = vaults
+            .into_iter()
+            .filter(|status| used.contains(&status.vault.id))
+            .filter(|status| !status.unlocked || status.skipping_unreadable)
+            .collect();
+        // One whose password is kept opens by itself.
+        shut.sort_by_key(|status| status.vault.unattended);
+        Ok(shut.into_iter().next().map(|status| status.vault.name))
     }
 
     /// The connection the sync uses, by name, when it is only one.

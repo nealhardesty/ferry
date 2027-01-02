@@ -25,6 +25,17 @@ use crate::runtime;
 use crate::sync_runs::{RunTrigger, SyncAction, SyncItemState};
 
 impl Core {
+    /// Locks every unlocked vault but these.
+    #[doc(hidden)]
+    pub fn lock_vaults_except(&self, stay: &BTreeSet<i64>) {
+        for (id, vault) in self.shared.registry.vault_handles() {
+            if !stay.contains(&id) && !vault.is_locked() {
+                // An error means that the vault was removed from Ferry.
+                let _ = self.lock_vault(id);
+            }
+        }
+    }
+
     /// The names under which the secret store may have something of this
     /// core's, for moving them to another store. What is set aside is among
     /// them. Not the app lock's, which a computer does not have.
@@ -286,7 +297,7 @@ impl Shared {
     // ------------------------------------------------------------- pauses
 
     /// What is paused now.
-    fn pauses(&self) -> Pauses {
+    pub(crate) fn pauses(&self) -> Pauses {
         self.db
             .setting_json(PAUSES)
             .ok()
@@ -344,6 +355,13 @@ impl Shared {
             return;
         }
         let location = LocationId(location_id);
+        for repo in self.db.repos().unwrap_or_default() {
+            if repo.location_id == location
+                && let Some(delay) = Self::repo_change_delay(&repo)
+            {
+                self.settle_then_sync_repo(repo.id.0, delay);
+            }
+        }
         let Ok(pairs) = self.db.pairs_at_location(location) else {
             return;
         };

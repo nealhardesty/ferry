@@ -515,7 +515,7 @@ fn a_kept_password_unlocks_later_commands_until_the_vault_is_locked() {
         .ok()
         .json();
     assert_eq!(kept["vault"]["keep_password"], true);
-    assert_eq!(kept["vault"]["unattended"], false);
+    assert_eq!(kept["vault"]["unattended"], true);
     // Now no command asks.
     assert_eq!(bench.run(&["ls", "Papers:"]).ok().out, "inside/\n");
     bench.run(&["vault", "unlock", "Papers"]).ok();
@@ -1020,15 +1020,11 @@ fn settings_and_accounts_are_read_and_changed() {
     let all = bench.run(&["settings", "list", "--json"]).ok().json();
     assert!(all.as_array().unwrap().len() >= 40);
     let key = all[0]["key"].as_str().unwrap().to_owned();
-    assert!(
-        bench
-            .run(&["settings", "list", "--changed", "--json"])
-            .ok()
-            .json()
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    // On a computer idleness locks no vault, and nothing else differs.
+    let changed = bench.run(&["settings", "list", "--changed", "--json"]);
+    let changed = changed.ok().json();
+    assert_eq!(changed.as_array().unwrap().len(), 1, "{changed}");
+    assert_eq!(changed[0]["key"], "security.vault_lock_after_secs");
     bench
         .run(&["settings", "set", "app.example", "plain text"])
         .ok();

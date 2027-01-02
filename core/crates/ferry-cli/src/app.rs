@@ -528,6 +528,18 @@ impl App {
         if let Some(minutes) = utc_offset_minutes() {
             core.set_utc_offset_minutes(minutes);
         }
+        // Idleness locks nothing here (SPEC §28.5), unless a vault has a
+        // time of its own.
+        const LOCK_AFTER: &str = "security.vault_lock_after_secs";
+        if core.setting_int(LOCK_AFTER.to_owned()).await? != 0
+            && core
+                .settings()
+                .await?
+                .iter()
+                .any(|setting| setting.key == LOCK_AFTER && !setting.changed)
+        {
+            core.set_setting_int(LOCK_AFTER.to_owned(), 0).await?;
+        }
         let core = Arc::clone(self.core.get_or_init(|| core));
         self.follow_setup(&core).await;
         Ok(core)
@@ -728,7 +740,7 @@ impl App {
         let _ = tokio::time::timeout(PATIENCE, ending).await;
         if let Some(within) = &self.within {
             for vault in left.vaults {
-                within.vaults.end(vault);
+                within.vaults.end(vault).await;
             }
             if let Some((before, _stated)) = left.device {
                 within.core.report_environment(before);
@@ -982,11 +994,17 @@ impl App {
         let core = self.core().await?;
         self.uses_vault(vault_id).await;
         let status = core.vault(vault_id).await?;
-        if status.unlocked {
+        let skip = self.skip_unreadable.load(Ordering::Relaxed);
+        // One that stays open treats its damaged files in one way.
+        let held = self
+            .within
+            .as_ref()
+            .filter(|_| status.skipping_unreadable != skip)
+            .and_then(|within| within.vaults.password(vault_id));
+        if status.unlocked && held.is_none() {
             return Ok(status);
         }
-        let skip = self.skip_unreadable.load(Ordering::Relaxed);
-        match core.unlock_vault(vault_id, None, skip).await {
+        match core.unlock_vault(vault_id, held, skip).await {
             Ok(status) => return Ok(status),
             Err(error) if error.detail().code == "vault.password.needed" => {}
             Err(error) => return Err(error.into()),
@@ -1012,6 +1030,16 @@ impl App {
                 confirm: new,
             },
         )
+    }
+
+    /// Has a vault that this command opened stay open, when there is a
+    /// daemon to hold it (SPEC §28.5). Whether there is.
+    pub(crate) fn holds_vault(&self, vault_id: i64, password: &str) -> bool {
+        let Some(within) = &self.within else {
+            return false;
+        };
+        within.vaults.hold(vault_id, password);
+        true
     }
 
     /// Waits for a file job, showing how far it has got on a terminal.

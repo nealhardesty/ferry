@@ -178,7 +178,7 @@ fn daemon(args: &[String]) -> Value {
         }]),
         ["connection", "test", ..] => json!({"ok": true, "summary": "It works."}),
         ["vault", "list", ..] => {
-            json!([{"vault": {"id": 1, "name": "Private", "unattended": false}}])
+            json!([{"vault": {"id": 1, "name": "Private", "keep_password": false}, "unlocked": false}])
         }
         ["repo", "list", ..] => json!([{
             "id": 1, "name": "notes", "path": "/home/sam/notes", "branch": "main",

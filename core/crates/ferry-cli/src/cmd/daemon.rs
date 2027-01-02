@@ -294,7 +294,7 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
         Arc::clone(&app.secrets),
         Arc::clone(&app.setup),
         info.started_ms,
-    ));
+    )?);
     if let Some(folder) = app.setup.place().file.parent() {
         // So that there is something to watch. Not being able to is no
         // reason not to run: the file is looked at once a minute anyway.
@@ -328,11 +328,12 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
     let by_itself = async {
         // What the setup file no longer has does not run once more.
         setup_read.notified().await;
-        let vaults = Arc::clone(&within);
+        let (vaults, held) = (Arc::clone(&within), Arc::clone(&within));
         let parts = Parts {
             known: Arc::clone(&within.known),
             stated: Arc::clone(&within.device),
             at_rest: Box::new(move || vaults.vaults.at_rest()),
+            held: Box::new(move || held.vaults.held()),
             ..Parts::of_this_computer(utc_offset_minutes)
         };
         match ByItself::start(&core, parts) {

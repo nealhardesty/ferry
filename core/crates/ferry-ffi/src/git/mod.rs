@@ -18,7 +18,8 @@ pub use github_types::*;
 pub use types::*;
 
 use calls::{count, page_of};
-use ferry_db::keys;
+use ferry_db::{AutoSync, keys};
+use ferry_engine::trigger::Trigger;
 use ferry_git::Repo;
 use run::Work;
 
@@ -28,6 +29,7 @@ use crate::core::Core;
 use crate::error::FerryError;
 use crate::job::job_handle;
 use crate::runtime;
+use crate::syncs::SyncTrigger;
 
 pub(crate) use state::State;
 
@@ -86,6 +88,78 @@ impl GitHubSignIn {
 
 fn info() -> GitHubSignInInfo {
     client_id::sign_in_info(client_id::built_in())
+}
+
+/// What only Ferry on a computer needs (SPEC §28.7). Not exported.
+impl Core {
+    /// When a repository syncs by itself.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`.
+    #[doc(hidden)]
+    pub fn repo_when(&self, id: i64) -> Result<Vec<SyncTrigger>, FerryError> {
+        let repo = self.shared.repo_row(id)?;
+        let triggers = crate::core::Shared::repo_triggers(&repo);
+        Ok(triggers.into_iter().map(Into::into).collect())
+    }
+
+    /// Has a repository sync by itself at these times. None: only when
+    /// somebody says so.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`, or when it cannot be kept.
+    #[doc(hidden)]
+    pub fn set_repo_when(&self, id: i64, when: Vec<SyncTrigger>) -> Result<(), FerryError> {
+        let when: Vec<Trigger> = when.into_iter().map(Into::into).collect();
+        let on_change = |trigger: &Trigger| matches!(trigger, Trigger::OnChange { .. });
+        let by_time = |trigger: &Trigger| matches!(trigger, Trigger::Scheduled(_));
+        self.shared.edit_repo(id, |repo| {
+            repo.auto_sync = if when.iter().any(by_time) {
+                AutoSync::Scheduled
+            } else if when.iter().any(on_change) {
+                AutoSync::OnChange
+            } else {
+                AutoSync::Off
+            };
+            repo.schedule = (!when.is_empty())
+                .then(|| serde_json::to_value(&when))
+                .transpose()
+                .map_err(|error| FerryError::internal("git.internal", error))?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// Starts the repositories that are owed a run. With `look`, each that
+    /// syncs on a change is looked into for one that nobody told of. How
+    /// many were started.
+    ///
+    /// # Errors
+    ///
+    /// When the core has stopped.
+    #[doc(hidden)]
+    pub async fn start_due_repos(&self, look: bool) -> Result<usize, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            let due = shared.due_repos_of(false, look).await;
+            for id in &due {
+                // One that somebody removed just now.
+                let _ = shared.start_repo_run(*id, Work::Sync { message: None }, true);
+            }
+            Ok(due.len())
+        })
+        .await
+    }
+
+    /// When the next repository wants to be looked at, in Unix milliseconds.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn next_repo_look(&self) -> Option<i64> {
+        self.shared.next_repo_wake()
+    }
 }
 
 /// Repositories.

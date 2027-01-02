@@ -117,6 +117,23 @@ fn with(text: &str, name: &str) -> Vec<String> {
     args
 }
 
+/// Opens a vault, until somebody locks it or the daemon stops.
+fn open(vault: &str) -> Does {
+    run(
+        vec![with("vault unlock", vault)],
+        &format!("{vault} is open."),
+    )
+}
+
+/// The vault that a sync waits for.
+fn locked_vault(sync: &SyncState) -> Option<String> {
+    let need = sync.needs.first().filter(|need| need.kind == "vault")?;
+    match need.command.as_slice() {
+        [what, _, vault] if what == "vault" => Some(vault.clone()),
+        _ => None,
+    }
+}
+
 /// What has to be done outside of this file.
 #[derive(Debug)]
 pub enum Do {
@@ -1696,6 +1713,9 @@ impl App {
                 } else {
                     "preview"
                 };
+                if let Some(vault) = locked_vault(sync) {
+                    add("u", "unlock the vault", open(&vault));
+                }
                 add("p", preview, Does::List(Lists::Preview(name.clone())));
                 if sync.conflicts > 0 {
                     add("c", "conflicts", Does::List(Lists::Conflicts(name.clone())));
@@ -1776,8 +1796,8 @@ impl App {
             }
             (Tab::Vaults, name) => {
                 if let Some(name) = name {
-                    let kept = self.entry(&What::Vaults, &name)["vault"]["unattended"] == true;
-                    if kept {
+                    let has = self.entry(&What::Vaults, &name);
+                    if has["vault"]["keep_password"] == true {
                         add(
                             "f",
                             "forget password",
@@ -1785,9 +1805,21 @@ impl App {
                         );
                     } else {
                         let mut args = with("vault unlock", &name);
-                        args.extend(line("--keep --unattended"));
+                        if has["unlocked"] == true {
+                            add(
+                                "u",
+                                "lock",
+                                run(
+                                    vec![with("vault lock", &name)],
+                                    &format!("{name} is locked."),
+                                ),
+                            );
+                        } else {
+                            add("u", "unlock", open(&name));
+                        }
+                        args.extend(line("--keep"));
                         add(
-                            "u",
+                            "K",
                             "keep password, so syncs open it",
                             run(vec![args], &format!("Syncs open {name} by themselves.")),
                         );
@@ -2053,6 +2085,7 @@ impl App {
                     match sync.needs.first().map(|need| need.kind.as_str()) {
                         Some("approval") => Does::List(Lists::Preview(name)),
                         Some("conflicts") => Does::List(Lists::Conflicts(name)),
+                        Some("vault") if let Some(vault) = locked_vault(sync) => open(&vault),
                         _ => Does::List(Lists::History(name)),
                     }
                 }
