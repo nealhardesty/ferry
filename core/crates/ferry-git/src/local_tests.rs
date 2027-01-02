@@ -513,6 +513,68 @@ fn a_lock_of_a_fetch_that_was_cut_off_goes() {
     }
 }
 
+/// libgit2 asks how long a file is, and reads it later. Another app saves or
+/// deletes it in between: `a` is so long that there is time for that.
+#[test]
+fn a_file_that_changes_under_a_look_is_looked_at_again() {
+    let acts: [fn(&Path); 2] = [
+        |file| fs::write(file, "").unwrap(),
+        |file| fs::remove_file(file).unwrap(),
+    ];
+    for act in acts {
+        let dir = two_branches(&[("a", "a\n"), ("b", "text\n")], &[("a", "side\n")]);
+        let root = dir.path();
+        let long = fs::File::create(root.join("a")).unwrap();
+        long.set_len(100_000_000).unwrap();
+        let looks: [fn(&Repo) -> Result<bool, crate::Error>; 4] = [
+            |repo| Ok(repo.raw_status()?.iter().any(|(path, _)| path == "b")),
+            |repo| Ok(repo.changes()?.iter().any(|change| change.path == "b")),
+            |repo| Ok(repo.marks("")?.iter().any(|(name, _)| name == "b")),
+            |repo| {
+                let (files, _) = repo.diff_files(&crate::Scope::WorkingCopy)?;
+                Ok(files.iter().any(|file| file.path == "b"))
+            },
+        ];
+        for look in looks {
+            fs::write(root.join("b"), "text\n").unwrap();
+            forget_stamps(root);
+            let repo = Repo::open(root).unwrap();
+            let file = root.join("b");
+            let other = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                act(&file);
+            });
+            let found = look(&repo);
+            other.join().unwrap();
+            assert!(found.unwrap());
+        }
+    }
+}
+
+/// It goes on for longer than Ferry looks again: said plainly, as somebody
+/// else's work, and never as a fault.
+#[test]
+fn a_file_that_is_never_still_makes_it_busy() {
+    for text in [
+        "error reading file for hashing",
+        "could not read (expected 5 bytes, read 0)",
+        "file changed before we could read it",
+    ] {
+        let error = git2::Error::new(git2::ErrorCode::GenericError, git2::ErrorClass::Os, text);
+        let mut looks = 0;
+        let done: Result<(), _> = crate::status::look_at_files(|| {
+            looks += 1;
+            Err(crate::Error::from(git2::Error::new(
+                error.code(),
+                error.class(),
+                error.message(),
+            )))
+        });
+        assert_eq!(done.unwrap_err().code(), Some("git.busy"));
+        assert!(looks > 3);
+    }
+}
+
 /// Git holds `shallow.lock` through a whole fetch, and Ferry makes none of
 /// the others.
 #[test]

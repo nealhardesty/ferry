@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use ferry_store::own;
 use git2::{
@@ -135,12 +136,34 @@ fn options() -> StatusOptions {
     options
 }
 
+/// How often the files are looked at again when one changed under the look,
+/// and how much longer is waited each time.
+const LOOKS: u32 = 6;
+const BETWEEN_LOOKS: Duration = Duration::from_millis(20);
+
+/// Looks at the files. Another app may save or delete one between the moment
+/// its size is asked and the moment it is read. libgit2 then gives up the
+/// whole look, so it is done again. `Conflict`, `git.busy`, if that goes on.
+pub(crate) fn look_at_files<T>(mut look: impl FnMut() -> Result<T>) -> Result<T> {
+    for tried in 1..LOOKS {
+        match look() {
+            Err(error) if matches!(error.code(), Some("git.busy" | "store.not_found")) => {
+                std::thread::sleep(BETWEEN_LOOKS * tried);
+            }
+            done => return done,
+        }
+    }
+    look()
+}
+
 /// A look after which libgit2 writes to the index what it saw.
 pub(crate) fn look_and_write(git: &Repository) -> Result<()> {
     let mut options = options();
     options.update_index(true);
-    git.statuses(Some(&mut options))?;
-    Ok(())
+    look_at_files(|| {
+        git.statuses(Some(&mut options))?;
+        Ok(())
+    })
 }
 
 /// Whether a path, or a folder it is in, is one of `twins`.
@@ -284,20 +307,20 @@ impl Repo {
     /// Every path that differs, with git's bits for it.
     pub(crate) fn every_status(&self) -> Result<Vec<(String, Bits)>> {
         let mut options = options();
-        Ok(self
-            .git
-            .statuses(Some(&mut options))?
-            .iter()
-            // A folder, not a file: another repository, which git lists
-            // whole. It is left alone.
-            .filter(|entry| !entry.path_bytes().ends_with(b"/"))
-            .map(|entry| {
-                (
-                    String::from_utf8_lossy(entry.path_bytes()).into_owned(),
-                    entry.status(),
-                )
-            })
-            .collect())
+        Ok(
+            look_at_files(|| Ok(self.git.statuses(Some(&mut options))?))?
+                .iter()
+                // A folder, not a file: another repository, which git lists
+                // whole. It is left alone.
+                .filter(|entry| !entry.path_bytes().ends_with(b"/"))
+                .map(|entry| {
+                    (
+                        String::from_utf8_lossy(entry.path_bytes()).into_owned(),
+                        entry.status(),
+                    )
+                })
+                .collect(),
+        )
     }
 
     /// The files that differ from the last commit, by path.
@@ -308,7 +331,7 @@ impl Repo {
     pub fn changes(&self) -> Result<Vec<Change>> {
         let mut options = options();
         options.renames_head_to_index(true);
-        let statuses = self.git.statuses(Some(&mut options))?;
+        let statuses = look_at_files(|| Ok(self.git.statuses(Some(&mut options))?))?;
         let mut passing = Passing::new(self)?;
         let mut changes: Vec<Change> = statuses
             .iter()
@@ -764,7 +787,7 @@ impl Repo {
         let index = self.git.index()?;
         let mut marks = std::collections::BTreeMap::new();
         let mut passing = Passing::new(self)?;
-        for entry in self.git.statuses(Some(&mut options))?.iter() {
+        for entry in look_at_files(|| Ok(self.git.statuses(Some(&mut options))?))?.iter() {
             let path = String::from_utf8_lossy(entry.path_bytes()).into_owned();
             let inside = if folder.is_empty() {
                 Some(path.as_str())
