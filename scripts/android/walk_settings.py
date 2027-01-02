@@ -144,7 +144,7 @@ def recents() -> None:
     folder()
     for number in range(1, 7):
         tap(f"f{number}.txt")
-        see("Open in Another App")
+        see("Edit")
         go_back()
         see("f1.txt")
     files = lambda: [n for n in nodes() if words(n).startswith("f") and words(n).endswith(".txt")]
@@ -165,6 +165,15 @@ def recents() -> None:
     picture("08-recents-off")
     tap("Keep recents")
     see("f6.txt")  # what was noted before is not thrown away
+    # Ferry goes on where it was left. Browse is Browse all the same, and not the way back to Recents or Syncs.
+    for left in ("Recents", "Syncs"):
+        walk.tab(left)
+        time.sleep(1)
+        shell(f"am force-stop {walk.PACKAGE}")
+        walk.launch()
+        wait(f"{left} again", lambda: not shown("This Phone"))
+        walk.tab("Browse")
+        see("Add Location")
 
 
 def notifications() -> None:

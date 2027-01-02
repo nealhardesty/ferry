@@ -139,11 +139,14 @@ def screen(shown: list[ET.Element]) -> tuple[int, int] | None:
 
 
 def column(shown: list[ET.Element], wide: int, high: int) -> int:
-    """Where a finger scrolls: the middle, or on a wide screen that of what scrolls last, since a menu is narrow there."""
+    """Where a finger scrolls: the middle, or that of what scrolls last, since a menu is narrow."""
     lists = [n for n in shown if n.get("scrollable") == "true"]
-    if wide < high or not lists:
+    if not lists:
         return wide // 2
     left, _, right, _ = map(int, re.findall(r"\d+", lists[-1].get("bounds", "")))
+    # On a phone the middle too, unless it is beside a menu: a swipe there closes it.
+    if wide < high and left < wide // 2 < right:
+        return wide // 2
     return (left + right) // 2
 
 
@@ -211,7 +214,9 @@ def all_places() -> None:
     """Where something goes is asked in the folder it is in now; this is the list of every place."""
     here = lambda shown: any(words(n).endswith(" Here") for n in shown)  # "Copy Here", "Save Here"
     wait("the folder it is in", lambda: here(nodes()))
-    tap("Locations")
+    # Beside the question a sidebar has the same word, further to the left.
+    press(max(wait("the way to every place", lambda: [n for n in nodes() if words(n) == "Locations"]),
+              key=lambda n: int(re.findall(r"\d+", n.get("bounds", ""))[0])))
     wait("the list of places", lambda: (lambda shown: shown and not here(shown))(nodes()))
 
 
