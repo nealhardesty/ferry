@@ -483,6 +483,43 @@ fn n_goes_from_one_need_to_the_next() {
     assert_eq!(app.chosen().unwrap(), "Papers, encrypted");
 }
 
+/// The first sync with this need, which its screen answers.
+fn needing(kind: &str, command: &[&str]) -> App {
+    let mut app = app(PLAIN);
+    let mut sync = sync(1, "Photos", "idle");
+    let mut need = need(kind, "Somebody is needed.");
+    need.command = command.iter().map(|&word| word.to_owned()).collect();
+    sync.needs = vec![need];
+    let mut state = state();
+    state.syncs = [(1, sync)].into();
+    app.news(News::State(state));
+    settle(&mut app);
+    app
+}
+
+#[test]
+fn another_way_to_the_files_is_asked_about_and_then_taken() {
+    let mut app = needing("other_way", &["connection", "files", "Pi"]);
+    assert!(press(&mut app, "\n").is_empty(), "nothing before a yes");
+    assert!(text(&mut app, 80, 24).contains("Pi no longer gives its files"));
+    assert!(press(&mut app, "\u{1b}").is_empty(), "a no changes nothing");
+    press(&mut app, "\n");
+    let given = press(&mut app, "y");
+    assert_eq!(given[0], "connection files --json --other-way -- Pi");
+}
+
+#[test]
+fn a_folder_that_came_with_a_backup_is_picked_where_it_is_missed() {
+    let mut app = needing("folder", &["location", "pick", "Pictures", "FOLDER"]);
+    press(&mut app, "\n");
+    press(&mut app, "~/Pictures");
+    assert!(text(&mut app, 80, 24).contains("Where is Pictures?"));
+    let Some(Do::Call(_, args)) = ctrl(&mut app, 's').pop() else {
+        panic!("the form gives no command");
+    };
+    assert_eq!(args[..4], ["location", "pick", "Pictures", "~/Pictures"]);
+}
+
 #[test]
 fn a_form_is_checked_while_it_is_typed_in_and_does_its_command() {
     let mut app = app(PLAIN);

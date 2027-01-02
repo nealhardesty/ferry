@@ -363,3 +363,121 @@ fn a_repository_is_cloned_again_from_a_backup() {
         .fails(5);
     new.0.run(&["config", "check"]).ok();
 }
+
+/// A computer over SSH that had SFTP when its backup was made and has none
+/// now. No run says that another way will do, and `ferry status` says what a
+/// person has to say. Needs the computers of `make stores-up`.
+#[test]
+fn another_way_to_the_files_is_accepted_by_a_person_only() {
+    let Ok(port) = std::env::var("FERRY_TEST_SSH_GNU_PORT") else {
+        eprintln!(
+            "skipped: no computer without SFTP: make stores-up, and eval \"$(scripts/stores/env.sh)\""
+        );
+        return;
+    };
+    let host = std::env::var("FERRY_TEST_SSH_HOST").unwrap_or_else(|_| "127.0.0.1".to_owned());
+    let with_secret = |bench: &Bench, args: &[&str]| {
+        let mut command = bench.command(args);
+        command.env("FERRY_CONNECTION_SECRET", "ferry-test-secret");
+        Bench::finish(command.output().unwrap())
+    };
+    let old = bench(&["a"]);
+    std::fs::write(old.path("home/a/one.txt"), "one").unwrap();
+    let add = [
+        "connection",
+        "add",
+        "Pi",
+        "--kind",
+        "ssh",
+        "--host",
+        &host,
+        "--port",
+        &port,
+        "--user",
+        "ferry",
+        "--terminal",
+        "tmux",
+    ];
+    let asks = with_secret(&old, &add).err;
+    let key = asks
+        .split_whitespace()
+        .find(|word| word.starts_with("SHA256:"))
+        .unwrap()
+        .trim_end_matches(['.', ',', ':']);
+    with_secret(&old, &[&add[..], &["--host-key", key]].concat()).ok();
+    let there = format!("Pi:another-way-{}", std::process::id());
+    let sync = [
+        "sync", "add", "Notes", "--hub", "./home/a", "--to", &there, "--on", "manual",
+    ];
+    old.run(&sync).ok();
+    old.run(&["sync", "run", "Notes", "--yes"]).ok();
+    let way = old
+        .run(&["connection", "files", "Pi", "--json"])
+        .ok()
+        .json();
+    assert_eq!(way["way"], "commands");
+    old.run(&[
+        "config",
+        "export",
+        "x.json",
+        "--no-passphrase",
+        "--with-secrets",
+    ])
+    .ok();
+    let text = std::fs::read_to_string(old.path("x.json")).unwrap();
+    assert!(text.contains("\"files\": \"commands\""));
+    let text = text.replace("\"files\": \"commands\"", "\"files\": \"sftp\"");
+
+    let new = bench(&["a"]);
+    std::fs::write(new.path("home/a/one.txt"), "one").unwrap();
+    let there_since = std::fs::metadata(old.path("home/a/one.txt")).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(new.path("home/a/one.txt"))
+        .and_then(|file| file.set_modified(there_since.modified()?))
+        .unwrap();
+    std::fs::write(new.path("home/a/two.txt"), "two").unwrap();
+    new.write("x.json", text.as_bytes());
+    new.run(&["config", "import", "x.json", "--yes"]).ok();
+    assert!(file(&new).contains("terminal = \"tmux\""), "{}", file(&new));
+    new.run(&["sync", "set", "Notes", "--enable"]).ok();
+    // Not even one that says yes to everything else.
+    let no = new.run(&["sync", "run", "Notes", "--yes"]);
+    assert_ne!(no.status, 0, "{}", no.out);
+    assert_eq!(
+        new.run(&["ls", &there]).status,
+        8,
+        "nothing is read over the other way"
+    );
+    let status = new.run(&["status", "--json"]).json();
+    let need = &status["syncs"][0]["needs"][0];
+    assert_eq!(need["kind"], "other_way", "{status}");
+    assert_eq!(
+        need["command"],
+        serde_json::json!(["connection", "files", "Pi"])
+    );
+    let asked = new.run(&["connection", "files", "Pi"]).fails(8);
+    assert!(asked.err.contains("--other-way"), "{}", asked.err);
+
+    let yes = new
+        .run(&["connection", "files", "Pi", "--other-way", "--json"])
+        .ok()
+        .json();
+    assert_eq!(
+        (&yes["way"], &yes["changed"]),
+        (&"commands".into(), &true.into())
+    );
+    let status = new.run(&["status", "--json"]).json();
+    assert_ne!(
+        status["syncs"][0]["needs"][0]["kind"], "other_way",
+        "{status}"
+    );
+    // This sync never ran here, and only copies: nobody is asked again. One
+    // that did is asked about, as ferry-ffi's own tests see to.
+    new.run(&["sync", "run", "Notes"]).ok();
+    let two = format!("{there}:two.txt");
+    assert_eq!(new.run(&["cat", &two]).ok().out, "two");
+    for name in ["one.txt", "two.txt"] {
+        new.run(&["rm", &format!("{there}:{name}")]).ok();
+    }
+}

@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use ferry_ffi::{
-    Core, Event, EventListener, EventSubscription, FerryError, RunRecord, RunResult, StandingState,
-    SyncItemState, SyncOverview, SyncStanding, error_words,
+    ConnectionKind, ConnectionRecord, Core, Event, EventListener, EventSubscription, FerryError,
+    RunRecord, RunResult, StandingState, SyncItemState, SyncOverview, SyncStanding, error_words,
 };
 use ferry_wire::State;
 use ferry_wire::state::{LastRun, Need, Paused, Progress, Reason, SyncState};
@@ -460,6 +460,26 @@ fn words_or(code: &str) -> String {
     error_words(code.to_owned()).unwrap_or_else(|| code.to_owned())
 }
 
+/// Whether a code is one of these, in the words of a store or of the table,
+/// with the side it is of or without.
+fn is_one(code: &str, of: &[&str]) -> bool {
+    let code = code.split(':').next().unwrap_or(code);
+    code.rsplit('.')
+        .next()
+        .is_some_and(|last| of.contains(&last.replace('-', "_").as_str()))
+}
+
+/// Whether a computer's files are no longer reached the way they were: a
+/// person says whether another way will do (SPEC §8.12), and no run does.
+fn is_other_way(code: &str) -> bool {
+    is_one(code, &["files_another_way", "files_failed"])
+}
+
+/// Whether nobody has accepted the key that a computer shows.
+fn is_host_key(code: &str) -> bool {
+    is_one(code, &["host_key_unknown", "host_key_changed"]) || code.contains("ssh.host-key.")
+}
+
 /// Whether a code says that a server wants another sign-in.
 fn is_sign_in(code: &str) -> bool {
     code.strip_prefix("store.")
@@ -568,17 +588,55 @@ impl Needs<'_> {
             let words = format!("the vault \"{vault}\" is locked");
             return Ok(Some(need("vault", words, &["vault", "unlock", &vault])));
         }
-        if let Some(code) = waits
-            .into_iter()
-            .chain(failed_by)
-            .find(|code| is_sign_in(code))
-        {
-            let connection = self.connection().await?;
+        if let Some(code) = waits.filter(|code| is_one(code, &["folder_not_picked"])) {
+            let command = match self.not_picked().await? {
+                Some(location) => need(
+                    "folder",
+                    words_or(code),
+                    &["location", "pick", &location, "FOLDER"],
+                ),
+                None => need("folder", words_or(code), &["location", "list"]),
+            };
+            return Ok(Some(command));
+        }
+        let codes = || waits.into_iter().chain(failed_by);
+        let connections = self.connections().await?;
+        // What a run met, unless somebody has changed the connection since
+        // (the next run tells then), or what is known of the connection.
+        let changed_since = failed.and_then(|run| run.ended_ms).is_some_and(|ended| {
+            connections
+                .iter()
+                .any(|connection| connection.updated_ms > ended)
+        });
+        type Is = fn(&str) -> bool;
+        for (is, kind, verb) in [
+            (is_other_way as Is, "other_way", "files"),
+            (is_host_key, "host_key", "trust"),
+        ] {
+            let known = connections
+                .iter()
+                .filter(|_| failed.is_some() || waits.is_some())
+                .find_map(|one| Some((one, one.state_code.as_deref().filter(|code| is(code))?)));
+            let met = codes()
+                .find(|code| is(code) && !changed_since)
+                .and_then(|code| {
+                    let mut computers = connections.iter();
+                    let one = computers.find(|one| one.kind == ConnectionKind::Ssh)?;
+                    Some((one, code))
+                });
+            if let Some((connection, code)) = known.or(met) {
+                let command = ["connection", verb, connection.name.as_str()];
+                return Ok(Some(need(kind, words_or(code), &command)));
+            }
+        }
+        if let Some(code) = codes().find(|code| is_sign_in(code)) {
             let mut command = vec!["secrets", "ask"];
-            command.extend(connection.as_deref());
+            if let [only] = connections.as_slice() {
+                command.push(only.name.as_str());
+            }
             return Ok(Some(need("sign_in", words_or(code), &command)));
         }
-        if failed.is_some() {
+        if failed.is_some() && !changed_since {
             let words = failed_by.map_or_else(|| "the last run failed".to_owned(), words_or);
             return Ok(Some(need("failed", words, &["sync", "history", name])));
         }
@@ -612,23 +670,27 @@ impl Needs<'_> {
         Ok(shut.into_iter().next().map(|status| status.vault.name))
     }
 
-    /// The connection the sync uses, by name, when it is only one.
-    async fn connection(&self) -> Result<Option<String>, FerryError> {
+    /// The folder that came with a backup and was not picked here yet.
+    async fn not_picked(&self) -> Result<Option<String>, FerryError> {
         let locations = self.core.locations().await?;
-        let mut used: Vec<i64> = sides(self.overview)
+        let of = |id: i64| locations.iter().find(|location| location.id == id);
+        Ok(sides(self.overview)
+            .filter_map(of)
+            .filter_map(|side| side.parent_location_id.and_then(of).or(Some(side)))
+            .find(|location| location.waits_to_be_picked)
+            .map(|location| location.name.clone()))
+    }
+
+    /// The connections the sync uses.
+    async fn connections(&self) -> Result<Vec<ConnectionRecord>, FerryError> {
+        let locations = self.core.locations().await?;
+        let used: Vec<i64> = sides(self.overview)
             .filter_map(|side| locations.iter().find(|location| location.id == side))
             .filter_map(|location| location.connection_id)
             .collect();
-        used.sort_unstable();
-        used.dedup();
-        let &[only] = used.as_slice() else {
-            return Ok(None);
-        };
-        let connections = self.core.connections().await?;
-        Ok(connections
-            .into_iter()
-            .find(|connection| connection.id == only)
-            .map(|connection| connection.name))
+        let mut connections = self.core.connections().await?;
+        connections.retain(|connection| used.contains(&connection.id));
+        Ok(connections)
     }
 }
 
@@ -643,6 +705,24 @@ mod tests {
         }
         for code in ["store.unreachable", "authority", "git.auth"] {
             assert!(!is_sign_in(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn what_a_person_has_to_say_about_a_computer_is_known_by_its_code() {
+        for code in [
+            "files_another_way",
+            "unsupported.files_another_way:target",
+            "store.ssh.files-another-way",
+            "store.ssh.files-failed",
+        ] {
+            assert!(is_other_way(code) && !is_host_key(code), "{code}");
+        }
+        for code in ["store.ssh.host-key.unknown", "auth.host_key_changed:hub"] {
+            assert!(is_host_key(code) && !is_other_way(code), "{code}");
+        }
+        for code in ["store.ssh.no-files", "unreachable", "auth"] {
+            assert!(!is_other_way(code) && !is_host_key(code), "{code}");
         }
     }
 }

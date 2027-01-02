@@ -118,13 +118,21 @@ pub(super) async fn export(app: Arc<App>, mut args: Args) -> Result<(), Failure>
     }
     app.out.result(&written, |written: &BackupWritten| {
         format!(
-            "{} items written to {}\n{}",
-            written.items,
+            "{} written to {}\n{}",
+            items(written.items as usize),
             written.path,
             asked_lines("not in the file, and asked for later:", &written.asked_for)
         )
     });
     Ok(())
+}
+
+fn items(count: usize) -> String {
+    if count == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{count} items")
+    }
 }
 
 const fn kind_word(kind: BackupItemKind) -> &'static str {
@@ -324,10 +332,8 @@ fn extras(app: &App, carried: &Carried, items: &[BackupItem]) -> Vec<Extra> {
 
 fn brought(done: &Brought) -> String {
     let restored = &done.restored;
-    let mut text = match restored.added.len() + done.setup_file.len() {
-        1 => "1 item added\n".to_owned(),
-        count => format!("{count} items added\n"),
-    };
+    let count = restored.added.len() + done.setup_file.len();
+    let mut text = format!("{} added\n", items(count));
     for (kind, name) in &done.setup_file {
         text.push_str(&format!(
             "  {} \"{}\", from its setup file\n",

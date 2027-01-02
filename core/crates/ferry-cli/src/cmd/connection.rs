@@ -5,9 +5,11 @@ use std::sync::Arc;
 use ferry_config::Kind;
 use ferry_ffi::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
-    ConnectionState, DriveSettings, ErrorKind, S3Settings, SmbSettings, SmbSignIn, SshSettings,
-    SshSignIn, SshTerminal, WebDavSettings, ssh_fingerprint, ssh_host_key, ssh_read_key,
+    ConnectionState, DriveSettings, ErrorKind, S3Settings, SmbSettings, SmbSignIn, SshFiles,
+    SshSettings, SshSignIn, SshTerminal, WebDavSettings, ssh_files_code, ssh_fingerprint,
+    ssh_host_key, ssh_read_key,
 };
+use serde::Serialize;
 
 use crate::app::{App, ENV_CONNECTION_SECRET};
 use crate::args::{Args, Flag};
@@ -88,6 +90,11 @@ const TRUST: &[Flag] = &[Flag::value(
     "the fingerprint, once you have checked it",
 )];
 
+const FILES: &[Flag] = &[Flag::switch(
+    "other-way",
+    "the files may be reached in another way than before, which may show other folders",
+)];
+
 pub(crate) const COMMAND: Command = Command {
     name: "connection",
     summary: "add, list, test and remove connections",
@@ -140,6 +147,13 @@ pub(crate) const COMMAND: Command = Command {
             "ssh: say the fingerprint of the computer's key, or with --host-key accept it",
             TRUST,
             trust
+        ),
+        action!(
+            "files",
+            "<connection>",
+            "ssh: how its files are reached, or with --other-way accept another way than before",
+            FILES,
+            files
         ),
         action!(
             "remove",
@@ -228,6 +242,20 @@ fn describe(connection: &ConnectionRecord) -> String {
     ));
     if let Some(fingerprint) = host_key_of(&connection.settings) {
         text.push_str(&format!("its key     {fingerprint}\n"));
+    }
+    if let ConnectionSettings::Ssh { ssh } = &connection.settings {
+        if let Some(way) = ssh.files {
+            text.push_str(&format!("its files   {}\n", way_words(way)));
+        }
+        text.push_str(&format!(
+            "terminal    {}\n",
+            match ssh.terminal {
+                SshTerminal::Automatic => "automatic",
+                SshTerminal::Mosh => "mosh",
+                SshTerminal::Tmux => "tmux",
+                SshTerminal::Plain => "plain",
+            }
+        ));
     }
     if let Some(last) = connection.last_success_ms {
         text.push_str(&format!("last worked {} UTC\n", out::time(last)));
@@ -478,6 +506,74 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     app.record(change).await?;
     app.out
         .result(&added, |added| format!("added\n{}", describe(added)));
+    Ok(())
+}
+
+/// What `files` prints.
+#[derive(Serialize)]
+struct Files {
+    connection: String,
+    /// `sftp`, `sftp-program` or `commands`.
+    way: String,
+    /// The way is another one than before, and somebody has said so.
+    changed: bool,
+}
+
+const fn way_words(way: SshFiles) -> &'static str {
+    match way {
+        SshFiles::Sftp => "over SFTP",
+        SshFiles::SftpProgram => "over SFTP, which Ferry starts on the computer",
+        SshFiles::Commands => "with the computer's own commands, as it has no SFTP",
+        SshFiles::Unknown => "in a way that this version of Ferry does not know",
+    }
+}
+
+/// How the files of a computer over SSH are reached. When that is no longer
+/// the way it was, the same path may be another folder (SPEC §8.12), so a
+/// person says yes to it here, and no run ever does.
+async fn files(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let connection = app.connection(&args.next("<connection>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    let before = match &connection.settings {
+        ConnectionSettings::Ssh { ssh } => ssh.files,
+        _ => {
+            return Err(Failure::usage(format!(
+                "\"{}\" is not a computer over SSH",
+                connection.name
+            )));
+        }
+    };
+    let way = if args.has("other-way") {
+        let way = core.accept_ssh_files(connection.id).await?;
+        // What is known of the connection is from before. Trying it says
+        // how it is now; whether that works is another matter.
+        let _ = app.ended(core.test_connection(connection.id).await?).await;
+        way
+    } else {
+        core.ssh_files(connection.id).await?
+    };
+    let is_sftp = |way| matches!(way, Some(SshFiles::Sftp | SshFiles::SftpProgram));
+    let now = Some(way);
+    let files = Files {
+        connection: connection.name,
+        way: ssh_files_code(way),
+        changed: args.has("other-way") && is_sftp(before) != is_sftp(now),
+    };
+    app.out.result(&files, |files| {
+        let mut text = format!(
+            "{}: its files are reached {}",
+            files.connection,
+            way_words(way)
+        );
+        if files.changed {
+            text.push_str(
+                "\nSyncs there start again with a first run, which deletes nothing. 'ferry \
+                 status' says when one waits for you.",
+            );
+        }
+        text
+    });
     Ok(())
 }
 

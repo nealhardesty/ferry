@@ -178,6 +178,10 @@ impl Failure {
             "cli.secrets.keyring.locked" => {
                 "Once it is open, 'ferry secrets move' puts them where they can always be read."
             }
+            "store.ssh.files-another-way" | "store.ssh.files-failed" => {
+                "'ferry connection files NAME --other-way' uses the way that works now. Syncs \
+                 there then start again with a first run, which deletes nothing."
+            }
             "store.backend.not-built" => {
                 "This build of ferry leaves that kind of connection out. 'ferry doctor' lists \
                  what was built."

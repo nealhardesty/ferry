@@ -604,7 +604,20 @@ pub(crate) async fn folder_side(
             probe: true,
         }
     };
-    Ok(Some(core.add_location(draft).await?))
+    match core.add_location(draft.clone()).await {
+        // A folder on a server is made apart, and only when it is not there.
+        Err(error)
+            if create
+                && draft.connection_id.is_some()
+                && !draft.path.is_empty()
+                && error.kind() == ErrorKind::NotFound =>
+        {
+            core.create_outside(draft.connection_id, draft.path.clone())
+                .await?;
+            Ok(Some(core.add_location(draft).await?))
+        }
+        added => Ok(Some(added?)),
+    }
 }
 
 async fn shown(core: &Core, overview: SyncOverview) -> Result<Shown, Failure> {

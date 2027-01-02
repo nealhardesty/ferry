@@ -125,6 +125,44 @@ fn open(vault: &str) -> Does {
     )
 }
 
+/// The name in the command that a need has, when it is this command.
+fn named_by(sync: &SyncState, verb: &str) -> Option<String> {
+    match sync.needs.first()?.command.as_slice() {
+        [_, is, name, ..] if is == verb => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// Whether the files of a computer over SSH are no longer reached the way
+/// they were. Only a person says that another way will do (SPEC §8.12).
+fn is_other_way(code: &Value) -> bool {
+    matches!(
+        code.as_str(),
+        Some("store.ssh.files-another-way" | "store.ssh.files-failed")
+    )
+}
+
+/// Asks whether the way that works now will do.
+fn other_way(connection: &str) -> Does {
+    let mut args = line("connection files --json --other-way --");
+    args.push(connection.to_owned());
+    Does::Sure(
+        vec![
+            format!("{connection} no longer gives its files the way it did."),
+            String::new(),
+            "Ferry can look for another way and use that. It may show other".to_owned(),
+            "folders under the same names, so every sync there starts again".to_owned(),
+            "with a first run, which deletes nothing.".to_owned(),
+            String::new(),
+            "Use another way?".to_owned(),
+        ],
+        Act {
+            commands: vec![args],
+            said: format!("The files of {connection} are reached again."),
+        },
+    )
+}
+
 /// The vault that a sync waits for.
 fn locked_vault(sync: &SyncState) -> Option<String> {
     let need = sync.needs.first().filter(|need| need.kind == "vault")?;
@@ -336,6 +374,7 @@ impl Does {
                 For::Clone => "ferry repo clone ...",
                 For::RepositorySettings(_) => "ferry repo set ...",
                 For::Setting(_) => "ferry settings set ...",
+                For::Pick(_) => "ferry location pick ...",
             }
             .to_owned(),
             Self::Editor => "$EDITOR \"$(ferry config path)\"".to_owned(),
@@ -1073,6 +1112,9 @@ impl App {
                     let ok = report["ok"] == true;
                     let summary = report["summary"].as_str().unwrap_or_default();
                     self.say(format!("{}: {summary}", connect.name), !ok);
+                    if is_other_way(&report["failure"]["code"]) {
+                        self.perform(other_way(&connect.name));
+                    }
                 }
                 Err(why) => self.say(why, true),
             },
@@ -1794,6 +1836,9 @@ impl App {
             }
             (Tab::Connections, name) => {
                 if let Some(name) = name {
+                    if is_other_way(&self.entry(&What::Connections, &name)["state_code"]) {
+                        add("o", "use another way to its files", other_way(&name));
+                    }
                     add(
                         "t",
                         "try it",
@@ -2113,6 +2158,21 @@ impl App {
                     match sync.needs.first().map(|need| need.kind.as_str()) {
                         Some("approval") => Does::List(Lists::Preview(name)),
                         Some("conflicts") => Does::List(Lists::Conflicts(name)),
+                        Some("other_way") if let Some(name) = named_by(sync, "files") => {
+                            other_way(&name)
+                        }
+                        Some("host_key") if let Some(name) = named_by(sync, "trust") => {
+                            self.connect(Connect {
+                                name,
+                                step: Step::LookAtKey,
+                                identity: String::new(),
+                                secret: false,
+                            });
+                            return;
+                        }
+                        Some("folder") if let Some(name) = named_by(sync, "pick") => {
+                            Does::Form(Box::new(Form::pick(&name)))
+                        }
                         Some("vault") if let Some(vault) = locked_vault(sync) => open(&vault),
                         _ => Does::List(Lists::History(name)),
                     }
@@ -2138,6 +2198,7 @@ impl App {
                     {
                         "a"
                     }
+                    Tab::Connections if actions.iter().any(|entry| entry.key == "o") => "o",
                     Tab::Connections if self.chosen().is_some() => "t",
                     Tab::Repositories if self.chosen().is_some() => "d",
                     _ => "N",

@@ -111,6 +111,8 @@ pub enum For {
     RepositorySettings(String),
     /// One setting: its key.
     Setting(String),
+    /// Where the folder of a location is that came with a backup: its name.
+    Pick(String),
 }
 
 /// A row of a form that the keys can be on.
@@ -177,6 +179,12 @@ const SIGN_IN: &[(&str, &str)] = &[
     ("anonymous", "As nobody"),
 ];
 const SSH_SIGN_IN: &[(&str, &str)] = &[("password", "With a password"), ("key", "With a key file")];
+const TERMINALS: &[(&str, &str)] = &[
+    ("automatic", "Automatic: the first that works"),
+    ("mosh", "mosh: goes on after sleep and on another network"),
+    ("tmux", "tmux: goes on where you left it"),
+    ("plain", "Plain: a new shell each time"),
+];
 const VAULT: &[(&str, &str)] = &[
     ("create", "Make a new one"),
     ("add", "There is one already"),
@@ -400,6 +408,15 @@ fn connection_fields() -> Vec<Field> {
         )
         .only(&["ssh"])
         .option(),
+        Field::new(
+            "terminal",
+            "Terminal",
+            Choice(TERMINALS),
+            "For a terminal in Ferry's apps. Where one is not there, the next is used.",
+        )
+        .usual("automatic")
+        .only(&["ssh"])
+        .option(),
         Field::new("prefix", "Folder", Text, "Only what is in this one.")
             .only(&["s3"])
             .option(),
@@ -561,6 +578,22 @@ impl Form {
             .must(),
         ];
         Self::new("Add repository", "Add", For::Repository, fields)
+    }
+
+    /// For a folder that came with a backup, and is somewhere else here.
+    #[must_use]
+    pub fn pick(location: &str) -> Self {
+        let fields = vec![
+            Field::new(
+                "folder",
+                "Folder",
+                Takes::Folder,
+                "Where it is on this computer. It is made if it is not there. Enter: look for it.",
+            )
+            .must(),
+        ];
+        let what = For::Pick(location.to_owned());
+        Self::new(&format!("Where is {location}?"), "Use It", what, fields)
     }
 
     /// For one that is still on a server only.
@@ -927,6 +960,15 @@ impl Form {
                 } else {
                     vec![words]
                 }
+            }
+            For::Pick(location) => {
+                vec![owned(&[
+                    "location",
+                    "pick",
+                    location,
+                    self.value("folder"),
+                    "--create",
+                ])]
             }
             For::Setting(key) => {
                 let value = self.value("value");
