@@ -199,6 +199,22 @@ the data folder, which only a debug build looks at; the whole sign-in runs there
 - **To try V-54**: `FERRY_GOOGLE_CLIENT_ID=… FERRY_GOOGLE_CLIENT_SECRET=… ferry drive login` over SSH, the
   address opened on the computer one sits at, the address of the page that does not load pasted back.
 
+## What people download (step 7)
+
+`make cli-package`, `make cli-package-check STORES=1`, `make cli-formula-check`; the parts are in `scripts/cli/`, what
+they do in ARCHITECTURE §12.5, the page for a person in `docs/guides/command-line.md`. **Nothing is published.**
+
+- **Each package is asked for every kind of storage by name**, and syncs a folder to a real SSH, SMB, WebDAV and S3
+  server. Packed without `drive` on purpose, it was refused three times over: by the list, by "built: false" and
+  by the sign-in that did not begin.
+- **mosh is not in it**: `ferry` opens no terminal on another computer.
+- **For zsh, `ferry completions zsh` was of use only to `eval`.** As a file, which is what Homebrew makes of it,
+  zsh never loaded it. It does now, and the first Tab answers.
+- A first build of all four takes about 22 minutes with three jobs; 15 to 18 MB each.
+- Linux for x86_64 is tried emulated, a Mac's x86_64 under Rosetta. No real computer of either was used.
+- Before a release: the jobs in `release.yml`, the repository `homebrew-ferry`, the lines in `README.md` under
+  "Getting Ferry", and taking the note "Not available yet" out of the page.
+
 ## What the Windows PC found, and what became of it
 
 `docs/handoff/linux-jobs.md`, Found 2 to 5 and 7, on 2027-01-02:
