@@ -354,7 +354,7 @@ Asked for on 2026-12-28 as an app for each desktop. **Changed by the owner on 20
 | **6 · Vaults and Git** | `unlock`, `[repository]`, Drive without a browser | A server keeps an encrypted copy in a bucket through a restart (V-54) |
 | **7 · To install** | Homebrew, an install script, downloads for Mac and Linux on both processors, with checksums | A new computer syncs five minutes after the first command |
 
-Steps 1 and 2 were finished on 2027-01-01 on branch `daemon` (`docs/handoff/daemon.md`), tried on a Mac and in a Linux container, not yet in WSL2. Steps 1 to 5 are the first version that can be used. Everything is built on the Mac; WSL2 is tried on the Windows PC (`docs/handoff/two-machines.md`).
+Steps 1 and 2 were finished on 2027-01-01 on branch `daemon` (`docs/handoff/daemon.md`), tried on a Mac and in a Linux container, not yet in WSL2. Step 3 was built the same day and tried on a Mac only: Linux, WSL2 and the owner's day are to come. Steps 1 to 5 are the first version that can be used. Everything is built on the Mac; WSL2 is tried on the Windows PC (`docs/handoff/two-machines.md`).
 
 **Afterwards, in this order if at all:** the export from and to the phone (V-55, with §4.8); the integrations of §4.9; native Windows.
 

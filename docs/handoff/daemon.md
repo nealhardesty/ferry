@@ -65,6 +65,7 @@ repositories and history are not in it yet, and `browse` is not built: both belo
   file's `unlock = "stored"` keeps the password and does not set the second, and a vault opened by hand
   locks when the last command ends and no sync runs (both step 6). Otherwise a sync with a vault waits,
   and `ferry status` says which command to give.
+- **Step 3 has not run on Linux yet**: neither its tests nor the cost of an idle daemon there.
 - `/mnt/c` in WSL2 is known by its kind of drive (`9p`), which is tested from a list of mounts and not
   yet in WSL2. The same goes for network drives: none was mounted in a test.
 - The Wi-Fi name cannot be read on a Mac by a program without the permission for it. A sync with
@@ -114,3 +115,13 @@ repositories and history are not in it yet, and `browse` is not built: both belo
   queue, which means "look at everything", which is the next run. Hence version 9, asked for changes only.
 - **When the clocks go back, every daily sync was owed a second time.** `LocalTime` in
   `ferry-engine/src/schedule.rs` remembers the distance from UTC that was true before.
+
+## What step 3 measured
+
+On a Mac, 2027-01-01, a development build, one sync of two folders on this computer, 400 files in 800
+subfolders. Idle for two minutes: about 0.01 s of processor time; 9 MB resident, 32 MB soon after the
+first run. `ferry status --short` took 0.01 s. A new file reached a second disk in 5.2 to 5.5 s, five
+of which are the wait for quiet. The disk was taken out by force: one failed run, then waiting; within
+a minute of its return one run, and nothing was deleted. To a local WebDAV server the test asks for
+under ten seconds. Real sleep, a real network drive and a full Linux watch limit were not tried; tests
+use stand-ins for them.
