@@ -29,6 +29,8 @@ somewhere else the same.
 - **Fixed: a vault stayed open for whoever took the phone** when a sync had opened it with the password Ferry keeps for
   that. Such a vault is now locked for everybody until you open it. Opening its folder opened it too, and Lock did not
   always hold.
+- **Fixed: Browse could stay out of reach.** When Ferry was last left in Recents or Syncs, it opened there again, and
+  Browse led only back to it.
 - **Fixed: the shortcuts on Ferry's icon opened nothing.**
 - Fixed: another app could send Ferry to one of its screens. Now only a link can.
 - Known: a sync that runs when files change can start again after Stop. Ferry offers Turn Off beside it.

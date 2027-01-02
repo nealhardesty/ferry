@@ -412,6 +412,7 @@ private fun Main(
             launchSingleTop = true
             restoreState = true
         }
+        if (tab == Tab.BROWSE) shell.browseAlone()
     }
     val scope = rememberCoroutineScope()
     var gone by remember { mutableStateOf<Destination?>(null) }

@@ -401,6 +401,19 @@ class Shell(
             launchSingleTop = true
             restoreState = true
         }
+        browseAlone(pane(area))
+    }
+
+    /**
+     * After Browse was opened: nothing but Browse is there. What was opened without its tab, as at a launch that goes
+     * on in Recents, is kept by the library as if it were Browse's, and Browse would lead back to it for ever.
+     */
+    fun browseAlone(pane: Navigator = place) {
+        if (pane.controller.holds(SyncsRoute) || pane.controller.holds(RecentsRoute) ||
+            pane.controller.holds(SettingsRoute)
+        ) {
+            pane.toTop()
+        }
     }
 
     /** Goes away from what is shown. A folder is kept as it was, for [showBrowse]. */
@@ -547,6 +560,15 @@ class Navigator(
 }
 
 internal inline fun <reified T : Any> NavBackStackEntry.on(): Boolean = destination.hasRoute(T::class)
+
+/** Whether it is anywhere on the stack. */
+private fun NavController.holds(route: Any): Boolean =
+    try {
+        getBackStackEntry(route)
+        true
+    } catch (_: IllegalArgumentException) {
+        false
+    }
 
 private val NavController.start: Int get() = graph.findStartDestination().id
 
