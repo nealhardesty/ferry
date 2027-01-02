@@ -49,3 +49,13 @@ Copies by themselves start in `SyncsHost` (the app came forward, unlocked) and a
   location. Both were wrong in the core's half and are mended there (`gather.rs`, `look.rs`, `restore.rs`).
 - The Keychain outlives the app: Ferry deleted and installed again may open its own backup without asking for the
   passphrase.
+- An `accessibilityIdentifier` on a list hides the one of a button under `safeAreaInset` (SPEC §27).
+
+## Not proven
+
+- Nothing here has run on a device: simulators only. Not seen there: a folder chosen in the system's own picker and
+  opened again from its bookmark, iCloud Drive, a copy made in a background wake, and the share sheet's file.
+- Opening an `.age` file from Files or Mail. The type is declared and the link is handled; no test opens one.
+- A real repository cloned from the list, and a copy on a real server.
+- The passphrase over the real core in the interface: that round is tested without one, and with one over the stand-in
+  and in the core's own tests.
