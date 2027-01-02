@@ -787,7 +787,8 @@ async fn a_fetch_can_be_cancelled_and_a_failed_one_leaves_nothing() {
     assert_eq!(failed.kind, ErrorKind::Unreachable);
     assert!(w.ops.working_copies().await.is_empty());
     // No partial file is left where a viewer could open it.
-    let leftovers: Vec<_> = walk(&w.ops.config().work_dir);
+    let config = w.ops.config();
+    let leftovers = [walk(&config.work_dir), walk(&config.scratch_dir)].concat();
     assert!(
         leftovers.iter().all(|path| !path.ends_with("big.bin")),
         "{leftovers:?}"

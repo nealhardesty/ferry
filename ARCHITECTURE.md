@@ -916,7 +916,7 @@ What follows for the code:
 - **The database** lives in Application Support, never in the app group container (§8).
 - **The app group container** is used only to pass small files between the app and its extensions.
 - **Synced files never live in `Caches` or `tmp`.** Thumbnails do.
-- **Working copies** of remote files go where the system does not purge them.
+- **Working copies** of remote files go where the system does not purge them: `Working` in Application Support, excluded from the backup (`Config::work_dir`). A vault's are decrypted and stay in `Caches` (`Config::scratch_dir`), with what is unpacked from archives.
 - **File protection** stays at the system default, readable after the first unlock following a restart, which is what a 02:00 sync on a locked phone needs.
 - **Reaching an outside folder** is three steps: the user picks it, the app opens a window of access around each use, and the app saves a bookmark. The third step is where the trouble is; SPEC §19.6 lists each limit and what Ferry does about it.
 - **Reading remote stores through Ferry's own network clients and writing into Ferry's own storage avoids every one of those limits.** That is why "In Ferry" is the recommended target.

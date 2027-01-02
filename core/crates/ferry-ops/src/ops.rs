@@ -31,8 +31,14 @@ pub const NEW_FILE_LIMIT: u64 = 256 * 1024 * 1024;
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Where working copies of remote files are kept (SPEC §9.3). In app
-    /// storage that the system does not purge.
+    /// storage that the system does not purge: one that was changed and not
+    /// saved is a person's work, and is nowhere else.
     pub work_dir: PathBuf,
+    /// Where decrypted working copies of a vault's files are, which go when
+    /// it locks, and what was unpacked from an archive to look at. Nothing
+    /// in it has to last. Working copies an older version kept here are
+    /// moved to `work_dir` by [`Ops::start`].
+    pub scratch_dir: PathBuf,
     /// Where thumbnail files are kept (SPEC §9.6). May be purged at any
     /// time without loss.
     pub thumb_dir: PathBuf,
@@ -65,12 +71,13 @@ pub struct Config {
 }
 
 impl Config {
-    /// The defaults, with both folders under `data_dir`.
+    /// The defaults, with every folder under `data_dir`.
     #[must_use]
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
         let data_dir = data_dir.into();
         Self {
             work_dir: data_dir.join("working"),
+            scratch_dir: data_dir.join("scratch"),
             thumb_dir: data_dir.join("thumbs"),
             jobs_at_once: 2,
             files_at_once: 4,

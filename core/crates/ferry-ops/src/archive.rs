@@ -743,7 +743,7 @@ impl Ops {
         let dir = self
             .inner
             .config
-            .work_dir
+            .scratch_dir
             .join(format!("zip-{}", self.scratch_id()));
         tokio::fs::create_dir_all(&dir)
             .await

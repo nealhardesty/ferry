@@ -245,7 +245,7 @@ impl Ops {
         }
 
         let id = copy_id(location, &path);
-        let dir = self.inner.config.work_dir.join(&id);
+        let dir = self.dir_for(location, &id);
         if let Some(copy) = self.read_copy(&dir).await {
             // Unsaved edits are the user's work: hand them back untouched.
             // An unedited copy of what is still there needs no second fetch.
@@ -360,12 +360,16 @@ impl Ops {
     /// The working copies there are, edited ones first.
     pub async fn working_copies(&self) -> Vec<WorkingCopy> {
         let mut copies = Vec::new();
-        let Ok(mut dirs) = tokio::fs::read_dir(&self.inner.config.work_dir).await else {
-            return copies;
-        };
-        while let Ok(Some(dir)) = dirs.next_entry().await {
-            if let Some(copy) = self.read_copy(&dir.path()).await {
-                copies.push(copy);
+        for root in self.copy_roots() {
+            let Ok(mut dirs) = tokio::fs::read_dir(root).await else {
+                continue;
+            };
+            while let Ok(Some(dir)) = dirs.next_entry().await {
+                if let Some(copy) = self.read_copy(&dir.path()).await
+                    && copies.iter().all(|known: &WorkingCopy| known.id != copy.id)
+                {
+                    copies.push(copy);
+                }
             }
         }
         copies.sort_by(|a, b| b.edited.cmp(&a.edited).then(b.opened_at.cmp(&a.opened_at)));
@@ -443,11 +447,9 @@ impl Ops {
     /// If the working folder cannot be read.
     pub fn clean_working_copies(&self) -> OpsResult<u32> {
         let limit = self.now() - i64::from(self.inner.config.working_copy_days) * ferry_db::DAY_MS;
-        let Ok(dirs) = std::fs::read_dir(&self.inner.config.work_dir) else {
-            return Ok(0);
-        };
+        let dirs = self.copy_roots().into_iter().flat_map(std::fs::read_dir);
         let mut removed = 0;
-        for dir in dirs.flatten() {
+        for dir in dirs.flatten().flatten() {
             let dir = dir.path();
             let Some(sidecar) = read_sidecar_blocking(&dir) else {
                 // A file unpacked from an archive for a viewer: a copy of
@@ -676,7 +678,77 @@ impl Ops {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(OpsError::new(ErrorKind::NotFound, "no such working copy"));
         }
-        Ok(self.inner.config.work_dir.join(id))
+        let kept = self.copy_roots().map(|root| root.join(id));
+        let [lasting, scratch] = kept;
+        Ok(if !lasting.exists() && scratch.exists() {
+            scratch
+        } else {
+            lasting
+        })
+    }
+
+    /// Where working copies are: those that last, and a vault's.
+    fn copy_roots(&self) -> [&Path; 2] {
+        let config = &self.inner.config;
+        [&config.work_dir, &config.scratch_dir]
+    }
+
+    /// Where the working copy of a file in this location goes. A vault's is
+    /// decrypted, and must not outlive more than it has to.
+    fn dir_for(&self, location: LocationId, id: &str) -> PathBuf {
+        let [lasting, scratch] = self.copy_roots();
+        if self.inner.stores.keeps_names_private(location) {
+            scratch.join(id)
+        } else {
+            lasting.join(id)
+        }
+    }
+
+    /// Moves the working copies an older version left where the system may
+    /// clear them. Each goes whole, in one step, so an app that ends in the
+    /// middle has every one in the old place or the new; those a person
+    /// changed go first. One that cannot be moved stays, and is used there.
+    pub(crate) fn move_working_copies(&self) {
+        let [lasting, scratch] = self.copy_roots();
+        let Ok(dirs) = std::fs::read_dir(scratch) else {
+            return;
+        };
+        let edited = |dir: &Path| {
+            let sidecar = read_sidecar_blocking(dir)?;
+            let local = std::fs::metadata(dir.join(&sidecar.name)).ok();
+            Some((is_edited(&sidecar, local.as_ref()), sidecar))
+        };
+        let mut found: Vec<(bool, PathBuf)> = dirs
+            .flatten()
+            .filter_map(|dir| {
+                let (edited, sidecar) = edited(&dir.path())?;
+                let location = LocationId(sidecar.location);
+                (!self.inner.stores.keeps_names_private(location)).then(|| (edited, dir.path()))
+            })
+            .collect();
+        if found.is_empty() || std::fs::create_dir_all(lasting).is_err() {
+            return;
+        }
+        found.sort_by_key(|(edited, _)| !edited);
+        for (is_edited, from) in found {
+            let Some(name) = from.file_name() else {
+                continue;
+            };
+            let to = lasting.join(name);
+            if to.exists() {
+                // One of the same file is there already. What a person
+                // changed is never removed for it.
+                let theirs = edited(&to).is_some_and(|(edited, _)| edited);
+                if !is_edited {
+                    let _ = std::fs::remove_dir_all(&from);
+                    continue;
+                }
+                if theirs || std::fs::remove_dir_all(&to).is_err() {
+                    continue;
+                }
+            }
+            let _ = std::fs::rename(&from, &to);
+        }
     }
 
     async fn read_copy(&self, dir: &Path) -> Option<WorkingCopy> {

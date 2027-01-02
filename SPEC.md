@@ -1133,6 +1133,8 @@ Everything the user does by hand in Browse runs through one queue in the core.
 4. If the remote file changed in the meantime, the save is refused and Ferry offers: save as a conflict copy, overwrite, or discard.
 5. Working copies with no unsaved changes are removed after 7 days.
 
+**Where a working copy is.** With the app's own data, where the system clears nothing and no other app can look, and left out of the device's backup. Until 0.13.0 it was in the caches, which iOS and Android may clear when space is low, unsaved changes and all; those copies move at the first start, each whole and in one step, the changed ones first. Two things stay in the caches: a working copy of a vault's file, which is decrypted and goes when the vault locks (§10.5), and a file unpacked from an archive to look at.
+
 **A file edited in memory is saved from memory.** A text of any size that the editor holds is handed to the core a piece at a time (8 MB at most, two waiting at once) and the pieces go straight into the store's own write, with the same precondition and the same three offers as step 4. Nothing is written to the device on the way. This is the only way an edited file inside a vault is saved: a working copy of it on disk would be the decrypted file, sitting in app storage for as long as the upload takes. Until the save is complete the file in the store is the old one, whole; a save that is given up, or cut off, or ends short of the length it promised, leaves it so. Whether the file changed underneath is known before the first piece is sent, so a long text is not uploaded only to be refused.
 
 ### 9.4 Search

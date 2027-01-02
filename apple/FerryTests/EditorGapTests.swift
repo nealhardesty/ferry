@@ -313,3 +313,23 @@ struct EditorDraftTests {
         #expect(drafts.all().isEmpty)
     }
 }
+
+@Suite("Where working copies are")
+struct WorkingCopyPlaceTests {
+    /// SPEC §9.3: not in the caches, and not in the backup.
+    @Test("working copies lie with the app's data and are left out of the backup")
+    func place() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "folders-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func path(_ name: String) -> String { root.appending(path: name).path(percentEncoded: false) }
+        let folders = AppFolders(
+            config: CoreConfig(
+                documentsDir: path("Documents"), supportDir: path("Support"), cachesDir: path("Caches"),
+                tempDir: path("tmp")))
+        folders.leaveWorkingCopiesOutOfBackup()
+        var kept = folders.workingCopies
+        #expect(kept.path(percentEncoded: false).hasPrefix(path("Support")))
+        kept.removeCachedResourceValue(forKey: .isExcludedFromBackupKey)
+        #expect(try kept.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+}
