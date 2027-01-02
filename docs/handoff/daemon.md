@@ -217,14 +217,33 @@ notes of `SPEC.md` and in the lists of exports of `ferry-engine`.
 
 Not done: a location that is removed keeps its rows in `meta`, a few bytes.
 
-**Still failing, and older than all of this** (they fail the same way in 0.13.0): five of 26,000 random
-histories, `make test-scenarios SEED=<n> COUNT=1`. None was mended, and the causes are not proven.
+**The five seeds that still failed**, all older than this branch, are settled and in the fixed list
+(`ONCE_FAILED`), which every `cargo test` plays.
 
-| Seed | What the suite says |
+| Seed | What it was |
 |---|---|
-| 1798887087, 1798998720, 1799001240 | The run after a finished one still had files to copy. Nothing was removed in it |
-| 1798992744 | A side was emptied and "a deletion" carried over unasked. By reading, it is no deletion: the rule that the first folder wins replaced a file, whose old version is in the trash, and the check counts that too |
-| 1798999935 | A file was touched in a folder that a `.syncignore` leaves out, in the run after that folder was synced again on one of two targets. Both versions were kept |
+| 1798999935 (P7) | The check was wrong. A target's copy of a `.syncignore` no longer spoke, went to the trash, and the same words came back from another target; the check compared words. It compares files now |
+| 1798992744 (P9) | The check was wrong. No deletion was carried over: a rule replaced a file, whose old version is in the trash, and the check counted that. It counts deletions by name now, and still finds a guard that is switched off |
+| 1798887087, 1799001240 (P3) | The engine was wrong, since 0.6.0: a folder removed as `Docs` stayed in the kept listing as `docs`. A run could say "done" with it. Only with a change feed on a store that ignores case |
+| 1798998720 (P3) | The engine was wrong, since 0.6.0: a folder that goes with its last file stayed in the kept listing. Only with a change feed on a store without empty folders |
+
+**Answers that are lost** (`engine/sure.rs`, `Cut::Lost` in the scenarios). One history is played
+with `FERRY_SCENARIO_CUT=lost:<side>:<write|rename|delete|copy|createdir>:<n>:<silence|refusal|damage>:<once|lasting>`.
+Every place that undoes something after an error was read:
+
+| Place | What came of it |
+|---|---|
+| `apply.rs`: `to_trash`, `copy_to_trash`, `carry_file`, `rename` (conflict copies) | Mended: a file in the trash that no list had, 50 copies, conflict copies made twice |
+| `prepare.rs`: `resume_move` and what the last run left | Mended: a name that was filled again since is not the original any more |
+| `skip.rs`: `put_text` and its `aside` | Mended: it reads back what is there, and puts the old one back |
+| `ferry-ops/transfer.rs`: `move_into_place` | It looked already. Mended for a store that answers "not found" to its own second request; a copy that meets itself is kept once |
+| `ferry-ops/browse.rs`: a backup beside a file that has its name | Right: what is deleted there is what the user asked to replace |
+| `queue/copy.rs`: the end of a move | Right: it looks at the copy before it deletes the original |
+| `handoff.rs`, `ferry-vault/staging.rs` | Right: nothing is deleted after an error that is not shown to be elsewhere |
+
+Known, and not mended: on a store with neither whole writes nor a rename, a file that another
+program puts under a name in the instant after Ferry freed it can be taken for Ferry's own broken
+write. No store Ferry has is like that.
 
 **Tests and the system's own tools.** `ferry_daemon::tools::tool` is the one
 door to `launchctl`, `systemctl`, `loginctl`, `systemd-creds` and `security`.

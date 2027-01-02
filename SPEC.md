@@ -425,6 +425,8 @@ So a `Docs` that appears beside a `docs` a phone has carried for months is the o
 6. The old destination file moves to trash, the temporary file is renamed into place, and the modified time is set where the store allows.
 7. The snapshot row for that path is written **in the same database transaction** that marks the item done.
 
+**An error does not say that nothing happened.** The answer may have been lost, or the store asked again by itself and its second request met what the first had done ("not found", "already there"). After such an error the store is asked what is there, and only that decides: nothing is undone, and nothing is done a second time, for the error alone.
+
 A temporary file that an interruption left is known by its name, which was written down before its first byte, and the next run removes it whatever its age. One that nobody wrote down, as another device's, is removed at the start of a run when it is older than 24 hours. Its name says when it was made, `…~tmp-<id>-t<time>`, and that counts: the file itself has the date of its original, which may be years old while the other device is still writing. The time also keeps two devices, whose runs may have the same numbers, from writing under one name.
 
 ### 6.7 Conflicts
@@ -461,6 +463,7 @@ The **Conflicts inbox** shows the two versions side by side, with a line compari
 - Entries expire after 30 days by default and are purged at the start of a run.
 - If a store runs out of space, the oldest trash is purged first and the item retried once.
 - **If the trash cannot be written, the deletion or overwrite is not performed** and the item is reported.
+- **What is on its way to the trash is written down before it goes.** If the run is cut off, or no answer comes, the next run looks, and lists what arrived: it can be put back, and it expires like the rest.
 - **Where the old file is copied to the trash and then replaced in one step** (S3, a computer over SSH), the copy is taken away again only when the overwrite surely did not happen: the store said no, and a look shows the old file in its place. After no answer, or when the run was cancelled in the middle, it stays and is listed. It can then be a copy too many; it is never the only one that was deleted.
 - A vault's sync trash sits inside the vault, encrypted.
 
@@ -560,6 +563,7 @@ It does not matter who started the run: one started by a schedule, a Shortcuts a
 - **A mirror's or an add-only sync's target may hold a `.syncignore` of its own.** It is left alone: not a conflict, and never copied to the hub. In an add-only sync, a file that is deleted on the hub stops speaking, and the target's copy of it stays (P6) and is silent.
 - **A file on one side where the other has a folder** is kept as an open conflict, and not settled by renaming the folder (§6.7), when the target's folder holds something left out by hand or by a `.syncignore`: it would be moved along.
 - A `.syncignore` is never followed as a renamed file. A pattern also applies to the name Ferry gives a conflict copy (§6.7): one that matches it stays on the side it was made on.
+- **One that goes because its folder is gone from the other side goes last:** after everything else in the folder, and only when all of that was done. Until then it speaks, and what only it brings into the sync (by a `!`) would be left half done by a run that is cut off in between.
 - A run that itself writes, moves or removes a `.syncignore` plans that pair once more before it ends, so that the next run finds nothing to do (P3).
 
 **When a `.syncignore` cannot be read, its folder is skipped, never synced as if the file were not there.** A file that is listed but cannot be opened, is over 1 MB, is damaged, is a link, holds a zero byte or is not UTF-8 text says that somebody wanted something left out, and not what.
@@ -3385,6 +3389,8 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | The system's bar over a selection is in no `uiautomator` dump: a walk has to press it by its place | `walk_pdf_words.py` |
 | 2027-01-01 | A trailing block goes to the last parameter of a Compose function, also to a new one. One more parameter at the end of `EmptyState` made four screens do at once, while drawing, what their button was for: no error, and no unit test saw it | `Common.kt`; found by walking the joined app |
 | 2027-01-02 | **A replaced version was lost for good when the answer to the overwrite was lost** (P1), in every release through 0.13.0, with S3 and a computer over SSH. The engine copies the old file to the trash, overwrites, and took the copy away again after any error, as if nothing had been replaced. The model and the scenarios had not met it: it takes a fault after the effect, on a store with whole writes and a copy of its own | Trials on Linux, a computer that stopped for 45 to 90 s; `spec_6_8_the_replaced_version_survives_a_lost_answer` |
+| 2027-01-02 | **An error taken for "nothing happened" was found in more places than the one that lost a file.** None of these lost one: a file in the trash that no list had; 50 copies in the trash and a file that could not be replaced that day; a conflict copy made twice; a deletion nobody made, carried to the other side's trash; a `.syncignore` left aside under a hidden name | The scenarios, once the simulated store could do its work and then say that it had not. With the mend for the lost version taken out they find that loss in one history of ten |
+| 2027-01-02 | On a store that takes `Docs` for `docs`, or holds no empty folders, a change feed can pass over a folder that went. A run then said "done" with the folder still on the other side, until the next walk. Since 0.6.0; no real store is known to be both and to have a feed | Five of 20,000 generated histories; `spec_6_23_a_folder_removed_by_another_spelling_is_gone` |
 
 ---
 
