@@ -710,6 +710,8 @@ async fn ssh_lines(
         "no, this account has files only"
     };
     lines.push(line("Terminal", terminal, true));
+    let files = crate::ssh::SshFiles::from(server.files_way().await?);
+    lines.push(line("Files", files.words(), true));
     Ok(backends::ssh_on_server(&server, &RelPath::root(), None))
 }
 

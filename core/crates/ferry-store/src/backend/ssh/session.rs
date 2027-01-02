@@ -10,8 +10,8 @@
 //! next call connects again (ARCHITECTURE §6.4).
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex, PoisonError};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use russh::client::{self, AuthResult, DisconnectReason, KeyboardInteractiveAuthResponse};
@@ -22,9 +22,10 @@ use tokio::sync::Mutex;
 use zeroize::Zeroizing;
 
 use super::config::{SshConfig, SshCredentials};
-use super::files::Files;
 use super::keys::{self, HostKey};
 use super::quote;
+use super::shell::Shell;
+use super::ways::Files;
 use crate::error::{Error, ErrorKind, Reason, Result};
 
 /// How many connections in a row may break between sending the password or
@@ -171,6 +172,11 @@ fn wrong_method() -> Error {
         .with_reason(Reason::SignInMethod)
 }
 
+fn no_files() -> Error {
+    Error::unsupported("the computer does not give this account its files")
+        .with_reason(Reason::NoFiles)
+}
+
 fn asks_for_more() -> Error {
     Error::auth("the computer asks for more than one thing to sign in")
         .with_reason(Reason::SignInMore)
@@ -222,28 +228,82 @@ pub async fn host_key(host: &str, port: u16, patience: Duration) -> Result<HostK
     }
 }
 
+/// The way to a computer's files that was found.
+#[derive(Default)]
+enum Found {
+    #[default]
+    NotTried,
+    Files(Files),
+    /// None of the ways worked, at this time.
+    None(Instant),
+}
+
+/// How long "no files" is given from memory.
+const NO_FILES_PAUSE: Duration = Duration::from_secs(30);
+
+pub(super) fn lost() -> Error {
+    Error::unreachable("the connection to the computer was lost")
+}
+
 /// A connection that is signed in.
 pub(super) struct Link {
     generation: u64,
     handle: client::Handle<Guard>,
     pub(super) info: SshSessionInfo,
-    /// The channel for files, opened on first use.
-    files: Mutex<Option<Arc<Files>>>,
+    /// The way to its files, found on first use.
+    files: Mutex<Found>,
     /// Whether a command can be run, once it was tried.
     shell: Mutex<Option<bool>>,
+    /// Who keeps channels that wait for nothing.
+    keeper: OnceLock<Weak<Shell>>,
 }
 
 impl Link {
-    /// Opens a channel.
+    /// Opens a channel. A computer allows only so many at a time: one that
+    /// refuses gets back those that wait for nothing, and a moment.
     pub(super) async fn channel(&self, patience: Duration) -> Result<Channel<client::Msg>> {
-        match tokio::time::timeout(patience, self.handle.channel_open_session()).await {
-            Ok(Ok(channel)) => Ok(channel),
-            Ok(Err(russh::Error::ChannelOpenFailure(_))) => Err(Error::unreachable(
-                "the computer allows no more sessions on this connection",
-            )),
-            Ok(Err(error)) => Err(map(&error)),
-            Err(_) => Err(Error::timeout(patience)),
+        let nothing_waits = || {
+            if let Some(keeper) = self.keeper.get().and_then(Weak::upgrade) {
+                keeper.let_go();
+            }
+            None
+        };
+        let opened = self.channel_or(patience, nothing_waits).await?;
+        Ok(opened.unwrap_or_else(|channel| channel))
+    }
+
+    /// Opens a channel, or takes what `instead` has as long as the computer
+    /// has no room for one.
+    pub(super) async fn channel_or<T>(
+        &self,
+        patience: Duration,
+        instead: impl Fn() -> Option<T>,
+    ) -> Result<std::result::Result<Channel<client::Msg>, T>> {
+        const ROOM_COMES: Duration = Duration::from_secs(15);
+        let began = Instant::now();
+        let mut pause = Duration::from_millis(20);
+        loop {
+            match tokio::time::timeout(patience, self.handle.channel_open_session()).await {
+                Ok(Ok(channel)) => return Ok(Ok(channel)),
+                Ok(Err(russh::Error::ChannelOpenFailure(_))) => {}
+                Ok(Err(error)) => return Err(map(&error)),
+                Err(_) => return Err(Error::timeout(patience)),
+            }
+            if let Some(found) = instead() {
+                return Ok(Err(found));
+            }
+            if self.keeper.get().is_none() || began.elapsed() > patience.min(ROOM_COMES) {
+                return Err(Error::unreachable(
+                    "the computer allows no more sessions on this connection",
+                ));
+            }
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(Duration::from_millis(200));
         }
+    }
+
+    pub(super) fn kept_by(&self, keeper: &Arc<Shell>) {
+        let _ = self.keeper.set(Arc::downgrade(keeper));
     }
 
     pub(super) fn is_closed(&self) -> bool {
@@ -289,24 +349,64 @@ struct State {
     cut_short: u32,
 }
 
-/// What is known of the computer's SFTP server once it was spoken to.
+/// How Ferry reaches the files of a computer (SPEC §8.12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FilesWay {
+    /// The file server the computer offers.
+    Sftp,
+    /// The computer's file server, which it does not offer and Ferry starts.
+    SftpProgram,
+    /// The computer's own commands.
+    Commands,
+}
+
+impl FilesWay {
+    /// A stable name.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Sftp => "sftp",
+            Self::SftpProgram => "sftp-program",
+            Self::Commands => "commands",
+        }
+    }
+}
+
+/// What is known of the way to the computer's files once it was found.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Facts(u8);
+pub(super) struct Facts(u16);
 
 impl Facts {
-    const KNOWN: u8 = 1;
-    const REPLACES: u8 = 2;
-    const COPIES: u8 = 4;
-    const USAGE: u8 = 8;
+    const KNOWN: u16 = 1;
+    const REPLACES: u16 = 2;
+    const COPIES: u16 = 4;
+    const USAGE: u16 = 8;
+    const NO_TIMES: u16 = 16;
+    const NO_SETTING: u16 = 32;
+    const PROGRAM: u16 = 64;
+    const COMMANDS: u16 = 128;
 
     pub(super) fn new(replaces: bool, copies: bool, usage: bool) -> Self {
-        let flag = |on: bool, bit: u8| if on { bit } else { 0 };
-        Self(
-            Self::KNOWN
-                | flag(replaces, Self::REPLACES)
-                | flag(copies, Self::COPIES)
-                | flag(usage, Self::USAGE),
-        )
+        Self(Self::KNOWN)
+            .with(Self::REPLACES, replaces)
+            .with(Self::COPIES, copies)
+            .with(Self::USAGE, usage)
+    }
+
+    fn with(self, bit: u16, on: bool) -> Self {
+        Self(if on { self.0 | bit } else { self.0 & !bit })
+    }
+
+    /// Whether times are seen, and can be set.
+    pub(super) fn with_times(self, seen: bool, set: bool) -> Self {
+        self.with(Self::NO_TIMES, !seen)
+            .with(Self::NO_SETTING, !set)
+    }
+
+    pub(super) fn with_way(self, way: FilesWay) -> Self {
+        self.with(Self::PROGRAM, way == FilesWay::SftpProgram)
+            .with(Self::COMMANDS, way == FilesWay::Commands)
     }
 
     /// Whether anything is known yet.
@@ -328,10 +428,34 @@ impl Facts {
     pub(super) fn usage(self) -> bool {
         self.0 & Self::USAGE != 0
     }
+
+    /// Whether it says when a file was changed, to the second.
+    pub(super) fn times(self) -> bool {
+        self.0 & Self::NO_TIMES == 0
+    }
+
+    /// Whether that time can be set.
+    pub(super) fn sets_times(self) -> bool {
+        self.0 & Self::NO_SETTING == 0
+    }
+
+    /// The way itself, once it is known.
+    pub(super) fn way(self) -> Option<FilesWay> {
+        self.known().then_some({
+            if self.0 & Self::COMMANDS != 0 {
+                FilesWay::Commands
+            } else if self.0 & Self::PROGRAM != 0 {
+                FilesWay::SftpProgram
+            } else {
+                FilesWay::Sftp
+            }
+        })
+    }
 }
 
 /// What a channel needs of the connection it is on, without keeping it
 /// alive.
+#[derive(Clone)]
 pub(super) struct Tie {
     generation: u64,
     dead: Arc<AtomicU64>,
@@ -362,7 +486,7 @@ pub(super) struct Sessions {
     state: Mutex<State>,
     dead: Arc<AtomicU64>,
     connects: AtomicU64,
-    facts: AtomicU8,
+    facts: AtomicU16,
     /// Temporary files whose removal was not confirmed, as the computer
     /// names them: removed when there is a connection again.
     left_behind: Arc<StdMutex<Vec<String>>>,
@@ -390,7 +514,7 @@ impl Sessions {
             state: Mutex::new(State::default()),
             dead: Arc::default(),
             connects: AtomicU64::new(0),
-            facts: AtomicU8::new(0),
+            facts: AtomicU16::new(0),
             left_behind: Arc::default(),
         })
     }
@@ -413,6 +537,12 @@ impl Sessions {
         state.refused = None;
         state.changed_key = None;
         state.cut_short = 0;
+        if let Some(link) = &state.link
+            && let Ok(mut files) = link.files.try_lock()
+            && matches!(*files, Found::None(_))
+        {
+            *files = Found::NotTried;
+        }
     }
 
     /// Marks a connection as finished: the next call makes a new one.
@@ -580,7 +710,8 @@ impl Sessions {
                 away,
                 peer,
             },
-            files: Mutex::new(None),
+            files: Mutex::default(),
+            keeper: OnceLock::new(),
             shell: Mutex::new(None),
         })
     }
@@ -656,24 +787,31 @@ impl Sessions {
         }
     }
 
-    /// The channel for files on the live connection.
-    pub(super) async fn files(&self) -> Result<Arc<Files>> {
+    /// The way to the files on the live connection: the first that works
+    /// (SPEC §8.12). It is looked for once for each connection, and then
+    /// kept.
+    pub(super) async fn files(&self) -> Result<Files> {
         let link = self.link().await?;
         let mut slot = link.files.lock().await;
-        if let Some(files) = &*slot
-            && files.is_alive()
-        {
-            return Ok(Arc::clone(files));
+        let mut before = None;
+        match &*slot {
+            Found::Files(files) if files.is_alive() => return Ok(files.clone()),
+            Found::Files(files) => before = files.facts().way(),
+            Found::None(when) if when.elapsed() < NO_FILES_PAUSE => return Err(no_files()),
+            Found::None(_) | Found::NotTried => {}
         }
-        let opened = Files::open(&link, &self.config, self.tie(&link)).await;
+        let opened = Files::open(&link, &self.config, &self.tie(&link), before).await;
         if let Err(error) = &opened
             && error.reason() == Some(Reason::Timeout)
         {
             self.retire(&link);
         }
-        let files = Arc::new(opened?);
+        let Some(files) = opened? else {
+            *slot = Found::None(Instant::now());
+            return Err(no_files());
+        };
         self.facts.store(files.facts().0, Ordering::Relaxed);
-        *slot = Some(Arc::clone(&files));
+        *slot = Found::Files(files.clone());
         drop(slot);
         let left: Vec<String> = std::mem::take(
             &mut *self
@@ -682,7 +820,7 @@ impl Sessions {
                 .unwrap_or_else(PoisonError::into_inner),
         );
         if !left.is_empty() {
-            let files = Arc::clone(&files);
+            let files = files.clone();
             tokio::spawn(async move {
                 for path in left {
                     files.remove_leftover(path).await;

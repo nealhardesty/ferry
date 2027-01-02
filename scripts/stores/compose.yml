@@ -41,6 +41,19 @@ x-ssh: &ssh
     timeout: 2s
     retries: 30
 
+# Computers over SSH without SFTP (SPEC §8.12). Each has a second disk, a
+# full one's worth of 8 MB, and one that can only be read.
+x-ssh-files: &ssh-files
+  tmpfs:
+    - /home/ferry/disks/usb:size=256m,uid=1000,gid=1000,mode=0755
+    - /home/ferry/disks/small:size=8m,uid=1000,gid=1000,mode=0755
+    - /home/ferry/disks/fixed:size=1m,uid=1000,gid=1000,mode=0755,ro
+  healthcheck:
+    test: ["CMD", "nc", "-z", "127.0.0.1", "22"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
 services:
   init:
     image: alpine:3.22
@@ -241,15 +254,55 @@ services:
       SERVER: dropbear
       MOSH: "60021:60040"
 
-  # OpenWrt as it comes: a terminal, and no file server.
+  # A terminal, and no way to its files: no file server, and not even ls.
   ssh-nofiles:
-    <<: *ssh
-    command: []
+    <<: *ssh-files
+    image: ferry-stores-ssh-busybox
+    build: &busybox
+      context: ./ssh-files
+      dockerfile: Dockerfile.busybox
     ports:
       - "127.0.0.1:11028:22"
     environment:
-      SERVER: dropbear
-      SFTP: "no"
+      WITHOUT: "scp ls stat find mv"
+
+  # OpenSSH whose file server is installed and not offered.
+  ssh-program:
+    <<: *ssh-files
+    image: ferry-stores-ssh-gnu
+    build: &gnu
+      context: ./ssh-files
+      dockerfile: Dockerfile.gnu
+    ports:
+      - "127.0.0.1:11050:22"
+
+  # OpenSSH with no file server at all: GNU's commands, and scp.
+  ssh-gnu:
+    <<: *ssh-files
+    image: ferry-stores-ssh-gnu
+    build: *gnu
+    ports:
+      - "127.0.0.1:11051:22"
+    environment:
+      WITHOUT: "/usr/lib/openssh/sftp-server /usr/lib/sftp-server"
+
+  # Dropbear, BusyBox and scp.
+  ssh-busybox:
+    <<: *ssh-files
+    image: ferry-stores-ssh-busybox
+    build: *busybox
+    ports:
+      - "127.0.0.1:11052:22"
+
+  # The same with no more than OpenWrt has, and no scp.
+  ssh-busybox-bare:
+    <<: *ssh-files
+    image: ferry-stores-ssh-busybox
+    build: *busybox
+    ports:
+      - "127.0.0.1:11053:22"
+    environment:
+      WITHOUT: "scp stat cksum"
 
 volumes:
   s3:

@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use ferry_store::backend::ssh::{
-    self, SshConfig, SshCredentials, SshServer, SshStore, TerminalEvent, TerminalInput,
+    self, FilesWay, SshConfig, SshCredentials, SshServer, SshStore, TerminalEvent, TerminalInput,
     TerminalOutput,
 };
 use ferry_store::layer::{self, LayerConfig};
@@ -830,8 +830,8 @@ async fn a_replaced_file_keeps_its_permissions() {
                 .await
                 .unwrap();
         }
-        let modes = run(&server, &folder, "stat -c %a f g").await;
-        assert_eq!(modes, "640\n777\n", "{name}");
+        let modes = run(&server, &folder, "ls -l f g | cut -c 1-10").await;
+        assert_eq!(modes, "-rw-r-----\n-rwxrwxrwx\n", "{name}");
         remove(&server, &folder).await;
     }
 }
@@ -1114,4 +1114,172 @@ async fn ten_thousand_files_are_listed() {
     assert_eq!(count, 10_000);
     run(&server, &folder, "find . -type f -delete").await;
     remove(&server, &folder).await;
+}
+
+// ---- without SFTP ---------------------------------------------------------------
+
+/// The computers that offer no SFTP, and the way to the files of each.
+const WITHOUT_SFTP: [(&str, FilesWay); 4] = [
+    ("FERRY_TEST_SSH_PROGRAM_PORT", FilesWay::SftpProgram),
+    ("FERRY_TEST_SSH_GNU_PORT", FilesWay::Commands),
+    ("FERRY_TEST_SSH_BUSYBOX_PORT", FilesWay::Commands),
+    ("FERRY_TEST_SSH_BARE_PORT", FilesWay::Commands),
+];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the SSH test servers: make stores-up, then make test-stores"]
+async fn without_sftp_the_conformance_suite_passes_by_another_way() {
+    assert_eq!(
+        server("FERRY_TEST_SSH_PORT")
+            .await
+            .files_way()
+            .await
+            .unwrap(),
+        FilesWay::Sftp
+    );
+    for (name, way) in WITHOUT_SFTP {
+        let server = server(name).await;
+        assert_eq!(server.files_way().await.unwrap(), way, "{name}");
+        let store = conforms(name, name).await;
+        for ability in [
+            Ability::AtomicWrites,
+            Ability::WriteIfAbsent,
+            Ability::Copy,
+            Ability::Usage,
+            Ability::CaseSensitive,
+            Ability::ModifiedTimes,
+            Ability::SetModified,
+        ] {
+            assert!(store.abilities().has(ability), "{name}: {ability:?}");
+        }
+    }
+}
+
+/// A disk that is full, one that can only be read, and another disk.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the SSH test servers: make stores-up, then make test-stores"]
+async fn without_sftp_a_disk_s_troubles_are_said() {
+    for (name, _) in WITHOUT_SFTP {
+        let server = server(name).await;
+        let disks = server.store_at(p("disks"));
+        let place = p(&format!("small/{}", unique("full")));
+        disks.create_dir(&place).await.unwrap();
+        let store = server.store_at(p(&format!("disks/{}", place.as_str())));
+        store
+            .write(&p("a.txt"), text("the old one"), WriteOptions::new())
+            .await
+            .unwrap();
+        let size = 9 * 1024 * 1024;
+        for options in [WriteOptions::new(), WriteOptions::new().expect_size(size)] {
+            let body = Body::from_bytes(vec![7_u8; usize::try_from(size).unwrap()]);
+            let error = store.write(&p("a.txt"), body, options).await.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Quota, "{name}: {error:?}");
+            assert!(!error.is_retryable());
+        }
+        assert_eq!(content(&store, "a.txt").await, "the old one");
+        assert_eq!(
+            names(&store, "").await.len(),
+            1,
+            "{name}: what was begun is gone"
+        );
+        let half = Body::from_bytes(vec![1_u8; 5 * 1024 * 1024]);
+        store
+            .write(&p("half"), half, WriteOptions::new())
+            .await
+            .unwrap();
+        let error = store.copy(&p("half"), &p("other")).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Quota, "{name}: {error:?}");
+        assert_eq!(names(&store, "").await.len(), 2, "{name}");
+
+        let error = disks
+            .rename(&place, &p(&format!("usb/{}", place.name())))
+            .await
+            .unwrap_err();
+        assert!(error.is_another_disk(), "{name}: {error:?}");
+        remove_tree(&disks, &place).await.unwrap();
+
+        for error in [
+            disks
+                .write(&p("fixed/new"), text("x"), WriteOptions::new())
+                .await
+                .unwrap_err(),
+            disks.create_dir(&p("fixed/new")).await.unwrap_err(),
+        ] {
+            assert_eq!(error.kind(), ErrorKind::Permission, "{name}: {error:?}");
+            assert!(!error.is_retryable());
+        }
+    }
+}
+
+/// How long the same work takes each way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the SSH test servers: make stores-up, then make test-stores"]
+async fn without_sftp_many_files_are_still_quick() {
+    let ways = [("FERRY_TEST_SSH_PORT", FilesWay::Sftp)];
+    for (name, _) in ways.into_iter().chain(WITHOUT_SFTP) {
+        let server = server(name).await;
+        let (folder, store) = folder_on(&server, "quick").await;
+        let store = Arc::new(store);
+        store.create_dir(&p("many")).await.unwrap();
+        run(
+            &server,
+            &format!("{folder}/many"),
+            "seq 10000 | sed \"s/.*/file-&.txt/\" | xargs touch",
+        )
+        .await;
+        let began = Instant::now();
+        assert_eq!(names(&*store, "many").await.len(), 10_000, "{name}");
+        let listed = began.elapsed();
+        store.create_dir(&p("small")).await.unwrap();
+        let began = Instant::now();
+        stream::iter(0..1_000)
+            .for_each_concurrent(4, |number| {
+                let store = Arc::clone(&store);
+                async move {
+                    let body = Body::from_bytes(vec![b'x'; 1_000]);
+                    store
+                        .write(&p(&format!("small/{number}")), body, WriteOptions::new())
+                        .await
+                        .unwrap();
+                }
+            })
+            .await;
+        let wrote = began.elapsed();
+        let began = Instant::now();
+        stream::iter(0..1_000)
+            .for_each_concurrent(4, |number| {
+                let store = Arc::clone(&store);
+                async move {
+                    assert_eq!(
+                        content(&*store, &format!("small/{number}")).await.len(),
+                        1_000
+                    );
+                }
+            })
+            .await;
+        let read = began.elapsed();
+        let size = 64 * 1024 * 1024;
+        let began = Instant::now();
+        store
+            .write(
+                &p("large"),
+                Body::from_bytes(vec![5_u8; size]),
+                WriteOptions::new().expect_size(size as u64),
+            )
+            .await
+            .unwrap();
+        let large = began.elapsed();
+        let began = Instant::now();
+        let back = ferry_store::collect_bytes(store.read(&p("large"), None).await.unwrap())
+            .await
+            .unwrap();
+        assert!(back.len() == size && back.iter().all(|&byte| byte == 5));
+        eprintln!(
+            "measured, {name}: 10,000 files listed in {listed:?}; 1,000 small files written in \
+             {wrote:?}, read in {read:?}; 64 MiB written in {large:?}, read in {:?}",
+            began.elapsed()
+        );
+        run(&server, &folder, "rm -r many small").await;
+        remove(&server, &folder).await;
+    }
 }

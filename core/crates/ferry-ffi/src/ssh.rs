@@ -101,6 +101,54 @@ pub struct SshSettings {
     pub mosh: bool,
 }
 
+/// How Ferry reaches the files of a computer over SSH (SPEC §8.12): the
+/// first way that works, found by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum SshFiles {
+    /// Its SFTP server. Code `sftp`.
+    Sftp,
+    /// Its SFTP server, which is installed and not offered: Ferry starts it.
+    /// Code `sftp-program`.
+    SftpProgram,
+    /// Its own commands, such as `ls`, `mv` and `scp`. Code `commands`.
+    Commands,
+}
+
+impl SshFiles {
+    pub(crate) const fn words(self) -> &'static str {
+        match self {
+            Self::Sftp => "over SFTP",
+            Self::SftpProgram => "over SFTP, which Ferry starts on the computer",
+            Self::Commands => "with the computer's own commands, as it has no SFTP",
+        }
+    }
+}
+
+/// The stable code of a way to the files, for a log or a report.
+#[must_use]
+#[uniffi::export]
+pub fn ssh_files_code(way: SshFiles) -> String {
+    match way {
+        SshFiles::Sftp => "sftp",
+        SshFiles::SftpProgram => "sftp-program",
+        SshFiles::Commands => "commands",
+    }
+    .to_owned()
+}
+
+#[cfg(feature = "ssh")]
+impl From<ferry_store::backend::ssh::FilesWay> for SshFiles {
+    fn from(way: ferry_store::backend::ssh::FilesWay) -> Self {
+        use ferry_store::backend::ssh::FilesWay;
+        match way {
+            FilesWay::SftpProgram => Self::SftpProgram,
+            FilesWay::Commands => Self::Commands,
+            _ => Self::Sftp,
+        }
+    }
+}
+
 /// The key a computer shows to prove which one it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct SshHostKey {
@@ -294,6 +342,24 @@ mod library {
 
 #[uniffi::export]
 impl Core {
+    /// How the files of this connection's computer are reached, for the
+    /// connection's details. Signs in if nothing has yet.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported`, code `store.ssh.no-files`, when there is no way, and
+    /// code `connection.terminal.unsupported` for a connection that is not
+    /// over SSH; otherwise as using the connection fails.
+    pub async fn ssh_files(&self, connection_id: i64) -> Result<SshFiles, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            shared.ssh_settings_of(connection_id)?;
+            shared.ssh_files(connection_id).await
+        })
+        .await
+    }
+
     /// What a terminal on this connection's computer can be. Signs in if
     /// nothing has yet; what was found is remembered until the connection is
     /// lost.
@@ -348,6 +414,16 @@ impl Core {
 
 #[cfg(feature = "ssh")]
 impl crate::core::Shared {
+    async fn ssh_files(&self, connection_id: i64) -> Result<SshFiles, FerryError> {
+        let asked = async {
+            let server = self.ssh_server_of(connection_id).await?;
+            Ok(server.files_way().await?.into())
+        };
+        asked
+            .await
+            .inspect_err(|error| self.note_failure(connection_id, error))
+    }
+
     async fn terminal_support(&self, connection_id: i64) -> Result<TerminalSupport, FerryError> {
         let asked = async {
             let server = self.ssh_server_of(connection_id).await?;
@@ -376,6 +452,10 @@ impl crate::core::Shared {
 
 #[cfg(not(feature = "ssh"))]
 impl crate::core::Shared {
+    async fn ssh_files(&self, _connection: i64) -> Result<SshFiles, FerryError> {
+        Err(crate::backends::not_built(WHAT))
+    }
+
     async fn terminal_support(&self, _connection: i64) -> Result<TerminalSupport, FerryError> {
         Err(crate::backends::not_built(WHAT))
     }

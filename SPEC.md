@@ -1049,7 +1049,7 @@ A server usually offers several shares. An SMB connection is to **all shares** (
 
 ### 8.12 A computer over SSH
 
-Any computer that lets a person in over SSH is a connection: its files (SFTP) and a terminal. The apps call it **Computer over SSH**.
+Any computer that lets a person in over SSH is a connection: its files and a terminal. The apps call it **Computer over SSH**.
 
 | Item | Rule |
 |---|---|
@@ -1062,16 +1062,23 @@ Any computer that lets a person in over SSH is a connection: its files (SFTP) an
 | One connection | Everything on one computer, every location and every terminal, uses one connection and one sign-in. It is made when first needed and made again after it was lost |
 | Two addresses | Home and away, as for SMB (§8.8). Only an address that does not answer leads to the other |
 | Where paths begin | The home folder, `/`, or a folder of the person's choice. Changing it changes what every path means, so it is refused while a sync or a vault uses the connection, `connection.ssh.folder.in-use`, for the reason §8.11 gives |
+| The way to the files | The first that works, found by itself once for each connection: (1) the SFTP server the computer offers; (2) its `sftp-server` program, started by Ferry where it is installed and not offered, or where start-up files print over the offered one; (3) the computer's own commands. Nothing is installed or changed there. Which one it is stands in the connection's details and in its test: `sftp`, `sftp-program`, `commands`. Everything below holds for all three, except where it says otherwise |
+| No way | `store.ssh.no-files`, only when none of the three works: no `sftp-server`, and no shell or one without `find`, `mv`, `rm`, `mkdir`, `rmdir`, `cat`, `dd`, `chmod`, and `stat` or `ls`. Asked again after 30 seconds, so a connection added for its terminal finds its files when there are some |
+| The computer's own commands | The account's shell only starts `/bin/sh`, which reads what it is to do from its input; no other shell ever sees a path. **Nothing is believed before its end was seen:** a request is one compound command, so that half of one does nothing, and an answer counts only with its command's status and an end mark made up by chance for the connection. A listing that stops early is an error and never a shorter listing |
+| Writing with commands | Small files inside the command, others through `scp`, or `cat` where there is no `scp`; always to a new temporary file. Then it is put on the disk, its size and its checksum (`cksum`, or `sha256sum`) are compared with what was sent, and it gets its name: a new file by a hard link, which the disk refuses when the name is taken, and a replacement by `mv` inside one folder, which is one step. Where the disk has no hard links, a new file's name is looked at and then given by `mv -n`; between the two lies a moment |
+| Reading with commands | `cat`, or `dd` for a part of a file. Not `scp`: it would start a program and a sign-in shell for each file, and promises no more |
+| What commands cannot tell | Where neither `stat` nor an `ls` with seconds exists, the store says it has no modified times, and a sync compares sizes (§6.20). Without `touch` times cannot be set, without `cksum` and `sha256sum` only the size is checked, without `df` there is no free space. A disk whose `dd` cannot flush has the file when the system writes it |
 | Links | Shown, not followed (§6.3). Every folder on the way to a path is looked at first, so a path cannot leave its location by a link. The place where a location begins may itself be a link, since a person named it. Between the look and the use another program on the computer could put a link there; SFTP has no way to close that gap |
 | Writing | To a temporary file beside the real one, `.~tmp-…`, put on the disk where the server can, its size checked, then moved into place. A lost connection leaves the old file whole. A temporary file that could not be removed is removed when the connection is back |
 | Replacing a file | In one step where the server has `posix-rename` (OpenSSH has). Elsewhere the store says its writes are not atomic, and the old file is moved aside before the new one comes and removed after: never deleted first |
 | An answer that did not come | Is a failure, `unreachable`, whatever may have happened on the other side. It is never called done |
 | Permissions | A replaced file keeps its permissions. Its owner becomes the signed-in account, and special bits (setuid) are not carried over |
 | Times | Whole seconds, from 1970 to 2106 |
+| Why a command failed | Is read from the system's own text at the end of its message, in English, which every command is told to speak: full, read-only, not allowed, taken, too long, another disk. A message that is not known is said to be unknown. What the computer printed is never shown |
 | "Failure" | Is all SFTP says for a full disk, a name that is taken, a folder that is not empty, and more. Ferry then asks: what is there, how much room is left, whether the disk can be written. What it cannot find out it says it does not know |
 | Another disk of the same computer | A move there is a copy and then a delete (§9.2), and a sync's trash and renames reach over in the same way (§6.8). The mounted folder itself stays where it is |
-| Dropbear | Works as OpenSSH does, with OpenSSH's `sftp-server` beside it (Raspberry Pi, OpenWrt, some NAS). Without one there are no files, `store.ssh.no-files`, and the terminal still works |
-| Copying | By the computer itself where it can (`copy-data`, OpenSSH 9 and later), without the file crossing the line |
+| Dropbear | Works as OpenSSH does, with OpenSSH's `sftp-server` beside it or without: a router with nothing but Dropbear and BusyBox gives its files through its commands |
+| Copying | By the computer itself where it can (`copy-data`, OpenSSH 9 and later; `cp`, compared afterwards, with commands), without the file crossing the line |
 | Names | Any name of up to 255 bytes that is UTF-8. Another is left out of listings; a folder that holds one cannot be deleted, because it is not empty |
 | Terminal | The account's own shell, started in the folder it was opened from. A path becomes part of a command in one place in the code, proven against real shells. A folder that is gone leaves the shell in the home folder, with the shell's own message. The account's start-up files run after that and have the last word: `/etc/csh.login` of Alpine ends in `cd`, so `tcsh` there always starts at home |
 | A terminal nobody reads | Makes the computer wait. Memory does not grow. Closing a terminal hangs up, as closing its window does |
@@ -3063,6 +3070,11 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2027-01-02 | BusyBox's `find … -exec … {} +` ends with 0 although the program it started failed. Each batch of a listing therefore says by itself how many files it had and what went wrong | BusyBox 1.38 of an OpenWrt snapshot: `-exec sh -c 'exit 3' {} +`. |
+| 2027-01-02 | The `stat -f` of macOS ends its line only when the text has not ended one: after a name that itself ends in a line break nothing is added, and the name reads as one without it. The form now ends in a slash | `every_name_arrives_whole_in_every_login_shell`, on macOS 27.3. |
+| 2027-01-02 | OpenWrt has no `stat`, `cksum` or `od`. It has `ls --full-time`, which prints names as they are, `sha256sum` and `cmp`, and its `scp` is Dropbear's | `openwrt/rootfs`, a snapshot of these days. |
+| 2027-01-02 | `scp` as a receiver says that the disk is full only after it has taken all of the file, and reads whatever follows a refused file as its next commands. So nothing is sent before it has said yes to the name and the size, and never a byte more than that size | OpenSSH's `scp -t` on an 8 MB disk, watched from outside. |
+| 2027-01-02 | `dash` and `ash` read more of their input than the command they are at. A program that reads the same input finds a part of it gone, so a file's content never shares a shell's input | Seen with both, in containers. |
 | 2027-01-01 | OpenSSH 9.8 and later shut out an address for a while after a few refused sign-ins or connections that break off (`PerSourcePenalties`, on by default). Every further attempt then fails as if the computer were down. One more reason to try a password once | The test container's own server, until the tests switched it off. |
 | 2027-01-01 | One folder on a computer can hold two disks, and SFTP answers a rename from one to the other with "Failure" and nothing more. Only the numbers `statvfs` gives the two folders' disks tell it from a refusal. A sync's trash is at the top of its folder, so for files on the second disk every deletion meets this | OpenSSH 10.0 and Dropbear 2025.88 with a second file system in the home folder: `a_place_on_another_disk_is_said_to_be`, `a_second_disk_in_a_folder_is_no_obstacle`. |
 | 2027-01-01 | Dropbear with no `sftp-server` beside it says yes to a request for files and then ends the channel, where OpenSSH with none set up says no. Both have to become "gives no files", or it looks like a line that broke and is tried again | Dropbear 2025.88 on Alpine 3.22: `a_server_without_files_says_so_and_still_gives_a_terminal`. |

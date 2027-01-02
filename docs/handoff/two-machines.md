@@ -62,6 +62,8 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 **For the Windows machine, 2027-01-01: connections over SSH are in `master` with 0.13.0,** with your cases for `ConnectionKind.SSH` merged as you
 wrote them. What Android owes, with the calls, is in `parity.md`; the design is `ssh.md`, and what the iPhone app does is `ios-ssh.md`.
 - Run `make stores-up` again: the SSH tests need new containers, on ports 11022 to 11028.
+- Files on computers without SFTP (2027-01-02) add ports 11050 to 11053, and 11028 is another container now. Run `make stores-up` again.
+  The calls are in `ssh-shell-files.md`.
 - The terminal view has to be in application cursor mode for mosh (`ssh-mosh.md`).
 - A program for a computer's terminal (ROADMAP §4.4, a daemon and a text screen) is being built on the branch `daemon`. It
   needs nothing from Android. Later somebody has to try it in WSL2 on the Windows machine.
