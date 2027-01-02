@@ -43,7 +43,7 @@ async fn soon<T>(work: impl Future<Output = Result<T, Error>>) -> Result<T, Ferr
 }
 
 /// The keyring of this desktop, and not that of whoever runs a test.
-async fn connect() -> Result<SecretService, Error> {
+async fn connect() -> Result<SecretService<'static>, Error> {
     if !ferry_daemon::tools::are_real() {
         return Err(Error::Unavailable);
     }
