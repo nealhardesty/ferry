@@ -17,7 +17,7 @@ At home Ferry uses the fast local address. Away it uses Tailscale by itself. A W
 
 ## Tailscale is off
 
-When a server can only be reached through Tailscale and Tailscale is not connected, Ferry says **Tailscale is off**, and a sync says **Waiting for Tailscale**. Connect it in the Tailscale app, and the sync runs.
+When a server can only be reached through Tailscale and Tailscale is not connected, Ferry says **Tailscale is off**, and a sync says **Waiting for Tailscale**. **Open Tailscale** leads to the app. Connect it there, and the sync runs.
 
 ## Only with Tailscale
 

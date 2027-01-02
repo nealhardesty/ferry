@@ -39,6 +39,8 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.connections.OpenTailscale
+import com.roadwaffle.ferry.ui.connections.waitsForTailscale
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SideNames
@@ -274,6 +276,7 @@ private fun Ending(
 
         run.result == RunResult.WAITING -> {
             Note(stringResource(waitingAdvice(run.detail)))
+            if (waitsForTailscale(run.detail)) OpenTailscale()
             again()
         }
 

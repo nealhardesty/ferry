@@ -57,6 +57,7 @@ import com.roadwaffle.ferry.runtime.FoundServer
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.CertificateDialog
 import com.roadwaffle.ferry.ui.common.CertificateFacts
+import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
@@ -65,6 +66,7 @@ import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.ui.help.HelpLink
 import com.roadwaffle.ferry.ui.help.HelpTopic
+import com.roadwaffle.ferry.ui.syncs.Toggle
 import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
@@ -176,6 +178,15 @@ fun ConnectionFormScreen(
     state.certificate?.let { asked ->
         CertificateDialog(asked.host, asked.certificate, asked.before, model::answerCertificate)
     }
+    state.inTheOpen?.let { job ->
+        ConfirmDialog(
+            stringResource(R.string.form_http_title),
+            stringResource(R.string.form_http_body),
+            stringResource(R.string.form_http_go),
+            destructive = true,
+            onDismiss = model::keepPrivate,
+        ) { model.sendInTheOpen(job) }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -235,6 +246,7 @@ fun ConnectionFormScreen(
             }
 
             ReportRows(state.report.takeIf { state.isCurrent }, state.problem)
+            if (state.problem?.code == TAILSCALE_OFF) OpenTailscale()
             if (state.problem != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
                 needsAsking(context)
             ) {
@@ -251,12 +263,13 @@ fun ConnectionFormScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val ready = form.missing() == null && !state.busy
+                val named = editing == null || !form.needsShare
                 Button(
                     onClick = {
                         if (editing == null) withLocalNetwork { model.add(onAdded) } else model.save(onBack)
                     },
                     modifier = Modifier.fillMaxWidth().testTag("add"),
-                    enabled = ready,
+                    enabled = ready && named,
                 ) {
                     if (state.busy) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -277,7 +290,12 @@ fun ConnectionFormScreen(
                 }
                 Note(
                     stringResource(
-                        form.missing() ?: if (editing == null) R.string.form_untested else R.string.form_keeps_secret,
+                        form.missing() ?: when {
+                            form.needsShare && state.isCurrent && state.report?.ok == true -> R.string.form_choose_share
+                            form.needsShare -> R.string.form_find_share
+                            editing == null -> R.string.form_untested
+                            else -> R.string.form_keeps_secret
+                        },
                     ),
                 )
             }
@@ -388,9 +406,18 @@ private fun S3Fields(
     change: ((ConnectionForm) -> ConnectionForm) -> Unit,
 ) {
     SectionTitle(R.string.form_server)
-    Field(R.string.form_bucket, form.bucket) { change { f -> f.copy(bucket = it) } }
     Field(R.string.form_endpoint, form.endpoint, KeyboardType.Uri) { change { f -> f.copy(endpoint = it) } }
+    Note(stringResource(R.string.form_endpoint_body))
     Field(R.string.form_region, form.region) { change { f -> f.copy(region = it) } }
+    Field(R.string.form_bucket, form.bucket) { change { f -> f.copy(bucket = it) } }
+    Field(R.string.form_prefix, form.prefix) { change { f -> f.copy(prefix = it) } }
+    Note(stringResource(R.string.form_prefix_body))
+    Toggle(
+        R.string.form_bucket_in_host,
+        R.string.form_bucket_in_host_body,
+        R.drawable.ic_dns,
+        form.isBucketInHost,
+    ) { change { f -> f.copy(bucketInHost = it) } }
     SectionTitle(R.string.form_sign_in)
     Field(R.string.form_access_key, form.user) { change { f -> f.copy(user = it) } }
     PasswordField(R.string.form_secret_key, form.password) { change { f -> f.copy(password = it) } }

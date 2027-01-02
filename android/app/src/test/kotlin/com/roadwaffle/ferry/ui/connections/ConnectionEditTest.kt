@@ -128,6 +128,34 @@ class ConnectionEditTest : CoreFixture() {
             assertTrue(ConnectionForm.of(all).allShares)
             val one = ConnectionForm.of(all, oneShare = true)
             assertFalse(one.allShares)
-            assertEquals(R.string.form_missing_share, one.missing())
+            assertTrue(one.needsShare)
+        }
+
+    @Test
+    fun `a password is sent unencrypted only after a yes, for that server`() =
+        runBlocking {
+            val before = added(ConnectionSettings.WebDav(WebDavSettings("https://dav.example/", "ann", null)))
+            val model = ConnectionFormModel(core, before.kind, before)
+            model.change { it.copy(url = "http://dav.example/") }
+            val saved = CompletableDeferred<Unit>()
+            model.save { saved.complete(Unit) }
+            val job = checkNotNull(model.state.value.inTheOpen)
+            assertFalse(model.state.value.busy)
+            model.keepPrivate()
+            assertEquals(before.settings, core.connection(before.id).settings)
+            model.sendInTheOpen(job)
+            withTimeout(30.seconds) { saved.await() }
+            val after = core.connection(before.id)
+            assertEquals("http://dav.example/", (after.settings as ConnectionSettings.WebDav).webdav.url)
+            // It was answered for this server when it was saved, and not for another one.
+            val again = ConnectionFormModel(core, after.kind, after)
+            again.change { it.copy(url = "http://dav.example/files") }
+            again.test()
+            assertNull(again.state.value.inTheOpen)
+            again.stopTest()
+            val other = ConnectionFormModel(core, after.kind, after)
+            other.change { it.copy(url = "http://other.example/") }
+            other.test()
+            assertTrue(other.state.value.inTheOpen != null)
         }
 }

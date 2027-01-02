@@ -344,7 +344,7 @@ private fun ConflictRule.words(): Int =
 private val trashDays = listOf(7u, 30u, 90u, 365u)
 
 @Composable
-private fun Toggle(
+internal fun Toggle(
     @StringRes title: Int,
     @StringRes detail: Int,
     icon: Int,

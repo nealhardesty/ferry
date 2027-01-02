@@ -34,7 +34,7 @@ On Android 17 and later, Android asks once whether Ferry may reach devices on yo
 
 ## S3 buckets
 
-Choose **S3 Bucket**, and give the bucket, its region, an access key and its secret. Leave **Endpoint (empty for Amazon)** empty for Amazon. An endpoint covers Backblaze B2, Cloudflare R2, Wasabi and MinIO.
+Choose **S3 Bucket**, and give the bucket, its region, an access key and its secret. Leave **Endpoint (empty for Amazon)** empty for Amazon. An endpoint covers Backblaze B2, Cloudflare R2, Wasabi and MinIO. **Prefix** uses only one folder of the bucket. **Bucket name in the host name** is chosen for you; change it only if the service says so.
 
 - A bucket has no real folders. A folder is there while something is inside it.
 - A file's date is the moment it was uploaded. Ferry keeps the original date beside the file, in the way rclone does.
@@ -43,7 +43,7 @@ Choose **S3 Bucket**, and give the bucket, its region, an access key and its sec
 
 Choose **WebDAV or Nextcloud**. The address is the folder that becomes the top of the location. For Nextcloud it ends in `/remote.php/dav/files/` and your user name.
 
-> **Caution:** An address that starts with `http://` sends your password where others on the network can read it. Ferry says so under the address.
+> **Caution:** An address that starts with `http://` sends your password where others on the network can read it. Ferry says so, and asks before it sends the password there.
 
 A server at home often has a certificate it made for itself. Ferry then shows its fingerprint. Compare it with the one the server shows, and choose **Trust This Certificate** only if they match. Ferry then connects only while the server shows exactly that one. If it shows another one later, Ferry asks again, with the old one beside it.
 

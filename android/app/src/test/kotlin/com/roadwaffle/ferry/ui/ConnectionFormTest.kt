@@ -21,7 +21,10 @@ class ConnectionFormTest {
         assertNull(smb.copy(user = "", signIn = SmbSignIn.GUEST).missing())
         assertEquals(R.string.form_bad_port, smb.copy(port = "0").missing())
         assertEquals(R.string.form_bad_port, smb.copy(port = "70000").missing())
-        assertEquals(R.string.form_missing_share, smb.copy(allShares = false).missing())
+        // Without a name for the share it can be tried: the server says which there are.
+        assertNull(smb.copy(allShares = false).missing())
+        assertTrue(smb.copy(allShares = false).needsShare)
+        assertFalse(smb.copy(allShares = false, share = "Media").needsShare)
         assertNull(smb.missing())
     }
 
@@ -34,6 +37,20 @@ class ConnectionFormTest {
         assertEquals("p ", draft.secret)
         assertEquals("nas.local", draft.name)
         assertNull(smb.copy(signIn = SmbSignIn.GUEST).draft().secret)
+    }
+
+    @Test
+    fun `a bucket is in the host for Amazon and in the path elsewhere, unless the person says`() {
+        fun settings(form: ConnectionForm) = (form.draft().settings as ConnectionSettings.S3).s3
+        val amazon = ConnectionForm(ConnectionKind.S3, bucket = "photos", user = "KEY", password = "s")
+        val own = amazon.copy(endpoint = "https://s3.example")
+        assertTrue(settings(amazon).virtualHostStyle)
+        assertFalse(settings(own).virtualHostStyle)
+        assertTrue(settings(own.copy(bucketInHost = true)).virtualHostStyle)
+        assertFalse(settings(amazon.copy(bucketInHost = false)).virtualHostStyle)
+        assertNull(settings(amazon).prefix)
+        assertEquals("2026/raw", settings(amazon.copy(prefix = " /2026/raw/ ")).prefix)
+        assertEquals(R.string.form_bad_endpoint, amazon.copy(endpoint = "s3.example").missing())
     }
 
     @Test

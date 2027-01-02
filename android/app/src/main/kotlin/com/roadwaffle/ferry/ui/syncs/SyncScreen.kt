@@ -56,8 +56,10 @@ import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.ui.common.switched
+import com.roadwaffle.ferry.ui.connections.OpenTailscale
 import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.connections.stateWords
+import com.roadwaffle.ferry.ui.connections.waitsForTailscale
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
@@ -238,6 +240,8 @@ fun SyncScreen(
                         },
                 )
                 if (live != null) RunBar(live, Modifier.padding(horizontal = 16.dp))
+                val waitsFor = (status as? SyncStatus.Waiting)?.detail ?: (status as? SyncStatus.Overdue)?.waitingFor
+                if (waitsForTailscale(waitsFor)) OpenTailscale()
             }
             (state.refused[id]?.problem() ?: (status as? SyncStatus.Failed)?.code?.let(::failure))?.let {
                 item { ProblemRow(it) }

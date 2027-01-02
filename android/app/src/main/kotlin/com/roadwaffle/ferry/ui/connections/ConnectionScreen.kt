@@ -77,8 +77,6 @@ fun ConnectionRecord.stateWords(): String? =
         }
     }
 
-private const val TAILSCALE_OFF = "store.unreachable.tailscale_off"
-
 /** What One Share gets around: the server does not list its shares. */
 internal const val SHARES_NOT_LISTED = "store.permission.shares_not_listed"
 
@@ -169,6 +167,7 @@ fun ConnectionScreen(
             }
             ReportRows(report, problem)
             CheckCertificate(ferry, id, problem?.code ?: record.stateCode) { test() }
+            TailscaleRows(ferry, record)
             if (problem?.code == SHARES_NOT_LISTED) {
                 OutlinedButton({ onEdit(record, true) }, Modifier.padding(horizontal = 16.dp)) {
                     Text(stringResource(R.string.connection_one_share))
@@ -284,6 +283,7 @@ internal fun ConnectionRecord.lines(context: Context): List<Pair<String, String>
                     R.string.form_bucket to s3.bucket,
                     R.string.form_endpoint to s3.endpoint,
                     R.string.form_region to s3.region,
+                    R.string.form_prefix to s3.prefix,
                     R.string.form_access_key to s3.accessKeyId,
                 )
             }

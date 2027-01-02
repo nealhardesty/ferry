@@ -31,15 +31,16 @@ data class ConnectionForm(
     val endpoint: String = "",
     val region: String = "",
     val bucket: String = "",
+    val prefix: String = "",
+    /** Chosen by the person; until then as the service most likely wants it. */
+    val bucketInHost: Boolean? = null,
     /** The certificate that is trusted (SPEC §8.7), and the server it was trusted for. */
     val pin: Pin? = null,
-    /** What a connection that is there has, which this form does not ask about. It stays as it is. */
+    /** What a connection that is there has, and this form cannot show. */
     val kept: Kept? = null,
 ) {
     data class Kept(
         val hasSecret: Boolean,
-        val prefix: String? = null,
-        val virtualHostStyle: Boolean = false,
     )
 
     data class Pin(
@@ -62,7 +63,6 @@ data class ConnectionForm(
                     host.isBlank() -> R.string.form_missing_address
                     portNumber() == null -> R.string.form_bad_port
                     signIn == SmbSignIn.ACCOUNT && user.isBlank() -> R.string.form_missing_user
-                    !allShares && share.isBlank() -> R.string.form_missing_share
                     else -> null
                 }
             }
@@ -73,6 +73,7 @@ data class ConnectionForm(
 
             ConnectionKind.S3 -> {
                 when {
+                    endpoint.isNotBlank() && webAddress(endpoint) == null -> R.string.form_bad_endpoint
                     bucket.isBlank() -> R.string.form_missing_bucket
                     user.isBlank() || (password.isEmpty() && kept?.hasSecret != true) -> R.string.form_missing_key
                     else -> null
@@ -84,6 +85,12 @@ data class ConnectionForm(
             }
         }
 
+    /** One share is wanted and not said which. It can be tried, and the server says which there are. */
+    val needsShare: Boolean get() = kind == ConnectionKind.SMB && !allShares && share.isBlank()
+
+    /** Servers of one's own rarely have a name for each bucket. */
+    val isBucketInHost: Boolean get() = bucketInHost ?: endpoint.isBlank()
+
     /** Whether a password would travel where others on the network can read it. */
     fun isInTheOpen(): Boolean =
         kind == ConnectionKind.WEB_DAV && webAddress(url)?.scheme == "http" && user.isNotBlank()
@@ -91,7 +98,7 @@ data class ConnectionForm(
     /** What the location is called when nobody names it. */
     fun suggestedName(): String =
         when (kind) {
-            ConnectionKind.SMB -> if (allShares) host.trim() else share.trim()
+            ConnectionKind.SMB -> if (allShares || share.isBlank()) host.trim() else share.trim()
             ConnectionKind.WEB_DAV -> webAddress(url)?.host.orEmpty()
             else -> bucket.trim()
         }
@@ -134,10 +141,9 @@ data class ConnectionForm(
                         endpoint = endpoint.optional(),
                         region = region.optional(),
                         bucket = bucket.trim(),
-                        prefix = kept?.prefix,
+                        prefix = prefix.trim(' ', '/').ifEmpty { null },
                         accessKeyId = user.trim(),
-                        // Servers of one's own rarely have a name for each bucket.
-                        virtualHostStyle = kept?.virtualHostStyle ?: endpoint.isBlank(),
+                        virtualHostStyle = isBucketInHost,
                     ),
                 )
             }
@@ -187,7 +193,8 @@ data class ConnectionForm(
                         region = s3.region.orEmpty(),
                         bucket = s3.bucket,
                         user = s3.accessKeyId,
-                        kept = Kept(record.hasSecret, prefix = s3.prefix, virtualHostStyle = s3.virtualHostStyle),
+                        prefix = s3.prefix.orEmpty(),
+                        bucketInHost = s3.virtualHostStyle,
                     )
                 }
 

@@ -35,6 +35,8 @@ data class ConnectionFormState(
     val problem: Problem? = null,
     /** What was asked about a certificate nobody vouches for, until the person answers. */
     val certificate: CertificateQuestion? = null,
+    /** What would send a password for anybody on the way to read, until the person answers (SPEC §8.6). */
+    val inTheOpen: (suspend () -> Unit)? = null,
     /** What needs the shares as they are, so that they cannot be chosen anew. */
     val sharesUse: SharesUse? = null,
     /** Whether that is known. Until it is, they cannot be changed. */
@@ -46,7 +48,9 @@ data class ConnectionFormState(
     val isCurrent: Boolean get() = report != null && tested?.copy(name = "") == form.draft().copy(name = "")
 
     /** It could not be reached: the server may only be elsewhere today, and what was typed can wait for it. */
-    val canSaveForLater: Boolean get() = !busy && isCurrent && report?.state == ConnectionState.UNREACHABLE
+    val canSaveForLater: Boolean get() =
+        !busy && !form.needsShare && isCurrent &&
+            report?.state == ConnectionState.UNREACHABLE
 }
 
 data class CertificateQuestion(
@@ -88,6 +92,12 @@ class ConnectionFormModel(
     val state: StateFlow<ConnectionFormState> = mutableState.asStateFlow()
     private var run: ConnectionTestRun? = null
 
+    /** The server that may have the password unencrypted: the one answered for, or saved so before. */
+    private var openTo: String? =
+        state.value.form
+            .takeIf { editing != null && it.isInTheOpen() }
+            ?.server()
+
     init {
         if (editing != null && kind == ConnectionKind.SMB) viewModelScope.launch { learnSharesUse(editing) }
     }
@@ -128,7 +138,8 @@ class ConnectionFormModel(
     fun add(onAdded: (Long) -> Unit) = work { testAndAdd(onAdded) }
 
     private suspend fun testAndAdd(onAdded: (Long) -> Unit) {
-        if (tryIt { testAndAdd(onAdded) }) onAdded(save(state.value.form))
+        // With no share named, what works is the whole server, and that is not what the form says.
+        if (tryIt { testAndAdd(onAdded) } && !state.value.form.needsShare) onAdded(save(state.value.form))
     }
 
     /** Keeps what was typed for a server that is away now. Nothing is asked of it. */
@@ -144,6 +155,17 @@ class ConnectionFormModel(
             mutableState.update { it.copy(problem = refusedCertificate) }
         }
     }
+
+    fun keepPrivate() = mutableState.update { it.copy(inTheOpen = null) }
+
+    /** The password may go to this server unencrypted: [job], which waited for that, goes on. */
+    fun sendInTheOpen(job: suspend () -> Unit) {
+        keepPrivate()
+        openTo = state.value.form.server()
+        work(job)
+    }
+
+    private fun ConnectionForm.server(): String? = ConnectionForm.webAddress(url)?.authority
 
     fun forgetCertificate() = mutableState.update { it.copy(form = it.form.copy(pin = null), report = null) }
 
@@ -221,6 +243,11 @@ class ConnectionFormModel(
 
     private fun work(job: suspend () -> Unit) {
         if (state.value.busy || state.value.form.missing() != null) return
+        // Before it is sent the first time, and not only before it is kept: a test sends it too.
+        if (state.value.form.isInTheOpen() && openTo != state.value.form.server()) {
+            mutableState.update { it.copy(inTheOpen = job) }
+            return
+        }
         mutableState.update { it.copy(busy = true, problem = null) }
         viewModelScope.launch {
             try {
