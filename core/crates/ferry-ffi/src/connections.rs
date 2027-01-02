@@ -1374,10 +1374,7 @@ mod tests {
         let error = FerryError::from(
             ferry_store::Error::unsupported("no sftp").with_reason(ferry_store::Reason::NoFiles),
         );
-        assert_eq!(
-            failure_words(&error),
-            "it gives no way to its files"
-        );
+        assert_eq!(failure_words(&error), "it gives no way to its files");
     }
 
     #[test]
