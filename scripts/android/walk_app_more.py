@@ -171,7 +171,9 @@ def about() -> None:
     see("has not been audited", part=True)
     picture("02-about")
     harder("02-about")
-    go_back()
+    shell(f"am force-stop {walk.PACKAGE}")  # on its side Settings is a page over a folder, and stays one
+    launch()
+    tab("Settings")
     reach("Diagnostics")
     reach("Last start")
     picture("03-last-start")
@@ -202,6 +204,11 @@ def harder(name: str) -> None:
         time.sleep(2)
 
 
+def done() -> list[int]:
+    """How many files each running sync has done, in the order of the list."""
+    return [int(m.group(1)) for n in nodes() if (m := re.fullmatch(r"(\d+) of \d+", words(n)))]
+
+
 def strip() -> None:
     """Two syncs at once, seen from deep in a folder: one line, a list, and Stop for one of them."""
     shell(f"rm -rf /sdcard/Left /sdcard/Right; mkdir -p {HOME}/Left; cd {HOME}/Left; i=0; "
@@ -226,8 +233,11 @@ def strip() -> None:
     press(next(n for n in nodes() if "Syncing 2 folders" in words(n)))
     see("Syncing Now")
     picture("05-running")
-    press(next(n for n in nodes() if words(n).startswith("Stop ")))
-    wait("one sync left", lambda: len([n for n in nodes() if words(n).startswith("Stop ")]) == 1)
+    before = done()
+    press(see("Stop Left"))
+    # What it had copied is itself a change of a folder that is synced on change, so the core soon begins a new run
+    # (SPEC §5.7): then it counts from the start.
+    wait("the run to end", lambda: len(now := done()) < 2 or now[0] < before[0])
     go_back()
 
 
@@ -250,6 +260,7 @@ class Heard(http.server.BaseHTTPRequestHandler):
 
 def plain_http() -> None:
     """A password goes over http:// only once the person said so, and nothing is asked of the server before."""
+    shell(f"pm grant {walk.PACKAGE} android.permission.ACCESS_LOCAL_NETWORK")
     server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Heard)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     walk.locations()

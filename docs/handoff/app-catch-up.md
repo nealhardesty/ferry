@@ -21,6 +21,10 @@ read only from the storage every file manager shows; a name that is taken is alw
 Try it: `make android-walk-app-more DEVICE=<serial>` (`ONLY=right_click` for one step). It needs no
 server. Its mouse is made with Android's `uinput`.
 
+Open, in the core: Stop ends the run, but a sync that runs when a file changes begins again within
+seconds, because what the stopped run had copied counts as a change (SPEC §5.7). The app cannot take
+that back.
+
 Not done: several windows. Each needs its own stacks, keys and memory (`Shell`), and
 `Destination.pending`, `RightClicked` and the share inbox are one for the whole app today. The QR code
 of a Google client ID is read by the phone's own camera (SPEC §8.5), so Ferry asks for no camera.
