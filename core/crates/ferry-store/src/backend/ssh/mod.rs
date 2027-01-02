@@ -14,6 +14,7 @@
 //! | `mosh.rs` | Starting `mosh-server`, and reading what it answers |
 //! | `quote.rs` | The one place where a path becomes part of a command |
 //! | `terminal.rs` | The channel of a terminal |
+//! | `tmux.rs` | Sessions that last: what `tmux` is asked and answers |
 //!
 //! # What SFTP version 3 leaves open, and what is done about it
 //!
@@ -36,6 +37,7 @@ mod mosh;
 mod quote;
 mod session;
 mod terminal;
+mod tmux;
 
 use std::fmt;
 use std::sync::Arc;
@@ -64,6 +66,10 @@ pub use self::keys::{HostKey, KeyProblem, SignInKey, make_key, read_key};
 pub use self::mosh::MoshStart;
 pub use self::session::{Output, SshSessionInfo, host_key};
 pub use self::terminal::{TerminalEvent, TerminalInput, TerminalOutput};
+pub use self::tmux::{
+    MarkReader, Tmux, TmuxAttach, TmuxClient, TmuxFound, TmuxId, TmuxLook, TmuxMark, TmuxScroller,
+    TmuxSession,
+};
 
 /// One computer. Clones share the connection.
 #[derive(Clone, Debug)]
@@ -153,14 +159,17 @@ impl SshServer {
         columns: u32,
         rows: u32,
     ) -> Result<(TerminalOutput, TerminalInput)> {
+        let link = self.sessions.link().await?;
+        let patience = self.sessions.config().response_timeout;
         if !self.has_shell().await? {
+            if tmux::starts_by_itself(&link, patience).await? {
+                return terminal::open_with(&link, None, columns, rows, patience).await;
+            }
             return Err(
                 Error::unsupported("the computer allows files only").with_reason(Reason::NoShell)
             );
         }
-        let link = self.sessions.link().await?;
         let folder = self.folder_for_a_shell(folder);
-        let patience = self.sessions.config().response_timeout;
         terminal::open(&link, folder.as_deref(), columns, rows, patience).await
     }
 
@@ -192,6 +201,121 @@ impl SshServer {
         }))
     }
 
+    /// Looks for `tmux`, asks for its sessions, and how `folder` is called
+    /// there. What it cannot do is an answer and no error.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in).
+    pub async fn tmux(&self, folder: Option<&RelPath>) -> Result<TmuxFound> {
+        let folder = self.folder_for_a_shell(folder);
+        let asked = self.sessions.run(tmux::survey(folder.as_deref()));
+        // A tmux that hangs is a tmux that does not work. The connection is
+        // not at fault, and a terminal is waited for.
+        let output = match tokio::time::timeout(Self::TMUX_PATIENCE, asked).await {
+            Ok(output) => output?,
+            Err(_) => return Ok(TmuxFound::Failed),
+        };
+        Ok(output
+            .and_then(|output| tmux::read(&output.stdout))
+            .unwrap_or(TmuxFound::Failed))
+    }
+
+    /// How long `tmux` may take over an answer.
+    const TMUX_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// Runs what `tmux.rs` wrote, and returns what was printed.
+    async fn ask_tmux(&self, command: String) -> Result<Vec<u8>> {
+        let asked = tokio::time::timeout(Self::TMUX_PATIENCE, self.sessions.run(command)).await;
+        let output = asked.map_err(|_| Error::timeout(Self::TMUX_PATIENCE))??;
+        Ok(output.map_or_else(Vec::new, |output| output.stdout.to_vec()))
+    }
+
+    /// Makes a session called `name` in `folder`, or in the home folder when
+    /// that one is gone. `None` when the name is taken.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in), and `Unsupported` when tmux makes none.
+    pub async fn tmux_make(
+        &self,
+        tmux: &Tmux,
+        folder: Option<&RelPath>,
+        name: &str,
+        columns: u32,
+        rows: u32,
+    ) -> Result<Option<TmuxId>> {
+        let folder = self.folder_for_a_shell(folder);
+        let command = tmux::make(tmux, folder.as_deref(), name, columns, rows);
+        tmux::made(&self.ask_tmux(command).await?)
+    }
+
+    /// Opens a terminal that shows a session. What it sends is to go through
+    /// a [`MarkReader`].
+    ///
+    /// # Errors
+    ///
+    /// As [`terminal`](Self::terminal).
+    pub async fn tmux_attach(
+        &self,
+        tmux: &Tmux,
+        how: &TmuxAttach,
+        columns: u32,
+        rows: u32,
+    ) -> Result<(TerminalOutput, TerminalInput)> {
+        let link = self.sessions.link().await?;
+        let patience = self.sessions.config().response_timeout;
+        let command = Some(tmux::attach(tmux, how));
+        terminal::open_with(&link, command, columns, rows, patience).await
+    }
+
+    /// Which session a terminal shows now. `None`: it shows none any more.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in).
+    pub async fn tmux_where(&self, tmux: &Tmux, client: &TmuxClient) -> Result<Option<TmuxId>> {
+        let output = self.ask_tmux(tmux::where_is(tmux)).await?;
+        Ok(tmux::read_where(client, &output))
+    }
+
+    /// Has a terminal show another session. `false` when that one is gone.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in).
+    pub async fn tmux_switch(
+        &self,
+        tmux: &Tmux,
+        client: &TmuxClient,
+        session: TmuxId,
+        ignore_size: bool,
+    ) -> Result<bool> {
+        let command = tmux::switch(tmux, client, session, ignore_size);
+        Ok(says(&self.ask_tmux(command).await?, tmux::DONE))
+    }
+
+    /// Ends a session and every program in it. `false` when it is there
+    /// still; one that was gone already is gone.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in).
+    pub async fn tmux_end(&self, tmux: &Tmux, session: TmuxId) -> Result<bool> {
+        let output = self.ask_tmux(tmux::end(tmux, session)).await?;
+        Ok(says(&output, tmux::DONE) || says(&output, tmux::GONE))
+    }
+
+    /// Opens the way to scroll in what a terminal shows.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in).
+    pub async fn tmux_scroller(&self, tmux: &Tmux, client: &TmuxClient) -> Result<TmuxScroller> {
+        let link = self.sessions.link().await?;
+        TmuxScroller::open(&link, tmux, client, Self::TMUX_PATIENCE).await
+    }
+
     /// Ends the connection. The next use makes a new one.
     pub async fn close(&self) {
         self.sessions.close().await;
@@ -215,6 +339,12 @@ impl SshServer {
             (base, below) => Some(format!("{}/{below}", base.trim_end_matches('/'))),
         }
     }
+}
+
+fn says(output: &[u8], word: &str) -> bool {
+    String::from_utf8_lossy(output)
+        .lines()
+        .any(|line| line.trim_end() == word)
 }
 
 /// What a computer running OpenSSH can do. What the server at hand lacks is

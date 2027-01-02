@@ -107,6 +107,35 @@ pub(super) fn start_mosh(folder: Option<&str>, first: &str) -> String {
 /// Starts the account's own shell as a login shell.
 pub(super) const LOGIN_SHELL: &str = "exec \"${SHELL:-/bin/sh}\" -l";
 
+/// Text for `sh` that is put together of this crate's own text and of values
+/// that may be anything: each value becomes a variable, spelled as a path is.
+pub(super) struct Script(String);
+
+impl Script {
+    pub(super) fn new() -> Self {
+        Self(String::new())
+    }
+
+    /// `name` is `value` from here on.
+    pub(super) fn set(mut self, name: &'static str, value: &str) -> Self {
+        let _ = write!(self.0, "{name}=");
+        spell(&mut self.0, value);
+        let _ = write!(self.0, "; {name}=${{{name}%x}}; ");
+        self
+    }
+
+    /// This crate's own text, under the rules of [`run_in`].
+    pub(super) fn then(mut self, text: &str) -> Self {
+        self.0.push_str(text);
+        self
+    }
+
+    /// The command that runs it, whatever shell the account has.
+    pub(super) fn command(&self) -> String {
+        run_in(None, &self.0)
+    }
+}
+
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used, clippy::print_stderr)]
 mod tests {
@@ -207,6 +236,21 @@ mod tests {
             home.to_str().unwrap()
         );
         assert!(!out.stderr.is_empty(), "the person is told");
+    }
+
+    #[test]
+    fn a_value_arrives_whole_in_a_script() {
+        for shell in ["sh", "bash", "zsh", "dash", "csh", "tcsh", "fish"] {
+            for name in NAMES {
+                let script = Script::new().set("v", name).then("printf %s \"$v\"");
+                let out = Command::new(shell)
+                    .args(["-c", &script.command()])
+                    .stdin(Stdio::null())
+                    .output();
+                let Ok(out) = out else { break };
+                assert_eq!(String::from_utf8_lossy(&out.stdout), name, "{shell}");
+            }
+        }
     }
 
     #[test]

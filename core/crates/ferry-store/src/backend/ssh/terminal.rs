@@ -8,6 +8,7 @@
 //! was not taken counts against the channel's window; when it is used up
 //! the computer stops sending, and the program there stops writing.
 
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -54,6 +55,7 @@ impl std::fmt::Debug for TerminalOutput {
 /// What goes to a terminal. Letting go of it hangs up.
 pub struct TerminalInput {
     channel: Option<ChannelWriteHalf<Msg>>,
+    link: Weak<Link>,
 }
 
 impl std::fmt::Debug for TerminalInput {
@@ -62,9 +64,22 @@ impl std::fmt::Debug for TerminalInput {
     }
 }
 
+/// Opens a terminal with the account's own shell in `folder`.
 pub(super) async fn open(
-    link: &Link,
+    link: &Arc<Link>,
     folder: Option<&str>,
+    columns: u32,
+    rows: u32,
+    patience: Duration,
+) -> Result<(TerminalOutput, TerminalInput)> {
+    let command = folder.map(|_| quote::run_in(folder, quote::LOGIN_SHELL));
+    open_with(link, command, columns, rows, patience).await
+}
+
+/// Opens a terminal in which `command` runs, or the account's own shell.
+pub(super) async fn open_with(
+    link: &Arc<Link>,
+    command: Option<String>,
     columns: u32,
     rows: u32,
     patience: Duration,
@@ -80,13 +95,9 @@ pub(super) async fn open(
     if !answered(&mut channel, patience).await? {
         return Err(no_shell());
     }
-    match folder {
+    match command {
         None => channel.request_shell(true).await,
-        Some(_) => {
-            channel
-                .exec(true, quote::run_in(folder, quote::LOGIN_SHELL))
-                .await
-        }
+        Some(command) => channel.exec(true, command).await,
     }
     .map_err(lost)?;
     if !answered(&mut channel, patience).await? {
@@ -101,6 +112,7 @@ pub(super) async fn open(
         },
         TerminalInput {
             channel: Some(write),
+            link: Arc::downgrade(link),
         },
     ))
 }
@@ -160,6 +172,20 @@ impl TerminalInput {
             .window_change(columns, rows, 0, 0)
             .await
             .map_err(|_| Error::unreachable("the connection to the computer was lost"))
+    }
+
+    /// Asks the computer for a sign of life. Its answer also says that
+    /// everything sent before has arrived: SSH keeps the order.
+    ///
+    /// # Errors
+    ///
+    /// `Unreachable` when nothing came within `patience`. The connection is
+    /// then given up, and the next use makes a new one.
+    pub async fn is_heard(&self, patience: Duration) -> Result<()> {
+        let Some(link) = self.link.upgrade() else {
+            return Ok(());
+        };
+        link.is_heard(patience).await
     }
 
     /// Hangs up, as closing a terminal window does.

@@ -19,6 +19,10 @@
 #           port 11024  files only: a shell is refused
 #           port 11025  a disk of 8 MB
 #           port 11026  asks for the password in its own words (PAM)
+#   tmux    127.0.0.1 port 11041     accounts t23 to t36, each with the tmux of that version,
+#           and others for start-up files and shells (ssh-tmux/accounts.sh); the same password
+#           port 11042  Debian with tmux where Homebrew puts it, user ferry
+#           port 11043  the same without a UTF-8 locale
 #
 # These are conveniences for a build machine, not the measure of
 # compatibility: rclone's S3 server is a small subset of S3, and Samba is
@@ -250,6 +254,38 @@ services:
     environment:
       SERVER: dropbear
       SFTP: "no"
+
+  # A tmux of each age, one for each account. mosh-server is there and its
+  # UDP ports are not open, which is a firewall to it.
+  ssh-tmux:
+    image: ferry-stores-ssh-tmux
+    build: ./ssh-tmux
+    ports:
+      - "127.0.0.1:11041:22"
+    healthcheck: &ssh-answers
+      test: ["CMD", "sh", "-c", "pgrep sshd"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  ssh-tmux-debian:
+    image: ferry-stores-ssh-tmux-debian
+    build:
+      context: ./ssh-tmux
+      dockerfile: debian.Dockerfile
+    ports:
+      - "127.0.0.1:11042:22"
+    healthcheck: *ssh-answers
+
+  ssh-tmux-no-utf8:
+    image: ferry-stores-ssh-tmux-debian
+    depends_on:
+      - ssh-tmux-debian
+    ports:
+      - "127.0.0.1:11043:22"
+    environment:
+      LOCALE: "no"
+    healthcheck: *ssh-answers
 
 volumes:
   s3:

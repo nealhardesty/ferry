@@ -20,3 +20,9 @@ ssh-lint: ## Clippy on the SSH backend with warnings as errors
 .PHONY: test-ssh
 test-ssh: ## SSH tests against the containers of make stores-up
 	@$(SCRIPTS)/stores/test.sh ssh
+
+.PHONY: test-tmux
+test-tmux: ## Terminal sessions that last, in tmux 2.3 to 3.6 (containers of make stores-up)
+	$(call say,Testing terminal sessions that last in tmux)
+	@eval "$$($(SCRIPTS)/stores/env.sh)"; \
+	 $(CARGO) test $(CARGO_MANIFEST) --locked -p ferry-ffi --lib ssh::lasting -- --nocapture --test-threads=1

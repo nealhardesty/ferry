@@ -225,6 +225,7 @@ pub async fn host_key(host: &str, port: u16, patience: Duration) -> Result<HostK
 /// A connection that is signed in.
 pub(super) struct Link {
     generation: u64,
+    dead: Arc<AtomicU64>,
     handle: client::Handle<Guard>,
     pub(super) info: SshSessionInfo,
     /// The channel for files, opened on first use.
@@ -248,6 +249,25 @@ impl Link {
 
     pub(super) fn is_closed(&self) -> bool {
         self.handle.is_closed()
+    }
+
+    /// Waits for a sign of life. Without one the connection is finished, and
+    /// whatever else uses it hears so.
+    pub(super) async fn is_heard(&self, patience: Duration) -> Result<()> {
+        match tokio::time::timeout(patience, self.handle.send_ping()).await {
+            // The library says yes as well when the line broke meanwhile.
+            Ok(Ok(())) if self.is_closed() => Err(Error::unreachable(
+                "the connection to the computer was lost",
+            )),
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(map(&error)),
+            Err(_) => {
+                let goodbye = self.handle.disconnect(Disconnect::ByApplication, "", "en");
+                let _ = tokio::time::timeout(Duration::from_millis(200), goodbye).await;
+                self.dead.fetch_max(self.generation, Ordering::SeqCst);
+                Err(Error::timeout(patience))
+            }
+        }
     }
 }
 
@@ -574,6 +594,7 @@ impl Sessions {
         }
         Ok(Link {
             generation: state.generation,
+            dead: Arc::clone(&self.dead),
             handle,
             info: SshSessionInfo {
                 host: host.to_owned(),
