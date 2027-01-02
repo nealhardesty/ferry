@@ -35,6 +35,9 @@ somewhere else the same.
 - Fixed: another app could send Ferry to one of its screens. Now only a link can.
 - Known: a sync that runs when files change can start again after Stop. Ferry offers Turn Off beside it.
 - Known: a folder that you hide or show asks once to approve its sync, with nothing in the list.
+- Known, and in 0.13.0 too: a sync that is cut off can, very rarely, leave a file out of a folder where it belongs. We
+  saw it in 2 of about 34,500 made-up syncs on a computer, each with many edits and cuts. What was in the file was never
+  lost: it was still in place elsewhere, in a conflict copy or in the trash.
 - Tried in emulators only. Nobody has used the editor with TalkBack or with a Japanese or Chinese keyboard.
 
 ### New in 0.13.0
