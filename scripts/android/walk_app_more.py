@@ -11,11 +11,13 @@ button. Nothing here needs a server.
 from __future__ import annotations
 
 import atexit
+import http.server
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 import walk
@@ -151,9 +153,11 @@ def keys() -> None:
     shell("input keycombination 113 59 48")  # Ctrl Shift T
     see("Copies and Moves")
     go_back()
-    for number, name in ((9, "Syncs"), (10, "Recents"), (8, "Browse")):
+    for number, name in ((9, "Syncs"), (10, "Recents")):
         shell(f"input keycombination 113 57 {number}")
         wait(f"the tab {name}", lambda: [n for n in nodes() if n.get("selected") == "true" and name in everything(n)])
+    shell("input keycombination 113 57 8")
+    see("three.txt")  # Browse is as it was left
 
 
 def everything(node) -> str:
@@ -166,6 +170,7 @@ def about() -> None:
     see("Version")
     see("has not been audited", part=True)
     picture("02-about")
+    harder("02-about")
     go_back()
     reach("Diagnostics")
     reach("Last start")
@@ -183,10 +188,28 @@ def about() -> None:
     tap("List")
 
 
+def harder(name: str) -> None:
+    """The same screen in the dark with the largest text, and then on its side."""
+    try:
+        shell("cmd uimode night yes; settings put system font_scale 2.0")
+        time.sleep(3)
+        picture(f"{name}-dark-large")
+        shell("settings put system font_scale 1.0; settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+        time.sleep(3)
+        picture(f"{name}-side")
+    finally:
+        shell("cmd uimode night no; settings put system font_scale 1.0; settings put system user_rotation 0")
+        time.sleep(2)
+
+
 def strip() -> None:
     """Two syncs at once, seen from deep in a folder: one line, a list, and Stop for one of them."""
     shell(f"rm -rf /sdcard/Left /sdcard/Right; mkdir -p {HOME}/Left; cd {HOME}/Left; i=0; "
           "while [ $i -lt 6000 ]; do echo $i >$i.txt; i=$((i+1)); done; cp -r ../Left ../Right")
+    tab("Settings")
+    reach("One-Tap Sync")
+    tap("This Phone")
+    go_back()
     walk.locations()
     for name in ("This Phone", "Ferry"):
         reach(name)
@@ -197,14 +220,55 @@ def strip() -> None:
     reach("Room")
     reach("Inner")
     reach("Deep")
-    wait("the strip, with both", lambda: any("2 syncs" in words(n) for n in nodes()))
+    wait("the strip, with both", lambda: any("Syncing 2 folders" in words(n) for n in nodes()))
     picture("04-strip")
-    press(next(n for n in nodes() if "2 syncs" in words(n)))
+    harder("04-strip")
+    press(next(n for n in nodes() if "Syncing 2 folders" in words(n)))
     see("Syncing Now")
     picture("05-running")
     press(next(n for n in nodes() if words(n).startswith("Stop ")))
     wait("one sync left", lambda: len([n for n in nodes() if words(n).startswith("Stop ")]) == 1)
     go_back()
+
+
+class Heard(http.server.BaseHTTPRequestHandler):
+    """A server that is not there for anybody, and remembers whether a password came."""
+
+    came: list[bool] = []
+
+    def refuse(self) -> None:
+        Heard.came.append("Authorization" in self.headers)
+        self.send_response(503)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_GET = do_HEAD = do_OPTIONS = do_PROPFIND = refuse
+
+    def log_message(self, *_) -> None:
+        pass
+
+
+def plain_http() -> None:
+    """A password goes over http:// only once the person said so, and nothing is asked of the server before."""
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Heard)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    walk.locations()
+    reach("Add Location")
+    see("Servers and Accounts")
+    reach("WebDAV or Nextcloud")
+    for label, text in (("Address", f"http://10.0.2.2:{server.server_port}"), ("User name", "ferry"), ("Password", "walk-the-plank")):
+        fill(label, text)
+    reach("Add")
+    see("This password would travel unencrypted")
+    picture("08-plain-http")
+    tap("Cancel")
+    time.sleep(2)
+    if Heard.came:
+        raise Stopped("the server was asked before the person agreed")
+    reach("Add")
+    tap("Go On Anyway")
+    wait("the server to be asked", lambda: Heard.came)
+    server.shutdown()
 
 
 def ask(action: str, *extras: str) -> None:
@@ -266,11 +330,12 @@ def automation() -> None:
     reach("Create Vault")
     see("Safe")
     automation_page()
-    tap("Let Other Apps Start Syncs")
+    tap("Let Other Apps Use Ferry")
     KEY.append(copied_key())
     automation_page()
     vault, favorite = number_of("Safe"), number_of("Kept")
     picture("06-numbers")
+    harder("06-numbers")
     shell("input keyevent HOME")
     shell("echo new >/sdcard/Download/list.txt")
     save = (f"--el favorite {favorite}", "--es path /sdcard/Download/list.txt")
@@ -295,14 +360,18 @@ def automation() -> None:
     if shown("Password"):
         raise Stopped("a request without the key brought up the vault")
     shell(f"{door}UNLOCK_VAULT --el vault {vault} {KEY[0]}")
+    see("“list.txt” is already there")
+    tap("Skip")
     see("Password")
     picture("07-vault-asked")
     go_back()
     shell(f"{door}OPEN_FOLDER --el favorite {favorite} {KEY[0]}")
     see("list.txt")
+    if shell(f"cat {HOME}/Kept/list.txt").strip() != "new":
+        raise Stopped("the file that was there is not the same")
 
 
-STEPS = [right_click, keys, about, strip, automation]
+STEPS = [right_click, keys, about, plain_http, strip, automation]
 
 
 def main() -> int:

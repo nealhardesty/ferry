@@ -160,6 +160,8 @@ def try_store(kind, location, base, fields):
     for label, text in fields:
         walk.fill(label, text)
     walk.reach("Add")
+    if kind == "dav":
+        walk.tap("Go On Anyway")  # its password goes over plain HTTP
     walk.tap("New Folder")
     walk.see("Cancel")
     walk.typed(folder)
