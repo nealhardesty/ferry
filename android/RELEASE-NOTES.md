@@ -1,5 +1,32 @@
-**Ferry 0.13.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
+**Ferry 0.14.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
+
+### New in 0.14.0
+
+- **Edit text files in Ferry:** colors for 16 languages, line numbers, find and replace, undo, and a row of extra keys. Files
+  keep their encoding and line endings. What you typed and did not save is there after Ferry was closed; for a file in a
+  vault it is kept in memory only. Nothing is saved over a file that somebody else changed: Ferry asks. Files over 5 MB
+  are read page by page. Notes on a PDF open beside it.
+- **Files:** paste from other apps, add from Photos, swipe a row to delete, move or rename it, and search everywhere. Recent
+  folders and favorites are on the first screen and where you choose a folder. A copy can be paused, says what failed, and tries
+  that again. Files shared to Ferry wait until you choose a place for them.
+- **Syncs:** the preview says why each file would change, and can be filtered. Leave one file out from its menu, and take that
+  back. A sync that waits for a vault has Unlock and Sync. Every option can be set before the first run. A folder can be
+  hidden from other apps later, or shown to them.
+- **Servers:** a start folder inside an S3 bucket, a question before a password goes over plain HTTP, and a button for
+  Tailscale wherever it is what is missing.
+- **Git:** pull requests are laid out for reading, and a staged change can be discarded.
+- **Right click with a mouse, more keys,** and a list of the syncs that run now, in every folder.
+- **Other apps, such as Tasker, can do more:** lock a vault, ask you to unlock one, show a favorite folder and save files there. **The
+  switch is off again and has a new key,** since you had allowed less before. Set it up again in Settings.
+- **Fixed: a vault stayed open for whoever took the phone** when a sync had opened it with the password Ferry keeps for
+  that. Such a vault is now locked for everybody until you open it. Opening its folder opened it too, and Lock did not
+  always hold.
+- **Fixed: the shortcuts on Ferry's icon opened nothing.**
+- Fixed: another app could send Ferry to one of its screens. Now only a link can.
+- Known: a sync that runs when files change can start again after Stop. Ferry offers Turn Off beside it.
+- Known: a folder that you hide or show asks once to approve its sync, with nothing in the list.
+- Tried in emulators only. Nobody has used the editor with TalkBack or with a Japanese or Chinese keyboard.
 
 ### New in 0.13.0
 
@@ -94,7 +121,7 @@ somewhere else the same.
 
 ### What does not exist yet
 
-- No editor: texts are only shown. Office documents open in other apps.
+- Office documents open in other apps. A computer over SSH comes next.
 - Tried only in emulators with Android 12 and Android 17, never on a real phone.
 
 ### Before you start
