@@ -2,6 +2,7 @@
 <!-- A reason names one of the two folders: the first is %1$s everywhere, the other %2$s. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="StringFormatCount">
     <!-- What a run would do (SPEC §16.2) -->
+    <string name="plan_unreadable">Nothing has been changed. The changes cannot be listed until both folders can be read.</string>
     <string name="plan_waiting">This sync is waiting. Its changes cannot be listed until it can read both folders.</string>
     <string name="plan_first_title">A first run deletes nothing</string>
     <string name="plan_first_body">Files that are already the same in both folders are matched. The rest are copied. Nothing is removed or replaced in either folder.</string>

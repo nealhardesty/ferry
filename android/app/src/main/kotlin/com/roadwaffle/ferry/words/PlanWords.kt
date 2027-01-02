@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.roadwaffle.ferry.R
+import uniffi.ferry_ffi.ErrorKind
+import uniffi.ferry_ffi.PairPlan
 import uniffi.ferry_ffi.PlanItemRecord
 import uniffi.ferry_ffi.SyncAction
 import uniffi.ferry_ffi.SyncGuard
@@ -105,3 +107,15 @@ internal val reasons: Map<String, Int> =
         "read_only" to R.string.reason_read_only,
         "exclusion_removed" to R.string.reason_exclusion,
     )
+
+/**
+ * What keeps a folder's changes from being listed when it is no wait: a folder that is gone, a sign-in that no longer
+ * works. The core gives the code of either in the same place.
+ */
+internal fun PairPlan.failure(): Problem? =
+    waiting
+        ?.takeIf { code -> waitingWords(code) == R.string.waiting_other && isError(waitingCode(code)) }
+        // After the colon the core says which side.
+        ?.let { failure(it.substringBefore(':')) }
+
+private fun isError(code: String) = ErrorKind.entries.any { it.name.lowercase() == code }

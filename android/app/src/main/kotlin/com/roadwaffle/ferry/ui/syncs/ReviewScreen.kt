@@ -57,6 +57,7 @@ import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.bytes
+import com.roadwaffle.ferry.words.failure
 import com.roadwaffle.ferry.words.filterTitle
 import com.roadwaffle.ferry.words.icon
 import com.roadwaffle.ferry.words.line
@@ -313,6 +314,8 @@ private fun Choice(
 
 private fun headline(state: ReviewState): Int? =
     when {
+        state.allWaiting && state.pairs.orEmpty().any { it.failure() != null } -> R.string.plan_unreadable
+
         state.allWaiting -> R.string.plan_waiting
 
         state.isEmpty && !state.needsApproval -> R.string.review_none.takeIf { state.ending == null }
@@ -405,6 +408,7 @@ private fun Summary(
     val waiting = pair.waiting
     val plan = pair.summary
     if (waiting != null) {
+        pair.failure()?.let { return ProblemRow(it) }
         return ListRow(
             stringResource(waitingWords(waiting)),
             R.drawable.ic_schedule,

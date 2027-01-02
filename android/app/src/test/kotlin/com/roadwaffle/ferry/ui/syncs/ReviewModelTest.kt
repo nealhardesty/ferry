@@ -2,12 +2,14 @@ package com.roadwaffle.ferry.ui.syncs
 
 import com.roadwaffle.ferry.runtime.CoreFixture
 import com.roadwaffle.ferry.words.SyncStatus
+import com.roadwaffle.ferry.words.failure
 import com.roadwaffle.ferry.words.reasons
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.ferry_ffi.SyncAction
@@ -62,6 +64,21 @@ class ReviewModelTest : CoreFixture() {
             model.only(SyncAction.TRASH)
             val found = model.until { now -> !now.listing && now.action != null && now.items.isNotEmpty() }
             assertEquals(listOf("129.txt"), found.items.map { it.path })
+        }
+
+    @Test
+    fun `a folder that is gone is a fault and not a wait`() =
+        runBlocking {
+            val sync = made(1)
+            syncs.run(sync)
+            waitForStatus(sync, SyncStatus.UpToDate)
+            File(storage.root, "Second").deleteRecursively()
+            val model = ReviewModel(core, sync, events)
+            model.load()
+            val pair = model.until { !it.pairs.isNullOrEmpty() }.pairs!!.single()
+            assertEquals("not_found", pair.failure()?.code)
+            assertNull(pair.copy(waiting = "locked:target").failure())
+            assertNull(pair.copy(waiting = "offline").failure())
         }
 
     @Test
