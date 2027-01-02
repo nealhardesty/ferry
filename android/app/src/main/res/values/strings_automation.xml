@@ -7,8 +7,6 @@
     <string name="shortcut_transfers">Transfers</string>
     <string name="link_gone_title">This location is not in Ferry</string>
     <string name="link_gone_body">The link leads to a folder that Ferry on this phone does not know. Its location may have been removed, or the link was made on another device.</string>
-    <!-- The app itself: a shortcut must name it, and the debug copy has a name of its own. -->
-    <string name="own_package" translatable="false">com.roadwaffle.ferry</string>
 
     <!-- What other apps may ask (SPEC §21.2) -->
     <string name="automation_title">Automation</string>

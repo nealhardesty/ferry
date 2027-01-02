@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A long press on Ferry's icon. They only open a screen, and App Lock asks first. -->
+<!-- A long press on Ferry's icon. They only open a screen, and App Lock asks first.
+     Android takes targetPackage as it is written: behind a @string the shortcut is there and opens nothing.
+     So the debug build has a copy of this file. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:icon="@drawable/shortcut_syncs"
@@ -9,7 +11,7 @@
         <intent
             android:action="syncs.0"
             android:targetClass="com.roadwaffle.ferry.FromFerry"
-            android:targetPackage="@string/own_package">
+            android:targetPackage="com.roadwaffle.ferry">
             <extra
                 android:name="go"
                 android:value="syncs" />
@@ -23,7 +25,7 @@
         <intent
             android:action="recents.0"
             android:targetClass="com.roadwaffle.ferry.FromFerry"
-            android:targetPackage="@string/own_package">
+            android:targetPackage="com.roadwaffle.ferry">
             <extra
                 android:name="go"
                 android:value="recents" />
@@ -37,7 +39,7 @@
         <intent
             android:action="transfers.0"
             android:targetClass="com.roadwaffle.ferry.FromFerry"
-            android:targetPackage="@string/own_package">
+            android:targetPackage="com.roadwaffle.ferry">
             <extra
                 android:name="go"
                 android:value="transfers" />
