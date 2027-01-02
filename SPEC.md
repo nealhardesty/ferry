@@ -978,7 +978,7 @@ Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6
 
 ### 8.9 Credentials
 
-Passwords, tokens and keys, a private key for SSH among them, are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks, encrypted with a passphrase (§13).
+Passwords, tokens and keys, a private key for SSH among them, are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks (§13).
 
 ### 8.10 What is known about a connection
 
@@ -1566,23 +1566,49 @@ The server uses HTTPS by default. The difficulty is not encryption but trust: a 
 
 ## 13. Configuration export
 
-An export is one JSON file with a format number. It holds connections, locations, syncs with their filters and exclusions, favourites, web shares, repositories and settings. It never holds snapshots, history or caches. The format number is its own integer, not the app version (§24).
+An export is one JSON file with a format number. It holds accounts, connections, locations, syncs with their filters and exclusions, favorites, vaults, web shares, repositories, settings and the Google client IDs. It never holds snapshots, history, recents or caches. The format number is its own integer, not the app version (§24).
 
 | Item | In the export | On import |
 |---|---|---|
 | Connections | Everything except secrets | Each asks for its password or sign-in on first use, unless secrets were included |
 | Remote locations | In full | Ready |
-| Device folders | A name and a note of what the folder was | Each must be picked again; paths do not carry between devices |
-| Syncs | In full | Disabled until their folders are ready. The first run is a first run |
+| Accounts | Name, login and what they were allowed | Each asks for its sign-in, unless secrets were included |
+| Device folders | A name and a note of where the folder was | Each must be picked again; paths do not carry between devices. Until then nothing opens it, and its syncs wait and say so (`folder_not_picked`) |
+| Vaults | Name, the location of the encrypted files, when it locks. Its password only if Ferry keeps it and secrets are included | Locked. Without the password it is no longer kept, and the person types it |
+| Syncs | In full, without what they learned from their runs | Switched off. The first run is a first run, and deletes nothing (§7) |
+| Favorites | In full | Ready |
 | Web shares | In full | Disabled |
-| Repositories | Remote address and branch | Offered for cloning |
+| Repositories | Remote address, branch and how it signs in | Offered for cloning, until one with that address is here |
+| Settings | Those that were changed, but for what belongs to the device: its name, App Lock and its fallback | Those not set here. One that has another value here changes only when it is chosen |
+| Google client IDs | Always, each under its kind of device: iPhone and iPad, Android, computer | The one for this kind is used. The others are kept, and go into the next export |
 | Secrets | The user's choice: in or out | With them, ready. Without, each is asked for on first use |
 
 A passphrase is offered, and on to begin with. With one the whole file is encrypted in the `age` format. It can be skipped, with secrets in the file too (the owner, 2027-01-01); the switch then says that anyone who can open the file can use them. Nothing is hand-built, and the file can be opened with the standard `age` tool.
 
+**Without secrets the file names each one that will be asked for**, SSH keys included. A vault's password that the secret store does not give out while nobody is there is left out and named the same way; any other failure of the secret store ends the export, so that nobody counts on a copy that lacks something in silence.
+
+**Importing is two steps.** First a look, which changes nothing: every item, whether it is new or here already, what it needs, what it will ask for, and which folders must be picked. Then the chosen items come in, with what they need.
+
+- **What is here stays as it is.** An item that is here already is used and not doubled. A new item whose name is taken is called "NAS (2)", and the look says so beforehand.
+- **Here already** means: the same kind of account with the same login; a connection that reaches the same place as the same person (§6.19); a location with the same path on the same connection or vault; a device folder that came from the same location of the same installation; a vault in the same location; a sync with the same first folder and the same other folders; a web share or favorite of the same path; a repository with the same address.
+- **All or nothing.** The database takes everything in one transaction. Secrets are stored before it, and removed when anything fails; after a crash, at the next start.
+- **An item that makes no sense** (a server without an address, a schedule that cannot be) is marked with the reason and cannot be chosen. The others can.
+- **Picking a device folder** is refused when a sync would then have one of its folders inside the other (§6.12).
+
+**The file is taken for a stranger's.** At most 16 MB; a passphrase that would take more than 256 MB of memory to check is refused; a file with a higher format number is refused, and says that it needs a newer Ferry; names, paths and addresses are checked as if somebody had typed them. Ferry writes the file under another name first and then moves it, with mode 0600 where there are modes.
+
 ### 13.1 Phone to phone
 
 A QR code cannot hold a configuration; it holds about 3 KB. The sending phone instead serves the export once on the local network, encrypted with a one-time key, and shows a QR code holding the address and the key. The receiving phone scans it and fetches the file. Both phones must be on the same network or tailnet. Sharing the file by any other means and opening it in Ferry is the fallback.
+
+### 13.2 Copies made by themselves
+
+The app writes the same file into a folder the person chose (ROADMAP §4.8). What the core says about it:
+
+- **When:** a copy is due when something in the export changed since the last one, or a password or sign-in was replaced, and the last one is a day old. A run, a file opened or a token renewed by itself is no change.
+- **The name:** `ferry-backup-anns-iphone-3fa9c1-20270101-091500.json`, with `.age` behind it when it is encrypted: the device's name, six digits that tell two devices with one name apart, and the local date and time.
+- **The last five stay.** Only after the new copy is in its place are older ones removed, only those of this device, and never the last one. Two devices can share a folder.
+- **The passphrase** for these copies is kept with the other secrets. It is never in an export and never shown again.
 
 ---
 
@@ -2964,7 +2990,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry connection add\|list\|show\|test\|shares\|remove` | Connections to SMB, S3 and WebDAV servers, and to Google Drive through a signed-in account |
 | `ferry drive login\|logout\|status` | Signs in to Google Drive in the browser, with a Desktop-type client of your own from `FERRY_GOOGLE_CLIENT_ID` and `FERRY_GOOGLE_CLIENT_SECRET`; the client and the sign-in are kept in the secret store. Without a client it fails with `cli.drive.client-id.missing` and does nothing |
 | `ferry account list\|add\|remove` | Signed-in accounts |
-| `ferry location add\|list\|show\|probe\|usage\|rename\|remove` | Locations: a device folder, or a folder on a connection |
+| `ferry location add\|list\|show\|pick\|probe\|usage\|rename\|remove` | Locations: a device folder, or a folder on a connection. `pick` names the folder on this machine for one that came from an export (§13) |
 | `ferry vault create\|add\|list\|info\|detect\|unlock\|lock\|set\|remove\|notices` | Cryptomator vaults: create one in a location, add one that exists, and manage them |
 | `ferry ls`, `stat`, `cat`, `put`, `get`, `cp`, `mkdir`, `mv`, `rm` | Files in any location, a vault's inside included |
 | `ferry import` | Files and folders from this machine into a folder, as one transfer (§9.1); `--clash skip\|replace\|keep-both` |
@@ -2972,6 +2998,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry errors` | The stable error codes with words for each, or the words for one (ARCHITECTURE §5.1.1) |
 | `ferry play-url` | Serves one file on 127.0.0.1 for a media player, until interrupted |
 | `ferry settings list\|get\|set\|reset` | Settings |
+| `ferry config export\|import` | `export <file>` writes the setup to one file (§13), encrypted with a passphrase that is asked for twice, read from `FERRY_BACKUP_PASSPHRASE`, or from standard input with `--password-stdin`; `--no-passphrase` leaves it readable and says so; `--with-secrets` puts passwords, sign-ins and keys in. `import <file>` shows what a file has and changes nothing; `--yes` adds everything new, `--only <keys>` some of it |
 | `ferry sync add\|list\|show\|set\|plan\|run\|approve\|status\|history\|conflicts\|resolve\|trash\|exclude\|include\|reset\|remove\|due` | Syncs: make one between locations (a vault's name is a location), see its plan with the reason for each item, run it, approve a run a guard stopped, and look at what it did |
 | `ferry due list\|run\|notices` | `list`: the status of every sync (§5.8) and what a background sync would run. `run` does what the app does when the system wakes it (§15.4): runs what is due, longest overdue first, until `--deadline <seconds>`, and prints what ran, what waits and why, and when to look again. `notices` prints, once, what the app would have notified about (§21.4). The device's state is stated with `--network wifi\|cellular\|wired\|other\|offline`, `--wifi <name>`, `--battery`, `--low-power` and `--tailscale <address>`; with none, the device is on power and on Wi-Fi. `--opened`, `--automation` and `--background` choose the kind of wake, and `--sync <sync>` names one sync |
 | `ferry diff` | Two text files, or with `--conflict <number>` a conflict's two versions, line by line (§6.22). Status 0 when they are the same, 24 when they differ or were not compared |
@@ -3355,3 +3382,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | A Compose layout that says it is taller than its room is put in the middle of it, so a page made larger landed in the wrong place | `PdfCanvas.kt` |
 | 2027-01-01 | The system's bar over a selection is in no `uiautomator` dump: a walk has to press it by its place | `walk_pdf_words.py` |
 | 2027-01-01 | A trailing block goes to the last parameter of a Compose function, also to a new one. One more parameter at the end of `EmptyState` made four screens do at once, while drawing, what their button was for: no error, and no unit test saw it | `Common.kt`; found by walking the joined app |
+| 2027-01-01 | The `age` tool picks an scrypt cost of 2^18, which is 256 MB of memory for one try; a file may name any cost up to 2^63. So a limit belongs in the reader, and a phone's background copy is written with 2^17 | `ferry-backup/src/seal.rs` |
+| 2027-01-01 | scrypt built without optimization takes so long that a test looks hung. The packages it is made of are built with `opt-level = 3` in the development profile too | `core/Cargo.toml` |
+| 2027-01-01 | A device location with an empty path is the top of the disk, or the folder the program runs in, to all code that joins paths. A folder that waits to be picked has a path below `/dev/null`, where nothing can be and nothing can be made | `ferry_db::unpicked_root` |
+| 2027-01-01 | `serde_json` can change the last digit of a fraction when it is read back. A round-trip test over random fractions fails by chance | `ferry-backup/tests/file.rs` |

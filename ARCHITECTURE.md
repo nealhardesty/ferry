@@ -625,6 +625,7 @@ The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app'
 - **A side that is a folder inside a location is a location** (SPEC §6.21), since schema 2. A sync joins locations, a pair's snapshot is keyed by paths below its two roots, and the identity, the trash and the overlap check all hang on a root; a side that was "a location and a path" would put a prefix into every one of them. So the folder gets a row of its own whose root is the folder: a device location with the joined path, a remote one on the same connection, or a vault location on the same vault whose root is the path inside it. The row is `hidden`, names its parent and the path there, and takes the parent's probed abilities. Deleting the parent deletes its hidden rows with it, and is refused while a sync uses one. What this costs: the apps must leave hidden rows out of every list of places and show such a side as its parent and path, and a call that lists "the locations" returns both kinds. The cleaner model is a `root` column on `sync.hub` and on `sync_pair` beside the location, with the engine opening `Subtree` of the location's store (§6.4), and no hidden rows at all; it is a rebuild of two tables and a change to every query that reads a side, and was left for a schema change that has another reason to rebuild them.
 - **`run_pair` is a run's result target by target** (SPEC §6.11), written when the pair's pass ends and replaced if the run's extra pass visits the pair again. `run` keeps the one result for the whole run and `sync_pair` each target's latest; this is what lets a history line of last week say which target waited. It goes with its run.
 - **JSON columns belong to the crate that reads them.** Connection settings and probed abilities are the storage layer's; triggers and conditions are the engine's. The database stores them whole.
+- **A device folder from a backup waits** (schema 12; SPEC §13). `location.waits_for` holds where it was and is empty for every other location; `location.origin` holds what it is recognized by when the same backup, or a later one, is read again: a hash of the installation's ID and the number it had there. The root is `/dev/null/not-picked/<id>`, which cannot exist, so code that forgets to ask finds nothing and not the top of the disk. `redirect_location` clears `waits_for` in the transaction that gives it a folder.
 - **Settings store only what the user changed.** Each key is declared once in `ferry-db` with its type and default (SPEC §18). The device name is a setting, not a `meta` row, because settings travel in an export.
 
 **Retention.** `Db::prune` applies all of it, at start-up and after each run.
@@ -682,8 +683,15 @@ How a folder is known again, which protects a snapshot from being applied to the
 | Git | Clone, status, stage, commit, branches, log, diff, sync |
 | GitHub | Device sign-in, repositories, pull requests: list, read, create |
 | Server | Start, stop, status; shares create, edit, delete; certificate details and export; loopback address for a file |
-| Settings | Get, set, export configuration, import configuration |
+| Settings | Get, set |
+| Backups | Write the configuration to a file, look into one, restore from it, pick its folders, clone its repositories; whether a copy is due |
 | Diagnostics | The log's size, export and clear it, database statistics, run a self-test |
+
+**Backups** are `ferry-backup` for the file (its form, its limits, its encryption) and `ferry-ffi`'s `backup/` for everything that knows Ferry: `gather.rs` fills a file in, `look.rs` says how each item stands to what is here, `restore.rs` adds what was chosen, `keep.rs` has what copies made by themselves need. Three decisions:
+
+- **The secret store and the database have no common transaction.** So a restore reserves the rows' numbers (`Db::reserve_ids`), notes in `meta` the names its secrets will have, stores the secrets, and then adds every row in one transaction, `Db::restore_setup`, which also clears the note. A failure removes what was stored; a note older than ten minutes is what a crash left, and the next start removes it.
+- **The look is taken again when the restore begins**, under a lock. What the person saw may be out of date, and nothing that came in between is doubled.
+- **A repository is not a row until it is cloned.** One from a backup waits in `meta`, with its token in the secret store, until a repository with its address is there.
 
 **Browse and Operations are `ferry-ops`.** Its crate documentation has a table with the call behind every item of those two rows; `ferry-ffi` wraps them and adds nothing. What the wrapper must know:
 
@@ -798,6 +806,7 @@ What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method o
 | Conflicts and trash | `conflicts`, `conflict`, `open_conflict_count`, `resolve_conflict`, `sync_trash`, `sync_trash_summary`, `restore_trash`, `empty_sync_trash` | `ferry-engine`, `ferry-db` |
 | Server | `play_address`, `play_renew`, `play_release`, `play_recover` | `ferry-serve` |
 | Settings | `settings`, `setting_json`, `set_setting_json`, `setting_bool`, `setting_int`, `setting_text` and their `set_` forms, `reset_setting` | `ferry-db` |
+| Backups | `write_backup`, `open_backup` (a `BackupFile`: `contents`, `restore`), `pick_location_folder`, `restored_repositories`, `clone_restored_repository`, `forget_restored_repository`, `keep_backup_passphrase`, `has_backup_passphrase`, `backup_status`, `note_backup_made`, `note_backup_failed`, `backup_file_name`, `old_backups` (SPEC §13; `docs/handoff/config-backup.md`) | `ferry-backup`, `ferry-db` |
 | iCloud Drive | `set_cloud_drive` (takes the app's `CloudDrive`), `is_cloud_location`, `cloud_status`, `cloud_download`, `cloud_evict`, `cloud_changed` | `ferry-store` |
 | Background | `run_due_until` (a `DueRun`: `id`, `expire`, `cancel`, `is_finished`, `wait`), `due_report`, `sync_standing`, `sync_standings`, `take_notices`, `notices_waiting`, `note_changed`; `SyncRun.expire` | `ferry-engine`, `ferry-db` |
 | Compare | `compare_files`, `compare_conflict`; the free function `compare_text` (SPEC §6.22) | `ferry-ffi` |
@@ -805,7 +814,7 @@ What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method o
 | System transfers | `set_system_transfers` (the foreign trait `SystemTransfers`: `begin`, `cancel`), `hand_over_transfers`, `system_transfer_progress`, `system_transfer_finished`, `system_transfers`, `cancel_system_transfer` (§9.4) | `ferry-engine`, `ferry-store` |
 | Diagnostics | `self_test` (a `SelfTestRun`), `database_report`, `log_info`, `export_log`, `clear_log`, `log_note`; the free functions `error_codes` and `error_words` (§5.1.1) | `ferry-ffi` |
 
-**Not exported yet:** watching a folder for changes (the app watches and calls `note_changed`), Git and GitHub, the built-in server and its shares, and configuration export.
+**Not exported yet:** watching a folder for changes (the app watches and calls `note_changed`), Git and GitHub, and the built-in server and its shares.
 
 **Background, as built** (SPEC §5.7, SPEC §5.8, SPEC §15.4, SPEC §21.4). The rule for what is owed is pure and lives in `ferry-engine` (`schedule.rs`: a sync's triggers, its last twelve runs and the time in, a `Standing` out), so the command-line tool and both apps read the same answer. `ferry-ffi` (`background.rs`) adds what only the running process knows: which syncs are running, what the device last reported, and which folders changed. One wake is one `DueRun`: it looks at every enabled sync, starts the owed ones longest owed first and two at a time through the same `spawn_run` that Sync Now uses, and cuts them off at the deadline by setting the run's `out_of_time` flag and then cancelling it, which is what makes the engine end the run as waiting and not as failed. `due_syncs`, `run_due` and `next_sync_run` are the same rule with the old shapes. The app's part is to report the environment and the time zone before each wake, pass the system's deadline, call `expire` from the expiration handler, schedule its next background task for `next_wake_ms`, and take notices when `NoticesWaiting` arrives or a report says some wait.
 

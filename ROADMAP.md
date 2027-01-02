@@ -283,6 +283,8 @@ The design was checked against documentation. These points can only be settled b
 | **V-48** | How do *other people's* Android phones get Google Drive, when Google registers Ferry's package name and certificate in one project only? The ways, with sources: `docs/handoff/android-drive.md` | Google Drive on Android for anyone but the first to register (SPEC §8.5) | 4 | |
 | **V-49** | Why did shared storage on Android once say that a repository was not there? Seen once, in a unit test on `/sdcard`. Not seen again in three runs of that test, nor by probes of `HEAD`, `refs/`, `objects/` and `config` while each was replaced and while real git worked beside them. The probes used `stat` and `read`; libgit2 may ask in another way. The log now says which part was missing | Unattended syncs of repositories (SPEC §11.2) | 4 | |
 | **V-50** | Do SSH and mosh work from a real phone: on a mobile network, over IPv6, through sleep and a change of network? And with servers other than the two tried in containers, OpenSSH 10.0 on Alpine and Dropbear 2025.88: a Raspberry Pi, a NAS, OpenWrt, a Mac, Windows? | Files and terminals over SSH (§4.7, SPEC §8.12) | §4.7 | |
+| **V-57** | Is a backup written and restored on a real iPhone and a real Android phone, with the Keychain and the Keystore: how long does a passphrase take there, and does the system allow the 128 MB it needs in the background? Measured on a Mac only | Backups (SPEC §13) | §4.8 | |
+| **V-58** | Can another kind of device go on using a Google sign-in restored from a backup, with the client ID it was made with? | Restoring accounts (SPEC §13) | §4.8 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -463,10 +465,12 @@ phone or a deleted app.
 - **The passphrase** is typed twice when the backup is set up. With one, the whole file is encrypted (SPEC §13). The device
   keeps it with its other secrets, so that the copies made by themselves can be encrypted. Ferry says plainly that without
   it nobody can open the file, and that it belongs in a password manager too.
+- **Built:** the core's half, and `ferry config export` and `import` (SPEC §13, `docs/handoff/config-backup.md`). Not built:
+  the screens, the folder and the copies made by themselves, on either app, and the QR code of SPEC §13.1.
 - **A client ID belongs to one kind of device.** The file keeps each under its kind (iPhone and iPad, Android, computer).
   Restoring uses the one that fits, and passes the others on in the next backup, so that none is lost on the way.
 - **When it is built:** first after 0.13.0, beside the daemon (§4.4), decided by the owner on 2027-01-01. The core's half,
-  writing and reading the export, comes first; the daemon uses the same for copying a setup (SPEC §28.11).
+  writing and reading the export, comes first; the daemon uses the same for copying a setup (SPEC 28.11 on the branch `daemon`).
 
 ## 5. Ideas
 
