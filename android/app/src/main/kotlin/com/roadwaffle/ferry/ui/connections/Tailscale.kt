@@ -67,6 +67,34 @@ internal fun OpenTailscale() {
     }
 }
 
+/**
+ * After a test that failed. The core says that Tailscale is off only for a connection it has, and of one that is
+ * being made that nobody answers; what is missing is the same.
+ */
+@Composable
+internal fun TailscaleAfterTest(
+    ferry: Ferry,
+    /** What was entered where an address goes; the fields of another kind are empty. */
+    addresses: List<String>,
+    code: String?,
+) {
+    if (code == null || !code.startsWith(UNREACHABLE)) return
+    if (code != TAILSCALE_OFF) {
+        val up = remember(code, addresses) { isTailscaleUp(ferry) }
+        if (up || addresses.none(Tailnet::isHost)) return
+        Note(stringResource(R.string.tailscale_only_off))
+    }
+    OpenTailscale()
+}
+
+private const val UNREACHABLE = "store.unreachable"
+
+private fun isTailscaleUp(ferry: Ferry) =
+    ferry.device
+        .read()
+        .tailscaleAddresses
+        .any(Tailnet::isAddress)
+
 private fun Context.tailscale(): Intent? = packageManager.getLaunchIntentForPackage(TAILSCALE_APP)
 
 /** What a connection has to do with Tailscale: only for one that uses it. */
@@ -80,11 +108,7 @@ internal fun TailscaleRows(
     var up by remember { mutableStateOf<Boolean?>(null) }
     // Connected in Tailscale's own app, and then back here.
     LifecycleResumeEffect(Unit) {
-        up =
-            ferry.device
-                .read()
-                .tailscaleAddresses
-                .any(Tailnet::isAddress)
+        up = isTailscaleUp(ferry)
         onPauseOrDispose { }
     }
     val isUp = up ?: return

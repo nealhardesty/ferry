@@ -246,7 +246,7 @@ fun ConnectionFormScreen(
             }
 
             ReportRows(state.report.takeIf { state.isCurrent }, state.problem)
-            if (state.problem?.code == TAILSCALE_OFF) OpenTailscale()
+            TailscaleAfterTest(ferry, listOf(form.host, form.url, form.endpoint), state.problem?.code)
             if (state.problem != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
                 needsAsking(context)
             ) {
