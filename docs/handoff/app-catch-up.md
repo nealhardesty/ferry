@@ -27,6 +27,15 @@ server. Its mouse is made with Android's `uinput`.
 goes through `.FromFerry`, an alias of the same screen that is not exported; `Destination.of` heeds nothing
 else. Links (`ferry://`) and shared files come through `MainActivity` as before; they bring up no vault.
 
+Found on the way (2027-01-02): the icon's three shortcuts opened nothing, in the released app too. Android
+reads `targetPackage` in `shortcuts.xml` as it is written and resolves no `@string` there. So
+`app/src/main/res/xml/shortcuts.xml` and `app/src/debug/res/xml/shortcuts.xml` are two files, and
+`ShortcutsTest` holds them together. The walk had started the screens by itself and saw nothing; it now
+presses the icon.
+
+The main walk's `ONLY=` leaves out what a later step needs: `schedule` comes before `told_to_sign_in`, and
+`make_sync` before `automation` in the walk of the views. Its step `phone_restarts` restarts the emulator.
+
 ## Request to the core (the Mac's): Stop should hold for a sync that runs on change
 
 **Steps.** A folder of 6000 small files on the phone, *Sync to This Phone* (one tap; it runs when files

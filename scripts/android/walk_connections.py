@@ -46,7 +46,7 @@ def sign_in(password):
 
 def connected():
     walk.see("Connected, ", part=True)
-    if any(walk.words(n) in ("Needs sign-in", "Sign In…") for n in walk.nodes()):
+    if any(walk.words(n).startswith(("Needs sign-in", "Sign In…")) for n in walk.nodes()):
         raise walk.Stopped("the page says connected, and still asks to sign in")
 
 
@@ -66,14 +66,14 @@ def change_connection() -> None:
     walk.reach("Syncs use this connection. To use other shares, add another connection.")
     walk.reach("Save")
     its_page()
-    if any(walk.words(n) == "Needs sign-in" for n in walk.nodes()):
+    if any(walk.words(n).startswith("Needs sign-in") for n in walk.nodes()):
         raise walk.Stopped("saving the form as it was lost the password")
     walk.reach("Edit…")
     walk.see("Domain (optional)")
     walk.fill("Password", WRONG)
     walk.reach("Save")
     # It is tested without being asked.
-    walk.see("Needs sign-in")
+    walk.see("Needs sign-in", part=True)
     walk.see("The sign-in was not accepted.", part=True)
 
 
@@ -87,7 +87,7 @@ def sign_in_again() -> None:
     sign_in(SECRET)
     connected()
     walk.go_back()
-    walk.see(walk.NAME)
+    walk.see(walk.NAME[:4], part=True)  # its own folder may be below the edge
     walk.wait(
         "the refusal to go from the folder",
         lambda: not any("not accepted" in walk.words(n) for n in walk.nodes()),
@@ -115,7 +115,7 @@ def told_to_sign_in() -> None:
         walk.shell("cmd statusbar expand-notifications")
         walk.press(walk.see("needs you to sign in again", part=True))
         its_page()
-        walk.see("Needs sign-in")
+        walk.see("Needs sign-in", part=True)
         sign_in(CHANGED)
         connected()
         walk.tab("Syncs")
@@ -219,6 +219,47 @@ def s3() -> None:
     )
 
 
+def s3_prefix() -> None:
+    """Part of a bucket: what does not start with the prefix is not there."""
+    put(f"{S3}/{walk.NAME}-s3/part/inside.txt", "inside")
+    put(f"{S3}/{walk.NAME}-s3/outside.txt", "outside")
+    walk.locations()
+    walk.reach("Add Location")
+    walk.see("Servers and Accounts")
+    walk.reach("S3 Bucket")
+    for label, text in (
+        ("Bucket", "ferry-test"),
+        ("Prefix", f"{walk.NAME}-s3/part"),
+        ("Endpoint (empty for Amazon)", "http://10.0.2.2:19000"),
+        ("Access key ID", "ferry"),
+        ("Secret access key", SECRET),
+        ("Name", "Part"),
+    ):
+        walk.fill(label, text)
+    walk.reach("Add")
+    walk.see("inside.txt")
+    if any(walk.words(n) in ("outside.txt", "part") for n in walk.nodes()):
+        raise walk.Stopped("the prefix does not hold")
+
+
+def smb_shares() -> None:
+    """One Share, and its name is not known: the server is asked, and the person chooses."""
+    walk.locations()
+    walk.reach("Add Location")
+    walk.see("Servers and Accounts")
+    walk.reach("Windows or NAS Share (SMB)")
+    walk.fill("Address", "10.0.2.2")
+    walk.fill("445", "11445", clear=3)
+    walk.fill("User name", "ferry")
+    walk.fill("Password", SECRET)
+    walk.reach("One Share")
+    walk.reach("Add")
+    walk.reach("ferry-ro")
+    walk.reach("Add")
+    walk.reach(walk.NAME)
+    walk.see("server.txt")
+
+
 def clean():
     """What the steps left on the phone and the two servers."""
     walk.shell(f"rm -rf /sdcard/Ferry/{walk.NAME}-dav /sdcard/Ferry/{walk.NAME}-s3")
@@ -277,4 +318,4 @@ def mobile_data():
     walk.shell(f"rm -rf {walk.PHONE}-big")
 
 
-STEPS = [mobile_data, change_connection, sign_in_again, told_to_sign_in, web_dav, s3]
+STEPS = [mobile_data, change_connection, sign_in_again, told_to_sign_in, web_dav, s3, s3_prefix, smb_shares]
