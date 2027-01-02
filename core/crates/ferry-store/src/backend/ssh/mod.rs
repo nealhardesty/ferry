@@ -10,7 +10,11 @@
 //! | `config.rs` | What is needed to connect |
 //! | `keys.rs` | The computer's key and the person's own |
 //! | `session.rs` | Connecting, the key check, signing in, coming back |
+//! | `ways.rs` | The ways to the files, and taking the first that works |
 //! | `files.rs` | The SFTP channel |
+//! | `shell/` | Files by the computer's own commands |
+//! | `line.rs` | A channel on which a program runs |
+//! | `cause.rs` | Why a command failed, from what it says |
 //! | `mosh.rs` | Starting `mosh-server`, and reading what it answers |
 //! | `quote.rs` | The one place where a path becomes part of a command |
 //! | `terminal.rs` | The channel of a terminal |
@@ -30,15 +34,19 @@
 //!   another program on the computer could put a link there; SFTP has no
 //!   way to close that gap.
 
+mod cause;
 mod config;
 mod files;
 mod heard;
 mod keys;
+mod line;
 mod mosh;
 mod quote;
 mod session;
+mod shell;
 mod terminal;
 mod tmux;
+mod ways;
 
 use std::fmt;
 use std::sync::Arc;
@@ -49,8 +57,9 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use russh_sftp::protocol::{FileAttributes, FileMode, StatusCode};
 
-use self::files::{Files, No, NotWritten};
+use self::files::{Cause, No, NotWritten};
 use self::session::Sessions;
+use self::ways::{Files, may_be_taken};
 use crate::ability::{Abilities, Ability, NameRules};
 use crate::body::{Body, ByteRange, ByteStream, EntryStream};
 use crate::entry::{Entry, EntryKind, Timestamp};
@@ -65,7 +74,7 @@ use crate::store::{
 pub use self::config::{DEFAULT_PORT, SshConfig, SshCredentials};
 pub use self::keys::{HostKey, KeyProblem, SignInKey, make_key, read_key};
 pub use self::mosh::MoshStart;
-pub use self::session::{Output, SshSessionInfo, host_key};
+pub use self::session::{FilesWay, Output, SshSessionInfo, host_key};
 pub use self::terminal::{TerminalEvent, TerminalInput, TerminalOutput};
 pub use self::tmux::{
     MarkReader, Tmux, TmuxAttach, TmuxClient, TmuxFound, TmuxId, TmuxLook, TmuxMark, TmuxScroller,
@@ -317,6 +326,18 @@ impl SshServer {
         TmuxScroller::open(&link, tmux, client, Self::TMUX_PATIENCE).await
     }
 
+    /// How the files of this computer are reached, which is found out now if
+    /// it is not known yet.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in), and `Unsupported` with
+    /// [`Reason::NoFiles`] when there is no way.
+    pub async fn files_way(&self) -> Result<FilesWay> {
+        let files = self.sessions.files().await?;
+        Ok(files.facts().way().unwrap_or(FilesWay::Sftp))
+    }
+
     /// Ends the connection. The next use makes a new one.
     pub async fn close(&self) {
         self.sessions.close().await;
@@ -481,7 +502,7 @@ fn unique() -> String {
 
 /// A temporary file, removed unless it was moved into place.
 struct Temp {
-    files: Arc<Files>,
+    files: Files,
     wire: Option<String>,
 }
 
@@ -502,7 +523,7 @@ impl Drop for Temp {
         if let Some(wire) = self.wire.take()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            let files = Arc::clone(&self.files);
+            let files = self.files.clone();
             runtime.spawn(async move { files.remove_leftover(wire).await });
         }
     }
@@ -547,7 +568,7 @@ impl SshStore {
 
     /// Looks at a path and at every folder above it, in one round trip, so
     /// that no link on the way is followed.
-    async fn find(&self, files: &Arc<Files>, path: &RelPath) -> Result<Found> {
+    async fn find(&self, files: &Files, path: &RelPath) -> Result<Found> {
         if path.is_root() {
             // The place itself was named by a person, who may have named a
             // link to it.
@@ -565,11 +586,11 @@ impl SshStore {
             above.push(place);
         }
         above.reverse();
-        let looks = above.iter().map(|place| {
-            let wire = self.wire(files, place);
-            async move { files.look(&wire).await }
-        });
-        let looks = futures_util::future::join_all(looks).await;
+        let wires: Vec<String> = above.iter().map(|place| self.wire(files, place)).collect();
+        let looks = match files.look_down(&wires).await {
+            Ok(looks) => looks,
+            Err(no) => return Err(self.why(files, no, path, "look at this", 0).await),
+        };
         let last = above.len() - 1;
         for (index, (place, look)) in above.iter().zip(looks).enumerate() {
             let attrs = match look {
@@ -597,7 +618,7 @@ impl SshStore {
 
     /// [`find`](Self::find) for what is only looked at, read or removed:
     /// below a file there is nothing.
-    async fn look_for(&self, files: &Arc<Files>, path: &RelPath) -> Result<Found> {
+    async fn look_for(&self, files: &Files, path: &RelPath) -> Result<Found> {
         match self.find(files, path).await {
             Err(error) if error.reason() == Some(Reason::NotAFolder) => {
                 Ok(Found::Missing { folders: 0 })
@@ -606,7 +627,7 @@ impl SshStore {
         }
     }
 
-    async fn there(&self, files: &Arc<Files>, path: &RelPath) -> Result<FileAttributes> {
+    async fn there(&self, files: &Files, path: &RelPath) -> Result<FileAttributes> {
         match self.look_for(files, path).await? {
             Found::There(attrs) => Ok(attrs),
             Found::Missing { .. } => Err(Error::not_found_at(path)),
@@ -614,7 +635,7 @@ impl SshStore {
     }
 
     /// Makes the folders above a path, the first `there` of which exist.
-    async fn make_parents(&self, files: &Arc<Files>, path: &RelPath, there: usize) -> Result<()> {
+    async fn make_parents(&self, files: &Files, path: &RelPath, there: usize) -> Result<()> {
         if there + 1 >= path.depth() {
             return Ok(());
         }
@@ -627,14 +648,14 @@ impl SshStore {
         Ok(())
     }
 
-    async fn make_folder(&self, files: &Arc<Files>, folder: &RelPath) -> Result<()> {
+    async fn make_folder(&self, files: &Files, folder: &RelPath) -> Result<()> {
         let wire = self.wire(files, folder);
         let no = match files.make_folder(&wire).await {
             Ok(()) => return Ok(()),
             Err(no) => no,
         };
         // "Failure" is also what is said when it is already there.
-        if matches!(no, No::Said(StatusCode::Failure))
+        if may_be_taken(&no)
             && let Ok(Some(attrs)) = files.look(&wire).await
         {
             return match kind_of(&attrs) {
@@ -653,16 +674,10 @@ impl SshStore {
     /// Turns an answer into an error with the right kind, asking the
     /// computer where the answer does not say. `needs` is how many more
     /// bytes were to be stored; 0 for what needs no room.
-    async fn why(
-        &self,
-        files: &Arc<Files>,
-        no: No,
-        path: &RelPath,
-        doing: &str,
-        needs: u64,
-    ) -> Error {
+    async fn why(&self, files: &Files, no: No, path: &RelPath, doing: &str, needs: u64) -> Error {
         let code = match no {
             No::Lost(error) => return error.or_path(path),
+            No::Told(cause) => return cause.error(doing).with_path(path),
             No::Said(code) => code,
         };
         let error = match code {
@@ -680,9 +695,12 @@ impl SshStore {
 
     /// "Bad message" is how OpenSSH says that a name is too long or not one
     /// the disk can hold.
-    async fn what_is_wrong_with(&self, files: &Arc<Files>, path: &RelPath) -> Error {
+    async fn what_is_wrong_with(&self, files: &Files, path: &RelPath) -> Error {
         let limit = match files.room(&self.wire(files, &RelPath::root())).await {
-            Ok(room) => usize::try_from(room.name_max).unwrap_or(255),
+            Ok(room) => room
+                .longest_name
+                .and_then(|most| usize::try_from(most).ok())
+                .unwrap_or(255),
             Err(_) => 255,
         };
         if limit > 0 && path.segments().any(|name| name.len() > limit) {
@@ -698,12 +716,11 @@ impl SshStore {
 
     async fn why_not_stored(
         &self,
-        files: &Arc<Files>,
+        files: &Files,
         path: &RelPath,
         doing: &str,
         needs: u64,
     ) -> Error {
-        const READ_ONLY: u64 = 1;
         if !files.facts().usage() {
             return unexplained(doing);
         }
@@ -712,14 +729,12 @@ impl SshStore {
         let room = match files.room(&self.wire(files, &folder)).await {
             Ok(room) => room,
             Err(No::Lost(error)) => return error,
-            Err(No::Said(_)) => return unexplained(doing),
+            Err(No::Said(_) | No::Told(_)) => return unexplained(doing),
         };
-        if room.flags & READ_ONLY != 0 {
+        if room.read_only {
             return Error::permission("the computer's disk can only be read");
         }
-        let free = room.blocks_avail.saturating_mul(room.fragment_size);
-        let no_more_files = room.inodes > 0 && room.inodes_avail == 0;
-        if free < needs || no_more_files {
+        if room.free < needs || room.no_more_files {
             // Trying again does not make room.
             return Error::quota("the computer's disk is full").with_retryable(false);
         }
@@ -729,7 +744,7 @@ impl SshStore {
     /// Puts a finished temporary file in its place.
     async fn put_in_place(
         &self,
-        files: &Arc<Files>,
+        files: &Files,
         temp: &str,
         path: &RelPath,
         over: bool,
@@ -737,15 +752,15 @@ impl SshStore {
     ) -> Result<()> {
         let wire = self.wire(files, path);
         if !over {
-            match files.rename(temp, &wire).await {
+            match files.place(temp, &wire).await {
                 Ok(()) => return Ok(()),
-                Err(No::Said(code)) => match files.look(&wire).await {
+                Err(no @ (No::Said(_) | No::Told(_))) => match files.look(&wire).await {
                     Ok(Some(_)) if only_if_absent => return Err(exists(path)),
                     // Somebody put a file there meanwhile, and replacing is
                     // what was asked for.
                     Ok(Some(attrs)) => refuse_what_is_no_file(&attrs, path)?,
                     Ok(None) => {
-                        return Err(self.why(files, No::Said(code), path, "write here", 1).await);
+                        return Err(self.why(files, no, path, "write here", 1).await);
                     }
                     Err(no) => return Err(self.why(files, no, path, "write here", 1).await),
                 },
@@ -774,7 +789,7 @@ impl SshStore {
                 Ok(())
             }
             Err(no) => {
-                if matches!(no, No::Said(_)) {
+                if !matches!(no, No::Lost(_)) {
                     // Should this fail too, the old file keeps its other
                     // name, and is put back later.
                     let _ = files.rename(&aside, &wire).await;
@@ -788,8 +803,12 @@ impl SshStore {
     /// it into place stays on one disk.
     fn temp_for(&self, files: &Files, path: &RelPath) -> Result<String> {
         let parent = path.parent().unwrap_or_else(RelPath::root);
-        let stem: String = path.name().chars().take(40).collect();
-        let temp = parent.join(format!("{}{}-{stem}", own::TEMP_INFIX, unique()))?;
+        let mut name = format!("{}{}", own::TEMP_INFIX, unique());
+        if !files.wants_plain_names() {
+            name.push('-');
+            name.extend(path.name().chars().take(40));
+        }
+        let temp = parent.join(name)?;
         Ok(self.wire(files, &temp))
     }
 
@@ -823,6 +842,8 @@ impl Store for SshStore {
                 (Ability::AtomicWrites, facts.replaces()),
                 (Ability::Copy, facts.copies()),
                 (Ability::Usage, facts.usage()),
+                (Ability::ModifiedTimes, facts.times()),
+                (Ability::SetModified, facts.sets_times()),
             ] {
                 if !there {
                     abilities.set(ability, false);
@@ -864,27 +885,27 @@ impl Store for SshStore {
                     let batch: Vec<Result<Entry>> = match listing.next().await {
                         Ok(Some(names)) => names
                             .iter()
-                            .filter_map(|file| {
+                            .filter_map(|(name, attrs)| {
                                 // A name that is not UTF-8 has no path here
                                 // and is left out (SPEC §8.12).
-                                let name = file.filename.to_str().ok()?;
+                                let name = std::str::from_utf8(name).ok()?;
                                 if matches!(name, "." | "..") || name.contains('/') {
                                     return None;
                                 }
-                                Some(Ok(entry_of(dir.join(name).ok()?, &file.attrs)))
+                                Some(Ok(entry_of(dir.join(name).ok()?, attrs)))
                             })
                             .collect(),
                         Ok(None) => return None,
                         Err(No::Lost(error)) => {
                             return Some((vec![Err(error.or_path(&dir))], None));
                         }
-                        Err(No::Said(StatusCode::PermissionDenied)) => {
+                        Err(No::Said(StatusCode::PermissionDenied) | No::Told(Cause::Denied)) => {
                             let error = Error::permission(
                                 "the computer does not let this account list this folder",
                             );
                             return Some((vec![Err(error.with_path(&dir))], None));
                         }
-                        Err(No::Said(_)) => {
+                        Err(No::Said(_) | No::Told(_)) => {
                             let error = unexplained("list this folder").with_path(&dir);
                             return Some((vec![Err(error)], None));
                         }
@@ -897,7 +918,11 @@ impl Store for SshStore {
     }
 
     async fn walk(&self, dir: &RelPath) -> Result<EntryStream> {
-        crate::walk_by_listing(Arc::new(self.clone()), dir).await
+        let files = self.sessions.files().await?;
+        if !matches!(files, Files::Shell(_)) {
+            return crate::walk_by_listing(Arc::new(self.clone()), dir).await;
+        }
+        self.walk_at_once(&files, dir).await
     }
 
     async fn stat(&self, path: &RelPath) -> Result<Entry> {
@@ -954,6 +979,10 @@ impl Store for SshStore {
         };
         let atomic = self.abilities().has(Ability::AtomicWrites);
         let files = self.sessions.files().await?;
+        if options.modified.is_some() {
+            // Asked again: only now is it certain what the computer can do.
+            self.lacks(Ability::SetModified, "set a modified time", path)?;
+        }
         let old = match self.find(&files, path).await? {
             Found::There(attrs) => {
                 if only_if_absent {
@@ -986,13 +1015,20 @@ impl Store for SshStore {
             .map(|mode| mode & 0o777);
         let wire = self.temp_for(&files, path)?;
         let mut temp = Temp {
-            files: Arc::clone(&files),
+            files: files.clone(),
             wire: Some(wire.clone()),
         };
         let expected = options.expected_size;
+        let size = expected.or(body.size());
         let body = counted(body.into_stream(), expected, path.clone());
         let written = files
-            .write_new(&wire, Box::pin(body), mode, options.modified.map(seconds))
+            .write_new(
+                &wire,
+                Box::pin(body),
+                mode,
+                options.modified.map(seconds),
+                size,
+            )
             .await;
         let attrs = match written {
             Ok(attrs) => attrs,
@@ -1072,7 +1108,7 @@ impl Store for SshStore {
             while let Ok(Some(names)) = listing.next().await {
                 if names
                     .iter()
-                    .any(|file| !matches!(file.filename.as_bytes(), b"." | b".."))
+                    .any(|(name, _)| !matches!(name.as_slice(), b"." | b".."))
                 {
                     return Err(conflict(
                         "the folder is not empty",
@@ -1133,12 +1169,12 @@ impl Store for SshStore {
             let other = files.room(&self.wire(&files, &parents.1)).await;
             let apart = match (one, other) {
                 // Some disks have no number of their own.
-                (Ok(one), Ok(other)) => one.fs_id != other.fs_id || one.fs_id == 0,
+                (Ok(one), Ok(other)) => one.disk != other.disk || one.disk.is_none(),
                 // The computer does not tell its disks apart, and nothing
                 // else is known to be in the way. A copy is the way around
                 // in any case, and harmless where it fails too.
-                (Err(No::Said(_)), _) | (_, Err(No::Said(_))) => true,
                 (Err(No::Lost(error)), _) | (_, Err(No::Lost(error))) => return Err(error),
+                (Err(_), _) | (_, Err(_)) => true,
             };
             if apart {
                 return Err(Error::unsupported("the place is on another disk")
@@ -1164,7 +1200,7 @@ impl Store for SshStore {
         }
         let wire = self.temp_for(&files, to)?;
         let mut temp = Temp {
-            files: Arc::clone(&files),
+            files: files.clone(),
             wire: Some(wire.clone()),
         };
         let needs = source.size.unwrap_or(0).max(1);
@@ -1198,6 +1234,7 @@ impl Store for SshStore {
         let modified = seconds(time);
         let wire = self.wire(&files, path);
         // Both times are sent together; the other one stays as it was.
+        self.lacks(Ability::SetModified, "set a modified time", path)?;
         let accessed = attrs.atime.unwrap_or(modified);
         if let Err(no) = files.set_times(&wire, accessed, modified).await {
             return Err(self.why(&files, no, path, "set the time of this", 0).await);
@@ -1219,14 +1256,7 @@ impl Store for SshStore {
         let files = self.sessions.files().await?;
         self.lacks(Ability::Usage, "report usage", &root)?;
         match files.room(&self.wire(&files, &root)).await {
-            Ok(room) => {
-                let bytes = |blocks: u64| blocks.saturating_mul(room.fragment_size);
-                Ok(Usage::new(
-                    Some(bytes(room.blocks.saturating_sub(room.blocks_free))),
-                    Some(bytes(room.blocks_avail)),
-                    Some(bytes(room.blocks)),
-                ))
-            }
+            Ok(room) => Ok(Usage::new(Some(room.used), Some(room.free), Some(room.all))),
             Err(no) => Err(self.why(&files, no, &root, "say how full it is", 0).await),
         }
     }
@@ -1252,8 +1282,71 @@ impl Store for SshStore {
 }
 
 impl SshStore {
+    /// Everything below a folder, as the computer finds it by itself.
+    async fn walk_at_once(&self, files: &Files, dir: &RelPath) -> Result<EntryStream> {
+        let attrs = self.there(files, dir).await?;
+        match kind_of(&attrs) {
+            EntryKind::Folder => {}
+            EntryKind::Link => return Err(is_a_link(dir)),
+            _ => {
+                return Err(conflict(
+                    "a file is there, not a folder",
+                    Reason::NotAFolder,
+                    dir,
+                ));
+            }
+        }
+        let doing = "list this folder";
+        let Some(walking) = files.walk(&self.wire(files, dir)).await else {
+            return crate::walk_by_listing(Arc::new(self.clone()), dir).await;
+        };
+        let walking = match walking {
+            Ok(walking) => walking,
+            Err(no) => return Err(self.why(files, no, dir, doing, 0).await),
+        };
+        let batches = futures_util::stream::unfold(Some(walking), {
+            let dir = dir.clone();
+            move |walking| {
+                let dir = dir.clone();
+                async move {
+                    let mut walking = walking?;
+                    let found = match walking.next().await {
+                        Ok(Some(found)) => found,
+                        Ok(None) => return None,
+                        Err(no) => {
+                            let error = match no {
+                                No::Lost(error) => error.or_path(&dir),
+                                No::Told(cause) => cause.error(doing).with_path(&dir),
+                                No::Said(_) => unexplained(doing).with_path(&dir),
+                            };
+                            return Some((vec![Err(error)], None));
+                        }
+                    };
+                    let batch: Vec<Result<Entry>> = found
+                        .iter()
+                        .filter_map(|(path, attrs)| {
+                            // Below a name that is not UTF-8 nothing has a
+                            // path here either.
+                            let mut place = dir.clone();
+                            for name in std::str::from_utf8(path).ok()?.split('/') {
+                                place = place.join(name).ok()?;
+                            }
+                            Some(Ok(entry_of(place, attrs)))
+                        })
+                        .collect();
+                    Some((batch, Some(walking)))
+                }
+            }
+        });
+        let mut batches = Box::pin(batches.fuse());
+        // The first is waited for here, where it may take its time.
+        let first = batches.next().await;
+        let all = futures_util::stream::iter(first).chain(batches);
+        Ok(Box::pin(all.flat_map(futures_util::stream::iter)))
+    }
+
     /// Whether a folder lists exactly this name.
-    async fn is_listed(&self, files: &Arc<Files>, path: &RelPath) -> Result<bool> {
+    async fn is_listed(&self, files: &Files, path: &RelPath) -> Result<bool> {
         let parent = path.parent().unwrap_or_else(RelPath::root);
         let wire = self.wire(files, &parent);
         let doing = "list this folder";
@@ -1264,10 +1357,7 @@ impl SshStore {
         loop {
             match listing.next().await {
                 Ok(Some(names)) => {
-                    if names
-                        .iter()
-                        .any(|file| file.filename.as_bytes() == path.name().as_bytes())
-                    {
+                    if names.iter().any(|(name, _)| name == path.name().as_bytes()) {
                         return Ok(true);
                     }
                 }
@@ -1281,12 +1371,12 @@ impl SshStore {
     /// step where there is one, otherwise by way of another name.
     async fn change_case(
         &self,
-        files: &Arc<Files>,
+        files: &Files,
         old: &str,
         new: &str,
         to: &RelPath,
     ) -> files::Answer<()> {
-        if files.facts().replaces() {
+        if files.changes_case() {
             return files.replace(old, new).await;
         }
         let parent = to.parent().unwrap_or_else(RelPath::root);
@@ -1297,7 +1387,7 @@ impl SshStore {
         let between = self.wire(files, &between);
         files.rename(old, &between).await?;
         let moved = files.rename(&between, new).await;
-        if matches!(moved, Err(No::Said(_))) {
+        if matches!(moved, Err(No::Said(_) | No::Told(_))) {
             let _ = files.rename(&between, old).await;
         }
         moved

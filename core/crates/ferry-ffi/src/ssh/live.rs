@@ -52,6 +52,7 @@ fn computer(test: &str, port: &str) -> Option<(SshSettings, String)> {
         host_key: Some(key.key),
         folder: None,
         terminal: SshTerminal::Plain,
+        files: None,
     };
     Some((settings, password))
 }
@@ -127,6 +128,7 @@ fn files_and_a_terminal_share_one_connection() {
                 "Computer's key",
                 "Signed in as",
                 "Terminal",
+                "Files",
                 "Listing"
             ]
         );
@@ -712,6 +714,7 @@ fn where_paths_begin_stays_while_a_sync_uses_it() {
         host_key: None,
         folder: None,
         terminal: SshTerminal::Plain,
+        files: None,
     };
     runtime::block_on(async {
         let saved = core.add_connection(draft(&ssh, "x")).await?;
@@ -753,6 +756,73 @@ fn where_paths_begin_stays_while_a_sync_uses_it() {
         renamed.user = "bob".into();
         core.update_connection(saved.id, draft(&renamed, "x"))
             .await?;
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+/// The first way to the files that works is taken by itself, and told.
+#[test]
+fn the_way_to_the_files_is_told() {
+    for (port, way, code, words) in [
+        ("FERRY_TEST_SSH_PORT", SshFiles::Sftp, "sftp", "over SFTP"),
+        (
+            "FERRY_TEST_SSH_PROGRAM_PORT",
+            SshFiles::SftpProgram,
+            "sftp-program",
+            "which Ferry starts",
+        ),
+        (
+            "FERRY_TEST_SSH_GNU_PORT",
+            SshFiles::Commands,
+            "commands",
+            "own commands",
+        ),
+    ] {
+        let Some((ssh, password)) = computer("the_way_to_the_files_is_told", port) else {
+            return;
+        };
+        let (core, _dir) = started();
+        runtime::block_on(async {
+            let tried = core
+                .test_connection_draft(draft(&ssh, &password))?
+                .wait()
+                .await?;
+            assert!(tried.ok && said(&tried).contains(words), "{tried:?}");
+            let saved = core.add_connection(draft(&ssh, &password)).await?;
+            let found = core.ssh_files(saved.id).await?;
+            assert_eq!(found, way);
+            assert_eq!(ssh_files_code(found), code);
+            let top = core.add_location(location(saved.id, "")).await?;
+            core.list(top.id, String::new(), ListRequest::default())
+                .await?;
+            assert!(core.terminal_support(saved.id).await?.shell);
+            Ok::<_, FerryError>(())
+        })
+        .unwrap();
+    }
+}
+
+/// Without any way the terminal is all there is, and that is said.
+#[test]
+fn a_computer_with_no_way_to_its_files_has_a_terminal() {
+    let Some((ssh, password)) = computer(
+        "a_computer_with_no_way_to_its_files_has_a_terminal",
+        "FERRY_TEST_SSH_NOFILES_PORT",
+    ) else {
+        return;
+    };
+    let (core, _dir) = started();
+    runtime::block_on(async {
+        let tried = core
+            .test_connection_draft(draft(&ssh, &password))?
+            .wait()
+            .await?;
+        assert_eq!(tried.failure.unwrap().detail().code, "store.ssh.no-files");
+        let saved = core.add_connection(draft(&ssh, &password)).await?;
+        let error = core.ssh_files(saved.id).await.unwrap_err();
+        assert_eq!(error.detail().code, "store.ssh.no-files");
+        assert!(core.terminal_support(saved.id).await?.shell);
         Ok::<_, FerryError>(())
     })
     .unwrap();

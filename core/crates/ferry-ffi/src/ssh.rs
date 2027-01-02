@@ -23,6 +23,7 @@ use crate::runtime;
 
 #[cfg(feature = "ssh")]
 mod carry;
+pub(crate) mod files;
 #[cfg(feature = "ssh")]
 mod mosh;
 #[cfg(feature = "ssh")]
@@ -119,8 +120,104 @@ pub struct SshSettings {
     #[uniffi(default = None)]
     pub folder: Option<String>,
     /// What carries a terminal.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known_terminal")]
     pub terminal: SshTerminal,
+    /// How the files are reached, once that was found. Ferry keeps it by
+    /// itself: what a draft for a saved connection has here is not looked
+    /// at. SFTP and the other two may show other folders under the same
+    /// path, so a change between them waits for
+    /// [`Core::accept_ssh_files`].
+    #[serde(default, deserialize_with = "known_files")]
+    #[uniffi(default = None)]
+    pub files: Option<SshFiles>,
+}
+
+/// How Ferry reaches the files of a computer over SSH (SPEC §8.12): the
+/// first way that works, found by itself and then kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum SshFiles {
+    /// Its SFTP server. Code `sftp`.
+    Sftp,
+    /// Its SFTP server, which is installed and not offered: Ferry starts it.
+    /// Code `sftp-program`.
+    SftpProgram,
+    /// Its own commands, such as `ls`, `mv` and `scp`. Code `commands`.
+    Commands,
+    /// One that a later version of Ferry wrote, read from a backup. Where a
+    /// sync remembers files over it, a person is asked as for
+    /// `store.ssh.files-another-way`. [`Core::ssh_files`] never answers it.
+    /// Code `unknown`.
+    Unknown,
+}
+
+/// Reads a setting that a later version of Ferry may have written: a value
+/// this one does not know is no reason to lose the connection.
+fn known_or<'de, T, D>(unknown: T, from: D) -> Result<T, D::Error>
+where
+    T: serde::de::DeserializeOwned,
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).unwrap_or(unknown))
+}
+
+fn known_terminal<'de, D: serde::Deserializer<'de>>(from: D) -> Result<SshTerminal, D::Error> {
+    known_or(SshTerminal::Automatic, from)
+}
+
+fn known_files<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<SshFiles>, D::Error> {
+    known_or(Some(SshFiles::Unknown), from)
+}
+
+#[cfg(feature = "ssh")]
+impl SshFiles {
+    pub(crate) const fn words(self) -> &'static str {
+        match self {
+            Self::Sftp => "over SFTP",
+            Self::SftpProgram => "over SFTP, which Ferry starts on the computer",
+            Self::Commands => "with the computer's own commands, as it has no SFTP",
+            Self::Unknown => "in a way that this version of Ferry does not know",
+        }
+    }
+}
+
+/// The stable code of a way to the files, for a log or a report.
+#[must_use]
+#[uniffi::export]
+pub fn ssh_files_code(way: SshFiles) -> String {
+    match way {
+        SshFiles::Sftp => "sftp",
+        SshFiles::SftpProgram => "sftp-program",
+        SshFiles::Commands => "commands",
+        SshFiles::Unknown => "unknown",
+    }
+    .to_owned()
+}
+
+#[cfg(feature = "ssh")]
+impl From<ferry_store::backend::ssh::FilesWay> for SshFiles {
+    fn from(way: ferry_store::backend::ssh::FilesWay) -> Self {
+        use ferry_store::backend::ssh::FilesWay;
+        match way {
+            FilesWay::SftpProgram => Self::SftpProgram,
+            FilesWay::Commands => Self::Commands,
+            FilesWay::Unknown => Self::Unknown,
+            _ => Self::Sftp,
+        }
+    }
+}
+
+#[cfg(feature = "ssh")]
+impl From<SshFiles> for ferry_store::backend::ssh::FilesWay {
+    fn from(way: SshFiles) -> Self {
+        match way {
+            SshFiles::Sftp => Self::Sftp,
+            SshFiles::SftpProgram => Self::SftpProgram,
+            SshFiles::Commands => Self::Commands,
+            SshFiles::Unknown => Self::Unknown,
+        }
+    }
 }
 
 /// The key a computer shows to prove which one it is.
@@ -316,6 +413,47 @@ mod library {
 
 #[uniffi::export]
 impl Core {
+    /// How the files of this connection's computer are reached, for the
+    /// connection's details. Signs in if nothing has yet.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported`, code `store.ssh.no-files`, when there is no way, and
+    /// code `connection.terminal.unsupported` for a connection that is not
+    /// over SSH; otherwise as using the connection fails.
+    pub async fn ssh_files(&self, connection_id: i64) -> Result<SshFiles, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            shared.ssh_settings_of(connection_id)?;
+            shared.ssh_files(connection_id).await
+        })
+        .await
+    }
+
+    /// A person's answer to `store.ssh.files-another-way`, and to
+    /// `store.ssh.files-failed` when it lasts: the computer no longer gives
+    /// its files in the way the connection knows, and from now on the one
+    /// that works is used. Returns which that is.
+    ///
+    /// The other way may show other folders under the same paths. So this is
+    /// a connection led elsewhere (SPEC §6.19): runs under way end, and each
+    /// sync on it begins with a first run, which deletes nothing, shows its
+    /// plan and waits. When the known way works after all nothing changes.
+    ///
+    /// # Errors
+    ///
+    /// As [`ssh_files`](Self::ssh_files).
+    pub async fn accept_ssh_files(&self, connection_id: i64) -> Result<SshFiles, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            shared.ssh_settings_of(connection_id)?;
+            shared.accept_ssh_files(connection_id).await
+        })
+        .await
+    }
+
     /// What a terminal on this connection's computer can be. Signs in if
     /// nothing has yet; what was found is remembered until the connection is
     /// lost.
@@ -371,6 +509,16 @@ impl Core {
 
 #[cfg(feature = "ssh")]
 impl crate::core::Shared {
+    async fn ssh_files(&self, connection_id: i64) -> Result<SshFiles, FerryError> {
+        let asked = async {
+            let server = self.ssh_server_of(connection_id).await?;
+            Ok(server.files_way().await?.into())
+        };
+        asked
+            .await
+            .inspect_err(|error| self.note_failure(connection_id, error))
+    }
+
     async fn terminal_support(&self, connection_id: i64) -> Result<TerminalSupport, FerryError> {
         let asked = async {
             let server = self.ssh_server_of(connection_id).await?;
@@ -405,6 +553,10 @@ impl crate::core::Shared {
 
 #[cfg(not(feature = "ssh"))]
 impl crate::core::Shared {
+    async fn ssh_files(&self, _connection: i64) -> Result<SshFiles, FerryError> {
+        Err(crate::backends::not_built(WHAT))
+    }
+
     async fn terminal_support(&self, _connection: i64) -> Result<TerminalSupport, FerryError> {
         Err(crate::backends::not_built(WHAT))
     }
@@ -454,9 +606,18 @@ mod tests {
         // As builds up to 0.13.0 wrote it: a switch for mosh, off.
         let old = r#"{"host":"pi.local","user":"ann","mosh":false}"#;
         assert_eq!(serde_json::from_str::<SshSettings>(old).unwrap(), ssh);
+        assert_eq!(ssh.files, None);
         let text = serde_json::to_string(&ssh).unwrap();
         assert_eq!(serde_json::from_str::<SshSettings>(&text).unwrap(), ssh);
         assert_eq!(ConnectionSettings::Ssh { ssh }.kind(), ConnectionKind::Ssh);
+        // And as a later one may write it.
+        let later =
+            r#"{"host":"pi.local","user":"ann","terminal":"carrier-pigeon","files":{"by":"post"}}"#;
+        let ssh: SshSettings = serde_json::from_str(later).unwrap();
+        assert_eq!(ssh.terminal, SshTerminal::Automatic);
+        assert_eq!(ssh.files, Some(SshFiles::Unknown));
+        let text = serde_json::to_string(&ssh).unwrap();
+        assert_eq!(serde_json::from_str::<SshSettings>(&text).unwrap(), ssh);
     }
 
     #[test]

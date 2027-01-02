@@ -255,8 +255,7 @@ async fn a_sync_with(host: &str, port: u16, what: &str) {
     remove_tree(&top, &scratch).await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_sync_with_a_computer_over_ssh() {
+async fn a_sync_over(name: &str, what: &str) {
     let Some(host) = optional("FERRY_TEST_SSH_HOST") else {
         eprintln!(
             "\n*** SKIPPED: FERRY_TEST_SSH_HOST is not set, so this test proved nothing. Run \
@@ -264,12 +263,150 @@ async fn a_sync_with_a_computer_over_ssh() {
         );
         return;
     };
+    let port = optional(name).unwrap().parse().unwrap();
+    a_sync_with(&host, port, what).await;
+}
+
+/// One test for each computer. They share nothing and run at once: most of
+/// the time goes into waiting for the line that was cut.
+macro_rules! syncs {
+    ($($test:ident: $name:literal, $what:literal;)*) => {$(
+        #[tokio::test(flavor = "multi_thread")]
+        async fn $test() {
+            a_sync_over($name, $what).await;
+        }
+    )*};
+}
+
+syncs! {
+    a_sync_with_openssh: "FERRY_TEST_SSH_PORT", "OpenSSH";
+    a_sync_without_its_additions: "FERRY_TEST_SSH_PLAIN_PORT", "without its additions";
+    a_sync_with_dropbear: "FERRY_TEST_SSH_DROPBEAR_PORT", "Dropbear";
+    a_sync_with_a_file_server_that_ferry_starts:
+        "FERRY_TEST_SSH_PROGRAM_PORT", "its file server started";
+    a_sync_without_sftp: "FERRY_TEST_SSH_GNU_PORT", "no SFTP, GNU's commands and scp";
+    a_sync_with_busybox: "FERRY_TEST_SSH_BUSYBOX_PORT", "no SFTP, BusyBox and scp";
+    a_sync_with_no_more_than_a_router_has:
+        "FERRY_TEST_SSH_BARE_PORT", "no SFTP, BusyBox, no scp, no stat";
+}
+
+/// Without SFTP: a first run keeps what is on both sides, and a disk that
+/// fills up spoils nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_run_and_a_full_disk_lose_nothing() {
+    let Some(host) = optional("FERRY_TEST_SSH_HOST") else {
+        eprintln!(
+            "\n*** SKIPPED: FERRY_TEST_SSH_HOST is not set, so this test proved nothing. ***\n"
+        );
+        return;
+    };
     for (name, what) in [
-        ("FERRY_TEST_SSH_PORT", "OpenSSH"),
-        ("FERRY_TEST_SSH_PLAIN_PORT", "without its additions"),
-        ("FERRY_TEST_SSH_DROPBEAR_PORT", "Dropbear"),
+        ("FERRY_TEST_SSH_GNU_PORT", "GNU's commands and scp"),
+        ("FERRY_TEST_SSH_BUSYBOX_PORT", "BusyBox and scp"),
+        ("FERRY_TEST_SSH_BARE_PORT", "BusyBox, no scp, no stat"),
     ] {
         let port = optional(name).unwrap().parse().unwrap();
-        a_sync_with(&host, port, what).await;
+        let key = ssh::host_key(&host, port, Duration::from_secs(10))
+            .await
+            .unwrap()
+            .key;
+        let user = optional("FERRY_TEST_SSH_USER").unwrap();
+        let password = optional("FERRY_TEST_SSH_PASSWORD").unwrap();
+        let config = SshConfig::new(&host, user, SshCredentials::password(password));
+        let server = SshServer::new(config.with_port(port).with_host_key(key)).unwrap();
+        let small = RelPath::new("disks/small").unwrap();
+        let top = server.store_at(small.clone());
+        for left in top.list_all(&RelPath::root()).await.unwrap() {
+            remove_tree(&top, &left.path).await.unwrap();
+        }
+        let computer = layer::stack(Arc::new(top.clone()), &LayerConfig::default());
+        let path = |text: &str| RelPath::new(text).unwrap();
+        computer.create_dir(&path("folder")).await.unwrap();
+        for (name, body) in [
+            ("only there", "there"),
+            ("folder/both", "there"),
+            ("same", "s"),
+        ] {
+            computer
+                .write_bytes(&path(name), body.into())
+                .await
+                .unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        for (name, body) in [
+            ("only here", "here"),
+            ("folder/both", "here!"),
+            ("same", "s"),
+        ] {
+            std::fs::write(dir.path().join(name), body).unwrap();
+        }
+        let hub: Arc<dyn Store> = Arc::new(DeviceStore::new(dir.path()));
+        let db = Db::open_in_memory().unwrap();
+        let place = |name: &str, path: &str| {
+            db.create_location(&LocationSpec::device(name, path), 1)
+                .unwrap()
+                .id
+        };
+        let (here, there) = (
+            place("Here", &dir.path().to_string_lossy()),
+            place("There", "/there"),
+        );
+        let stores = Real(HashMap::from([
+            (here, hub.clone()),
+            (there, computer.clone()),
+        ]));
+        let engine = Engine::new(db.clone(), Arc::new(stores), EngineConfig::default());
+        let mut spec = SyncSpec::new("Test", here, SyncMode::TwoWay);
+        spec.conditions = Some(serde_json::json!({ "wifi_only": false }));
+        let sync = engine.create_sync(&spec, &[there]).unwrap().sync.id;
+        let options = || RunOptions::manual().approve_everything();
+
+        let first = engine.run(sync, options()).await.unwrap();
+        assert_eq!(first.run.result, Some(RunResult::Done), "{what}: {first:?}");
+        // Two different files of one name are for a person to decide, and
+        // stay as they are until then.
+        let sides = async || {
+            let mut sides = [everything(&*hub).await, everything(&*computer).await];
+            let both = sides.each_mut().map(|side| side.remove("folder/both"));
+            assert_eq!(both, [Some(b"here!".to_vec()), Some(b"there".to_vec())]);
+            sides
+        };
+        let [ours, theirs] = sides().await;
+        same(&ours, &theirs);
+        assert_eq!(ours["only there"], b"there", "{what}");
+        assert_eq!(theirs["only here"], b"here", "{what}");
+        assert_eq!(ours.len(), 3, "{what}: {:?}", ours.keys());
+
+        // 20 MB do not fit on 8.
+        std::fs::write(dir.path().join("same"), vec![7; 20 * 1024 * 1024]).unwrap();
+        std::fs::write(dir.path().join("a new one"), vec![7; 20 * 1024 * 1024]).unwrap();
+        let full = engine.run(sync, options()).await.unwrap();
+        assert_ne!(full.run.result, Some(RunResult::Done), "{what}: {full:?}");
+        eprintln!("{what}: on a full disk the run ended {:?}", full.run.result);
+        let [here_now, there_now] = sides().await;
+        assert_eq!(there_now["same"], b"s", "{what}: the old file is whole");
+        assert!(!there_now.contains_key("a new one"), "{what}");
+        assert_eq!(there_now.len(), 3, "{what}");
+        assert_eq!(here_now["same"].len(), 20 * 1024 * 1024, "{what}");
+
+        // With room again it goes on.
+        std::fs::write(dir.path().join("same"), "fits").unwrap();
+        std::fs::write(dir.path().join("a new one"), "too").unwrap();
+        let again = engine.run(sync, options()).await.unwrap();
+        assert_eq!(again.run.result, Some(RunResult::Done), "{what}: {again:?}");
+        let [ours, theirs] = sides().await;
+        same(&ours, &theirs);
+        let left = server
+            .run_in(Some(&small), "ls -a | grep tmp-")
+            .await
+            .unwrap();
+        assert!(
+            left.unwrap().stdout.is_empty(),
+            "{what}: nothing half-written is left"
+        );
+        for left in top.list_all(&RelPath::root()).await.unwrap() {
+            remove_tree(&top, &left.path).await.unwrap();
+        }
     }
 }

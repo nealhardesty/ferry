@@ -1019,6 +1019,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "russh",
  "scrypt",
  "serde",
  "serde_json",

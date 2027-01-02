@@ -903,6 +903,29 @@ async fn timeout_lets_a_long_call_run_while_the_store_says_it_moves() {
     still_moving();
 }
 
+/// After the last byte a store may have long to do with what it was given.
+#[cfg(feature = "ssh")]
+#[tokio::test(start_paused = true)]
+async fn timeout_hears_it_in_a_write_too() {
+    let store = timing(&SimStore::new());
+    let slow = Body::from_stream(stream::unfold(0, |i| async move {
+        if i == 1 {
+            for _ in 0..10 {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                still_moving();
+            }
+            return None;
+        }
+        Some((Ok(Bytes::from("all of it")), i + 1))
+    }));
+    let started = Instant::now();
+    store
+        .write(&p("big"), slow, WriteOptions::new())
+        .await
+        .unwrap();
+    assert_eq!(started.elapsed(), Duration::from_secs(200));
+}
+
 #[tokio::test(start_paused = true)]
 async fn timeout_fails_a_write_that_stalls() {
     let sim = SimStore::new();

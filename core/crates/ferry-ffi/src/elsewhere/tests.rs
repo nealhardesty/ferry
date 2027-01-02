@@ -254,6 +254,7 @@ fn ssh() -> SshSettings {
         host_key: None,
         folder: None,
         terminal: crate::ssh::SshTerminal::Automatic,
+        files: None,
     }
 }
 

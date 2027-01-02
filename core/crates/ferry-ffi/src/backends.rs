@@ -414,8 +414,19 @@ pub(crate) fn ssh_server(
     ssh: &crate::ssh::SshSettings,
     secret: Option<Zeroizing<String>>,
 ) -> Result<ferry_store::backend::ssh::SshServer, FerryError> {
+    Ok(ferry_store::backend::ssh::SshServer::new(ssh_config(
+        ssh, secret,
+    )?)?)
+}
+
+/// What such a computer is reached with.
+#[cfg(feature = "ssh")]
+pub(crate) fn ssh_config(
+    ssh: &crate::ssh::SshSettings,
+    secret: Option<Zeroizing<String>>,
+) -> Result<ferry_store::backend::ssh::SshConfig, FerryError> {
     use crate::ssh::SshSignIn;
-    use ferry_store::backend::ssh::{SshConfig, SshCredentials, SshServer};
+    use ferry_store::backend::ssh::{SshConfig, SshCredentials};
 
     let credentials = match (ssh.sign_in, secret) {
         (SshSignIn::Password, Some(password)) => SshCredentials::password(password.as_str()),
@@ -448,7 +459,10 @@ pub(crate) fn ssh_server(
     if let Some(folder) = &ssh.folder {
         config = config.with_folder(folder.as_str());
     }
-    Ok(SshServer::new(config)?)
+    if let Some(way) = ssh.files {
+        config = config.with_files_way(way.into());
+    }
+    Ok(config)
 }
 
 /// What a location at `root` on a computer opens as.

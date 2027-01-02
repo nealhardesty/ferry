@@ -151,6 +151,7 @@ impl Bench {
             host_key: Some(key.key),
             folder: None,
             terminal,
+            files: None,
         };
         let password = std::env::var("FERRY_TEST_SSH_PASSWORD").unwrap();
         let id = core
