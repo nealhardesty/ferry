@@ -298,12 +298,23 @@ pub(super) enum Summing {
     Sha256,
 }
 
+/// How the files that are found reach the program that looks at them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hands {
+    /// `find` hands many to one program.
+    Many,
+    /// `find` says it does and starts one for each file (OpenWrt), and
+    /// `xargs` hands over many.
+    Piped,
+    /// One for each file.
+    One,
+}
+
 /// What this computer's programs can do.
 #[derive(Clone, Debug)]
 pub(super) struct Tools {
     pub(super) style: Style,
-    /// `find` hands many files to one program.
-    pub(super) find_many: bool,
+    pub(super) hands: Hands,
     pub(super) touch: Option<Touch>,
     /// The switches with which `mv` leaves an existing name alone.
     pub(super) move_new: &'static str,
@@ -321,14 +332,15 @@ pub(super) struct Tools {
 /// The questions, in the order [`Tools::read`] has the answers. None of
 /// them changes anything: nothing is at `/nonexistent`, and `touch -c` makes
 /// nothing.
-pub(super) const QUESTIONS: [&str; 16] = [
+pub(super) const QUESTIONS: [&str; 17] = [
     "f_out stat -c '%f %s %Y %X' /",
     "f_out stat -f '%p %z %m %a' /",
     "f_out ls -lnd --full-time /",
     "f_out ls -lnde /",
     "f_out ls -lnd /",
     "f_out find / -prune",
-    "f_out find / -prune -exec echo several {} +",
+    "f_out find / /. -prune -exec echo several {} +",
+    "find / /. -prune -print0 2>/dev/null | xargs -0 echo several 2>/dev/null",
     "f_run touch -c -d @86400 /nonexistent/x",
     "f_run touch -c -t 197001020000.00 /nonexistent/x",
     "f_run mv -nT /nonexistent/a /nonexistent/b",
@@ -361,6 +373,7 @@ impl Tools {
             ls,
             find,
             many,
+            piped,
             by_seconds,
             by_calendar,
             keep_exact,
@@ -405,7 +418,13 @@ impl Tools {
         let sums = String::from_utf8_lossy(sums.out);
         Some(Self {
             style,
-            find_many: many.status == 0 && many.out.starts_with(b"several /"),
+            hands: if many.out == b"several / /.\n" {
+                Hands::Many
+            } else if piped.out == b"several / /.\n" {
+                Hands::Piped
+            } else {
+                Hands::One
+            },
             touch: if by_seconds.status == 0 {
                 Some(Touch::Seconds)
             } else if by_calendar.status == 0 {

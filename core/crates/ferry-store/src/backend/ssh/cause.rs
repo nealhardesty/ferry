@@ -69,7 +69,12 @@ impl Cause {
     /// The reason a message ends with. A name in front of it may hold any
     /// text, so only the end counts.
     pub(super) fn of(text: &str) -> Self {
-        let said = text.trim_end().trim_end_matches(['.', '\'', '"']);
+        // The programs written in Rust add a number (Ubuntu 25.10).
+        let said = match text.trim_end().rsplit_once(" (os error ") {
+            Some((said, number)) if number.ends_with(')') => said,
+            _ => text.trim_end(),
+        };
+        let said = said.trim_end_matches(['.', '\'', '"']);
         TEXTS
             .iter()
             .find(|(words, _)| said.ends_with(words))
@@ -168,6 +173,10 @@ mod tests {
             (
                 "mv: cannot move 'a' to 'b': Device or resource busy",
                 Cause::Busy,
+            ),
+            (
+                "stat: cannot stat '/a': No such file or directory (os error 2)",
+                Cause::Missing,
             ),
             ("Killed", Cause::Unknown),
             ("", Cause::Unknown),

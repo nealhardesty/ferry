@@ -14,7 +14,7 @@
 
 use std::fmt::Write as _;
 
-use super::tools::{Style, Summing, Tools};
+use super::tools::{Hands, Style, Summing, Tools};
 use crate::backend::ssh::quote::{self, word};
 
 /// What every shell is told first: to speak plain English and universal
@@ -133,30 +133,24 @@ pub(super) fn functions(tools: &Tools) -> String {
 /// `find` does not say everywhere that a program it started failed
 /// (BusyBox), so each batch answers for itself. A file that is gone by the
 /// time it is looked at is none; anything else that fails is said (`x`).
+/// `xargs` with nothing to hand over starts its program all the same.
 fn listing(style: Style) -> String {
-    // stat ends each name with a slash: the one of the BSDs adds a line
-    // break only to a name that has none at its end.
-    let whole = match style {
-        Style::StatF => "w() { stat -f \"${m}f%p %z %m %a %N/\" \"$@\"; }".to_owned(),
-        Style::StatC => "w() { stat -c \"${m}f%f %s %Y %X %n/\" \"$@\"; }".to_owned(),
-        _ => format!(
-            "w() {{ {} \"$@\"; }}\n\
-             printf \"${{m}}p%s\\n\" \"$@\"; printf '%sl\\n' \"$m\"",
-            style.command()
-        ),
-    };
+    // The shell prints the names, and the program only what the files are.
+    // That of uutils would change a name that is not UTF-8, and that of the
+    // BSDs leaves out the last line break after one that ends in one.
     let one = style.command();
     format!(
         "m=$0\n\
-         {whole}\n\
-         {{ w \"$@\" 2>/dev/null; s=$?; }}\n\
+         [ \"$#\" -gt 0 ] || exit 0\n\
+         printf \"${{m}}p%s\\n\" \"$@\"; printf '%sl\\n' \"$m\"\n\
+         {{ {one} \"$@\" 2>/dev/null; s=$?; }}\n\
          if [ \"$s\" -eq 0 ]; then printf '%sb%s\\n' \"$m\" \"$#\"; exit 0; fi\n\
          printf '%sr\\n' \"$m\"; n=0\n\
          for f do\n\
          if o=$({one} \"$f\" 2>&1); then\n\
          printf '%sp%s\\n%so%s\\n' \"$m\" \"$f\" \"$m\" \"$o\"; n=$((n+1))\n\
          else case $o in\n\
-         *'No such file or directory') ;;\n\
+         *'No such file or directory'|*'No such file or directory (os error 2)') ;;\n\
          *) printf '%sx%s\\n' \"$m\" \"$o\" ;;\n\
          esac; fi\n\
          done\n\
@@ -166,15 +160,26 @@ fn listing(style: Style) -> String {
 
 /// Lists a folder, or everything below it. `folder` has no slash at its end.
 pub(super) fn list(tools: &Tools, folder: &str, deep: bool) -> String {
-    let (prune, end) = (
-        if deep { "" } else { "-prune " },
-        if tools.find_many { "+" } else { "';'" },
-    );
+    let prune = if deep { "" } else { "-prune " };
     let inside = word(&format!("{folder}/."));
     let folder = word(if folder.is_empty() { "/" } else { folder });
+    let found = format!("find \"$d\" ! -name . {prune}");
+    let listed = match tools.hands {
+        Hands::Many => format!("f_out {found}-exec /bin/sh -c \"$L\" \"$M\" {{}} +"),
+        Hands::One => format!("f_out {found}-exec /bin/sh -c \"$L\" \"$M\" {{}} ';'"),
+        // The status of a pipe is that of its end, so find's own stands
+        // behind its messages.
+        Hands::Piped => format!(
+            "f_find() {{ {{ {found}-print0; echo \"=$?\" >&2; }} |\n\
+             xargs -0 /bin/sh -c \"$L\" \"$M\"; }}\n\
+             f_out f_find\n\
+             case $e in *=0) ;; *) s=1 ;; esac\n\
+             e=${{e%=*}}"
+        ),
+    };
     format!(
         "d={inside}\n\
-         f_out find \"$d\" ! -name . {prune}-exec /bin/sh -c \"$L\" \"$M\" {{}} {end}\n\
+         {listed}\n\
          [ -d {folder} ] || {{ s=1; e='No such file or directory'; }}"
     )
 }
@@ -246,8 +251,8 @@ mod tests {
                 drop(input);
                 child.wait().unwrap();
                 assert!(other.exists(), "{shell}, cut at {length}: another file");
-                // Without its last line break it is whole.
-                let whole = length + 1 >= asked.len();
+                // From the closing brace on it is whole.
+                let whole = length > asked.rfind('}').unwrap();
                 assert!(
                     whole || std::path::Path::new(&wanted).exists(),
                     "{shell}, cut at {length}: {}",

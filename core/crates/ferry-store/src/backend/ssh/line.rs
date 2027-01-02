@@ -63,6 +63,11 @@ impl Line {
         Ok(line)
     }
 
+    /// Waits this long from now on.
+    pub(super) fn be_patient(&mut self, patience: Duration) {
+        self.patience = patience;
+    }
+
     /// Sends, and waits while the computer takes nothing, but not for ever.
     pub(super) async fn send(&self, bytes: Bytes) -> Result<()> {
         let Some(write) = &self.write else {

@@ -24,9 +24,9 @@ struct Batches {
     /// How many bytes stand before a name: the folder and its slash.
     before: usize,
     files: Vec<Found>,
-    /// Paths, where `ls` says the rest beside them.
+    /// The paths of the batch that is under way.
     paths: Vec<Vec<u8>>,
-    /// What `ls` printed for all of them at once.
+    /// What the program printed for all of them at once.
     lines: Option<Bytes>,
     ready: Vec<Found>,
     /// Paths whose line cannot be told from another's.
@@ -61,10 +61,6 @@ impl Batches {
         };
         let line = said.strip_suffix(b"\n").unwrap_or(said);
         match letter {
-            b'f' => match self.style.line(line) {
-                Some((attrs, [path @ .., b'/'])) => self.files.push((path.to_vec(), attrs)),
-                _ => self.wrong = Some(Cause::Unknown),
-            },
             b'p' => self.paths.push(line.to_vec()),
             b'l' => self.lines = Some(record.slice(1..)),
             b'o' => match (self.paths.pop(), self.style.first(line)) {
@@ -96,11 +92,32 @@ impl Batches {
         self.ready.append(&mut self.files);
     }
 
+    /// Gives each path what was printed for it, which `stat` does in order.
+    fn match_lines(&mut self) -> usize {
+        if self.style.is_ls() {
+            return self.match_names();
+        }
+        let Some(lines) = self.lines.take() else {
+            return 0;
+        };
+        let mut all = Vec::with_capacity(self.paths.len());
+        for line in lines.split(|&byte| byte == b'\n') {
+            if let Some((attrs, _)) = self.style.line(line) {
+                all.push(attrs);
+            }
+        }
+        // One too few is found out by the count.
+        if all.len() == self.paths.len() {
+            self.files.extend(self.paths.drain(..).zip(all));
+        }
+        0
+    }
+
     /// Gives each path the line `ls` printed for it. `ls` sorts, and some
     /// print a question mark for what they think cannot be shown, so only a
     /// name of plain letters is looked up among the lines. The others are
     /// asked for one by one. Returns how many were put aside.
-    fn match_lines(&mut self) -> usize {
+    fn match_names(&mut self) -> usize {
         let Some(lines) = self.lines.take() else {
             return 0;
         };
@@ -145,9 +162,8 @@ impl Batches {
 
 /// Whether a message says that the folder itself, `…/.`, is gone.
 fn is_the_folder(message: &str) -> bool {
-    let about = message
-        .trim_end()
-        .trim_end_matches("No such file or directory");
+    let message = message.trim_end().trim_end_matches(" (os error 2)");
+    let about = message.trim_end_matches("No such file or directory");
     let about =
         about.trim_end_matches(|sign: char| !sign.is_alphanumeric() && !"./".contains(sign));
     about.is_empty() || about.ends_with("/.")

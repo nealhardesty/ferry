@@ -39,6 +39,7 @@ use super::files::{Answer, Cause, No};
 use super::line::{Heard, Line, MOST_CHATTER, before, find, lost};
 use super::quote::{self, word};
 use super::session::{Facts, FilesWay, Link, Tie};
+use super::ways::to_begin;
 use crate::body::ByteStream;
 use crate::error::{Error, Reason, Result};
 use crate::layer::still_moving;
@@ -238,9 +239,10 @@ impl Shell {
         let manners = script::manners(&mark);
         let channel = link.channel(patience).await?;
         let opening = Bytes::from(manners.clone());
-        let Some(mut first) = start(channel, &mark, opening, patience).await? else {
+        let Some(mut first) = start(channel, &mark, opening, to_begin(config)).await? else {
             return Ok(None);
         };
+        first.line.be_patient(patience);
         // Everything is asked at once, and answered one after another.
         let where_is = format!(
             "b={}\nf_cd() {{ cd \"$b\" && pwd -P; }}\n\

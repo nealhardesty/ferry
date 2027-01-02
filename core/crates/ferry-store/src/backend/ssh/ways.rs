@@ -20,7 +20,14 @@ use super::session::{Facts, FilesWay, Link, Tie};
 use super::shell::{Shell, Walking};
 use crate::body::ByteStream;
 use crate::error::{Reason, Result};
+use crate::layer::still_moving;
 use crate::path::RelPath;
+
+/// How long a command may take to begin. It prints something at once, so
+/// silence means that the computer runs something else.
+pub(super) fn to_begin(config: &SshConfig) -> Duration {
+    config.response_timeout.min(Duration::from_secs(10))
+}
 
 /// The open way to the files. Clones share it.
 #[derive(Clone)]
@@ -78,8 +85,14 @@ impl Files {
             ways.retain(|&way| way != before);
             ways.insert(0, before);
         }
-        let mut silent = None;
+        // A computer that runs something else than what it is asked, such as
+        // a menu, never answers. The ways that run a command are then not
+        // for it. SFTP that hangs is another thing: it may be there.
+        let (mut silent, mut runs) = (None, true);
         for way in ways {
+            if way != FilesWay::Sftp && !runs {
+                continue;
+            }
             let found = match way {
                 FilesWay::Sftp => Sftp::offered(link, config, tie.clone())
                     .await
@@ -98,13 +111,19 @@ impl Files {
                 // long as the computer itself still answers.
                 Err(error) if error.reason() == Some(Reason::Timeout) => {
                     let patience = config.response_timeout.min(Duration::from_secs(5));
-                    if link.channel(patience).await.is_err() {
+                    let Ok(channel) = link.channel(patience).await else {
                         return Err(error);
+                    };
+                    let _ = channel.close().await;
+                    if way == FilesWay::Sftp {
+                        silent = Some(error);
+                    } else {
+                        runs = false;
                     }
-                    silent = Some(error);
                 }
                 Err(error) => return Err(error),
             }
+            still_moving();
         }
         silent.map_or(Ok(None), Err)
     }

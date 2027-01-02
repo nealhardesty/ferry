@@ -62,6 +62,8 @@ struct Kind {
     broken: &'static [&'static str],
     /// Programs of the test in place of the computer's own.
     replaced: Vec<(&'static str, String)>,
+    /// It takes every command and runs something of its own, which waits.
+    menu: bool,
     /// At most this many channels at a time.
     channels: usize,
 }
@@ -74,6 +76,7 @@ impl Default for Kind {
             greeting: "",
             broken: &[],
             replaced: Vec::new(),
+            menu: false,
             channels: usize::MAX,
         }
     }
@@ -276,7 +279,9 @@ impl russh::server::Handler for Guest {
         session.channel_success(id)?;
         self.idle.remove(&id.into());
         let kind = &self.world.kind;
-        let command = if command.contains("sftp-server") && !kind.program {
+        let command = if kind.menu {
+            "echo Choose:; exec cat >/dev/null".to_owned()
+        } else if command.contains("sftp-server") && !kind.program {
             "exit 127".to_owned()
         } else {
             command
@@ -734,6 +739,29 @@ async fn no_way_is_said_to_be_none() {
     }
 }
 
+/// A computer that answers every command with a menu is asked once, not
+/// twice, and keeps its connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_computer_with_a_menu_gives_no_files() {
+    let computer = Computer::start(Kind {
+        menu: true,
+        ..Kind::default()
+    })
+    .await;
+    let server = computer.server_with(Duration::from_secs(2));
+    let began = Instant::now();
+    let error = server.files_way().await.unwrap_err();
+    assert_eq!(error.reason(), Some(Reason::NoFiles), "{error:?}");
+    assert!(
+        began.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        began.elapsed()
+    );
+    server.files_way().await.unwrap_err();
+    assert_eq!(server.connects(), 1);
+    assert_eq!(computer.world.commands.lock().unwrap().len(), 1);
+}
+
 // ---- what goes wrong ------------------------------------------------------------
 
 type Tree = BTreeMap<String, Vec<u8>>;
@@ -929,9 +957,48 @@ async fn with_a_program(name: &'static str, text: &str) -> Computer {
     .await
 }
 
+/// A `find` that takes `+` and starts a program for each file all the same,
+/// as OpenWrt's does.
+const ONE_BY_ONE: &str =
+    "#!/bin/sh\nfor a do shift; [ \"$a\" = + ] && a=';'; set -- \"$@\" \"$a\"; done\n";
+
+/// The files are then handed over by `xargs`, or one by one without it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_find_that_hands_over_one_by_one_lists_the_same() {
+    for broken in [&[][..], &["xargs"][..]] {
+        let computer = Computer::start(Kind {
+            broken,
+            replaced: vec![("find", format!("{ONE_BY_ONE}exec /usr/bin/find \"$@\"\n"))],
+            ..Kind::default()
+        })
+        .await;
+        std::fs::create_dir(computer.home().join("folder")).unwrap();
+        let count = if broken.is_empty() { 3_000 } else { 50 };
+        for name in 0..count {
+            std::fs::write(computer.home().join(format!("folder/it's {name}\n")), "x").unwrap();
+        }
+        let store = computer.store();
+        let began = Instant::now();
+        assert_eq!(names(&store, &p("folder")).await.len(), count);
+        assert_eq!(
+            store.walk_all(&RelPath::root()).await.unwrap().len(),
+            count + 1
+        );
+        eprintln!("{broken:?}: {count} files twice in {:?}", began.elapsed());
+        assert_eq!(
+            store.list_all(&p("gone")).await.unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_find_that_fails_half_way_is_an_error() {
+    let piped = format!(
+        "{ONE_BY_ONE}[ -e \"$HOME/trap\" ] || exec REAL \"$@\"\nREAL \"$@\" | head -c 2000\nkill -9 $$\n"
+    );
     for script in [
+        piped.as_str(),
         // It says so.
         "#!/bin/sh\nREAL \"$@\"\n[ -e \"$HOME/trap\" ] || exit 0\necho 'find: x: Input/output error' >&2; exit 1\n",
         // It is ended by the system and says nothing.

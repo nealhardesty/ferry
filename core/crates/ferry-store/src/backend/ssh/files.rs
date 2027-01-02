@@ -24,6 +24,7 @@ use super::config::SshConfig;
 use super::line::after_mark;
 use super::quote;
 use super::session::{Facts, FilesWay, Link, Tie, answered, lost};
+use super::ways::to_begin;
 use crate::body::ByteStream;
 use crate::error::{Error, Reason, Result};
 use crate::layer::still_moving;
@@ -118,7 +119,7 @@ impl Sftp {
     pub(super) async fn started(link: &Link, config: &SshConfig, tie: Tie) -> Result<Option<Self>> {
         let mark = format!("~{}~", super::unique());
         let command = quote::start_first(&PROGRAMS, &mark);
-        let Some(channel) = after_mark(link, command, &mark, config.response_timeout).await? else {
+        let Some(channel) = after_mark(link, command, &mark, to_begin(config)).await? else {
             return Ok(None);
         };
         Self::over(

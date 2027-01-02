@@ -89,8 +89,10 @@ pub(super) fn word(value: &str) -> String {
 pub(super) fn text(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len() + bytes.len() / 4 + 2);
     text.push('\'');
-    for &byte in bytes {
+    for (index, &byte) in bytes.iter().enumerate() {
         match byte {
+            // printf would look for a switch there.
+            b'-' if index == 0 => text.push_str("\\055"),
             b'%' => text.push_str("%%"),
             b'\n' | b'\t' => text.push(char::from(byte)),
             b' '..=b'~' if !matches!(byte, b'\'' | b'\\') => text.push(char::from(byte)),
@@ -317,6 +319,12 @@ mod tests {
             }
             let _ = writeln!(script, "printf {}", text(&every_byte));
             wanted.extend_from_slice(&every_byte);
+            // Each of them first: a text that begins with a dash is none of
+            // printf's switches.
+            for first in 0..=255 {
+                let _ = writeln!(script, "printf {}", text(&[first, b'-', b'n']));
+                wanted.extend_from_slice(&[first, b'-', b'n']);
+            }
             let Some(shown) = over_the_input(login, root.path(), &script) else {
                 eprintln!("skipped: no {login} on this machine");
                 continue;
