@@ -28,6 +28,8 @@ import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.LiveRun
 import com.roadwaffle.ferry.ui.common.Sheet
 import com.roadwaffle.ferry.ui.syncs.RunBar
+import com.roadwaffle.ferry.ui.syncs.TurnOffStopped
+import com.roadwaffle.ferry.ui.syncs.mayStartAgain
 import com.roadwaffle.ferry.ui.common.Row as ListRow
 
 /** Syncing Now: each run with how far it has got and its Stop (SPEC §16.1). It stays when the last one ends. */
@@ -47,8 +49,14 @@ internal fun RunningSyncs(
         if (state.live.isEmpty()) ListRow(stringResource(R.string.syncing_none), R.drawable.ic_check_circle)
         // In the order of the list of syncs, so that none moves under the finger.
         state.syncs.forEach { sync ->
-            val run = state.live[sync.sync.id] ?: return@forEach
-            Running(sync.sync.settings.name, run) { ferry.syncs.stop(sync.sync.id) }
+            val run = state.live[sync.sync.id]
+            val name = sync.sync.settings.name
+            if (run != null) {
+                Running(name, run) { ferry.syncs.stop(sync.sync.id) }
+            } else if (mayStartAgain(ferry, sync)) {
+                ListRow(name, R.drawable.ic_stop, detail = stringResource(R.string.status_stopped))
+            }
+            TurnOffStopped(ferry, sync)
         }
         ListRow(stringResource(R.string.syncing_all), R.drawable.ic_sync, onClick = {
             onDismiss()

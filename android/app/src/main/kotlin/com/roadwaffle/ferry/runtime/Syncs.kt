@@ -104,7 +104,10 @@ class Syncs(
         reloads.trySend(Unit)
     }
 
+    internal val stopped = StoppedSyncs(core)
+
     private fun hear(event: Event) {
+        stopped.hear(event)
         when (event) {
             is Event.SyncRunStarted -> {
                 mutableState.update {
@@ -208,7 +211,11 @@ class Syncs(
     }
 
     /** Stops a run, whoever started it. What was copied stays. */
-    fun stop(syncId: Long) = core.runningSyncs().filter { it.syncId() == syncId }.forEach { it.cancel() }
+    fun stop(syncId: Long) =
+        core.runningSyncs().filter { it.syncId() == syncId }.forEach {
+            it.cancel()
+            stopped.stopped(syncId)
+        }
 
     /** Runs what asks to run when Ferry opens (SPEC §5.3). */
     fun opened() {

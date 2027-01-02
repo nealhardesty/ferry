@@ -273,6 +273,7 @@ fun SyncScreen(
                     }
                 }
             }
+            item { TurnOffStopped(ferry, sync) }
             if (live == null && status != SyncStatus.NeedsApproval) {
                 item {
                     Row(

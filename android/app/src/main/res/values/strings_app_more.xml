@@ -94,6 +94,10 @@
         <item quantity="other">Ferry is saving %1$d files.</item>
     </plurals>
 
+    <!-- After Stop, where a sync starts again by itself (SPEC §5.7) -->
+    <string name="stopped_again">This sync may start again by itself when files change. Turn it off to keep it stopped.</string>
+    <string name="stopped_turn_off">Turn off “%1$s”</string>
+
     <!-- Tailscale (SPEC §8.8) -->
     <string name="tailscale">Tailscale</string>
     <string name="tailscale_on">Tailscale is connected</string>

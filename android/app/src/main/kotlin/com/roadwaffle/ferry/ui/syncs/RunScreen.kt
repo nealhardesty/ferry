@@ -183,6 +183,7 @@ fun RunScreen(
                     RunBar(live, Modifier.padding(horizontal = 16.dp))
                     live.file?.let { Note(it) }
                     OutlinedButton({ ferry.syncs.stop(syncId) }, wide) { Text(stringResource(R.string.stop)) }
+                    TurnOffStopped(ferry, sync)
                 } else {
                     Ending(run, sync != null, { ferry.quick.run(syncId) }, onReview)
                 }

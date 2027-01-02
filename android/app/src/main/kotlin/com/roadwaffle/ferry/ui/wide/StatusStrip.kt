@@ -47,6 +47,8 @@ import com.roadwaffle.ferry.ui.common.LittleFerry
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.syncs.RunBar
+import com.roadwaffle.ferry.ui.syncs.TurnOffButton
+import com.roadwaffle.ferry.ui.syncs.mayStartAgain
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.waitingWords
 import kotlinx.coroutines.Job
@@ -186,7 +188,7 @@ class StripModel(
             if (!ending.stays) {
                 fading =
                     viewModelScope.launch {
-                        delay(SHOWN_MS)
+                        delay(if (ferry.syncs.stopped.mayStartAgain(sync)) OFFERED_MS else SHOWN_MS)
                         mutableEnding.value = null
                     }
             }
@@ -201,6 +203,9 @@ class StripModel(
 
     private companion object {
         const val SHOWN_MS = 3000L
+
+        /** With Turn Off in it, which takes a moment to read and to reach. */
+        const val OFFERED_MS = 10_000L
     }
 }
 
@@ -389,6 +394,10 @@ fun StatusStrip(
                     val id = line.syncId
                     if (line.stops && id != null) {
                         SymbolButton(R.drawable.ic_stop, R.string.stop) { ferry.syncs.stop(id) }
+                    }
+                    val stopped = state.sync(id ?: 0).takeIf { line.ending }
+                    if (stopped != null && mayStartAgain(ferry, stopped)) {
+                        TurnOffButton(ferry, stopped, onDone = model::seen)
                     }
                 }
                 line.run?.let {
