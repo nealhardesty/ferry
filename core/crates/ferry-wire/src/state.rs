@@ -50,6 +50,10 @@ pub struct SyncState {
     pub waiting_for: Option<Reason>,
     /// Since when it is owed a run, in Unix milliseconds.
     pub owed_since_ms: Option<i64>,
+    /// When a run that is owed is tried again, in Unix milliseconds, if it
+    /// is left alone until then.
+    #[serde(default)]
+    pub retry_at_ms: Option<i64>,
     /// The last run that ended.
     pub last_run: Option<LastRun>,
     /// When its schedule next asks for a run, in Unix milliseconds.
@@ -209,6 +213,7 @@ mod tests {
             overdue: false,
             waiting_for: None,
             owed_since_ms: None,
+            retry_at_ms: None,
             last_run: None,
             next_run_ms: None,
             progress: None,

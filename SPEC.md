@@ -280,7 +280,7 @@ A trigger that fires makes a run **owed**. The run stays owed until a run of tha
 | Scheduled, every N minutes | N minutes after the start of the last settling run; at once for a sync that has never run |
 | Scheduled, daily or cron | The latest scheduled time is later than the start of the last settling run. One run settles every firing that was missed: a week of missed nights is one run, not seven |
 | On open | The app came to the foreground and the sync has not settled since |
-| On change | A change was reported in one of the sync's folders and has been quiet for the trigger's delay |
+| On change | A change was reported in one of the sync's folders and has been quiet for the trigger's delay. Also when the newest run, whatever started it, did not settle: what had changed is forgotten when Ferry ends, the run is not |
 | Manual, automation | Never by itself: when asked |
 
 **On change, exactly.** A change is: a file written, renamed, moved or deleted through Ferry in a folder of the sync; another sync's run writing there; or the app saying that a folder watcher or a provider reported something (`note_changed`, and `cloud_changed` for iCloud Drive). The core waits until the sync's folders have been quiet for the delay and then runs the sync itself; while the app is suspended nothing runs, and the change is remembered until the next wake in the same process. A sync's own writes are not a change to itself, so it cannot keep itself running; they are a change to any other sync that shares the folder. A watcher that reports what a sync's own run just wrote costs one further run, which finds nothing to do and writes nothing, and so ends there. A change that arrives while the sync is running is not lost: the sync runs once more when the run ends.
@@ -297,7 +297,7 @@ A trigger that fires makes a run **owed**. The run stays owed until a run of tha
 | Time (`out_of_time`, §15.4) | At the next wake |
 | A locked vault | After 15 minutes, or at once when the vault is unlocked by hand and the sync is run |
 | A side that does not answer, or anything else | After 5, 10, 20 and 40 minutes, then hourly |
-| Nothing: the run was `interrupted` | After 5 minutes |
+| Nothing: the run was `interrupted` | After 5 minutes. Without a schedule and without the on-change trigger, when a person runs it |
 
 Opening the app, Sync Now and a Shortcuts action that names the sync do not wait for any of these.
 
@@ -3587,7 +3587,7 @@ $ ferry status
 - **What needs somebody is on top, each with the command that deals with it.** What is fine is a number, until `--all`.
 - **`--short`** is one line for a shell prompt or tmux, and nothing at all when all is well: `ferry: 2 need you`. It answers in under 50 ms, and never waits for a server.
 - **`--watch`** keeps it up to date. **`--json`** has everything.
-- **Exit status**: 0 when nothing needs anybody, 20 for problems or conflicts, 21 for needs approval, 23 for a failed run; the worst wins. Waiting is 0: it clears by itself. If no daemon runs, the first line says so, and the status is 25 if the setup has syncs that should be running.
+- **Exit status**: 0 when nothing needs anybody, 20 for problems or conflicts, 21 for needs approval, 23 for a failed run; the worst wins. Waiting is 0: it clears by itself. So does a run that was cut off, by a crash or the end of the computer's day: it waits, with the time at which it goes on, and is not a failed run unless the sync only runs by hand. If no daemon runs, the first line says so, and the status is 25 if the setup has syncs that should be running.
 
 What counts as needing a person: a run that needs approval, a conflict, files that could not be copied in two runs in a row, a sign-in that was refused, a vault to unlock, a full disk, a mistake in the setup file, a repository that stopped, and anything that has waited for more than a day. A setup file that is new to this computer needs one too, and `ferry status` names the syncs it would start. A refused sign-in counts as a failed run for the exit status; all the others without a status of their own count as problems. What is paused, and a sync whose disk is away, wait and need nobody.
 

@@ -280,7 +280,7 @@ fn word<T: Serialize>(value: T) -> String {
 fn reason(code: &str) -> Reason {
     Reason {
         code: code.to_owned(),
-        words: error_words(code.to_owned()),
+        words: Some(words_or(code)).filter(|words| words != code),
     }
 }
 
@@ -311,10 +311,16 @@ pub async fn read(core: &Core, known: &Known) -> Result<Vec<SyncState>, FerryErr
             .find(|how| **how == How::Away)
             .filter(|_| overview.sync.settings.enabled && !overview.running);
         let (last_run, before) = last_runs(core, &overview).await?;
+        let cut_off = last_run
+            .as_ref()
+            .filter(|run| goes_on(run, standing))
+            .map(|_| CUT_OFF);
+        let waiting_for = cut_off.or(standing.waiting_for.as_deref());
         let needs = Needs {
             core,
             overview: &overview,
             standing,
+            waiting_for,
             last_run: last_run.as_ref(),
             before: before.as_ref(),
             rests: paused.is_some() || away.is_some(),
@@ -333,7 +339,9 @@ pub async fn read(core: &Core, known: &Known) -> Result<Vec<SyncState>, FerryErr
             position: u32::try_from(position).unwrap_or(u32::MAX),
             standing: if overview.running {
                 word(StandingState::Running)
-            } else if away.is_some() && standing.state != StandingState::NeedsApproval {
+            } else if (away.is_some() && standing.state != StandingState::NeedsApproval)
+                || cut_off.is_some()
+            {
                 word(StandingState::Waiting)
             } else {
                 word(standing.state)
@@ -344,9 +352,10 @@ pub async fn read(core: &Core, known: &Known) -> Result<Vec<SyncState>, FerryErr
                     code: "folder_away".to_owned(),
                     words: how.words(),
                 }),
-                None => standing.waiting_for.as_deref().map(reason),
+                None => waiting_for.map(reason),
             },
             owed_since_ms: standing.owed_since_ms,
+            retry_at_ms: standing.retry_at_ms.filter(|_| standing.trigger.is_some()),
             last_run: last_run.map(described),
             next_run_ms: standing.next_run_ms,
             progress: None,
@@ -376,6 +385,21 @@ async fn last_runs(
         }
         last => Ok((last.clone(), None)),
     }
+}
+
+/// The code of a run that its process died under.
+const CUT_OFF: &str = "interrupted";
+
+/// Whether a run that was cut off is made again by itself, and nothing else
+/// holds it.
+fn goes_on(run: &RunRecord, standing: &SyncStanding) -> bool {
+    run.result == Some(RunResult::Failed)
+        && run.error_code.as_deref() == Some(CUT_OFF)
+        && standing.trigger.is_some()
+        && matches!(
+            standing.state,
+            StandingState::Due | StandingState::Overdue | StandingState::Waiting
+        )
 }
 
 fn described(run: RunRecord) -> LastRun {
@@ -410,6 +434,8 @@ struct Needs<'a> {
     core: &'a Core,
     overview: &'a SyncOverview,
     standing: &'a SyncStanding,
+    /// What holds it, as a code.
+    waiting_for: Option<&'a str>,
     last_run: Option<&'a RunRecord>,
     before: Option<&'a RunRecord>,
     /// It is paused, or a disk is away: it clears by itself, or when its
@@ -427,6 +453,9 @@ fn need(kind: &str, words: String, command: &[&str]) -> Need {
 
 /// The words for a code, or the code.
 fn words_or(code: &str) -> String {
+    if code == CUT_OFF {
+        return "The last run was cut off. It goes on by itself.".to_owned();
+    }
     error_words(code.to_owned()).unwrap_or_else(|| code.to_owned())
 }
 
@@ -493,11 +522,12 @@ impl Needs<'_> {
     /// about it. One thing: the others follow from it.
     async fn stuck(&self) -> Result<Option<Need>, FerryError> {
         let name = self.overview.sync.settings.name.as_str();
-        let waits = self.standing.waiting_for.as_deref();
+        let waits = self.waiting_for;
         let failed = self.last_run.filter(|run| {
             run.result == Some(RunResult::Failed)
                 // Stopped by a person: nobody needs to be told.
                 && run.detail.as_deref() != Some("cancelled")
+                && waits != Some(CUT_OFF)
                 // Its folder went away under it: it waits for that.
                 && !(self.rests && run.error_code.as_deref() == Some("not_found"))
         });

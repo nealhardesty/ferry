@@ -788,6 +788,55 @@ fn a_change_runs_an_on_change_sync_once_it_is_quiet_and_its_own_writes_do_not() 
     .unwrap();
 }
 
+/// A run that the process died under, `ago` before now.
+fn died(core: &Core, sync: i64, ago: i64) {
+    let db = core.database();
+    let at = now_ms() - ago;
+    let run = db
+        .start_run(SyncId(sync), DbTrigger::OnChange, at - 1000)
+        .unwrap();
+    let code = Some(ferry_db::INTERRUPTED);
+    db.finish_run(run.id, DbResult::Failed, None, code, at)
+        .unwrap();
+}
+
+/// SPEC §5.7: the app was closed under a run of a sync that only runs on
+/// change. What had changed is not known any more, and the run is owed all
+/// the same, after its pause.
+#[test]
+fn a_run_cut_off_goes_on_by_itself_though_nobody_knows_what_changed() {
+    let (core, dir) = started();
+    let (a, b) = (dir.path().join("Cut-a"), dir.path().join("Cut-b"));
+    crate::runtime::block_on(async {
+        let on_change = vec![SyncTrigger::OnChange { delay_secs: 0 }];
+        let (sync, hub, _) = sync_of(&core, dir.path(), "Cut", on_change, no_conditions()).await;
+        settle(&core, sync).await;
+        write(&a, "rest.txt", b"rest");
+        died(&core, sync, 3 * MINUTE);
+
+        let early = run_wake(&core, wake(WakeKind::Timer)).await;
+        assert!(early.ran.is_empty(), "{early:?}");
+        let retry = early.waiting[0].retry_at_ms.expect("a time");
+        assert_eq!(early.next_wake_ms, Some(retry));
+        assert!(retry > now_ms() + MINUTE && retry <= now_ms() + 2 * MINUTE);
+
+        died(&core, sync, 5 * MINUTE);
+        let report = run_wake(&core, wake(WakeKind::Timer)).await;
+        assert_eq!(report.ran[0].result, Some(RunResult::Done), "{report:?}");
+        assert!(b.join("rest.txt").exists());
+        assert!(run_wake(&core, wake(WakeKind::Timer)).await.ran.is_empty());
+
+        // A change that arrives in the pause is carried when it is over,
+        // with nobody asking.
+        died(&core, sync, 5 * MINUTE - 2000);
+        write(&a, "later.txt", b"later");
+        core.note_changed(hub);
+        wait_until(|| b.join("later.txt").exists()).await;
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
 async fn wait_until(done: impl Fn() -> bool) {
     for _ in 0..400 {
         if done() {

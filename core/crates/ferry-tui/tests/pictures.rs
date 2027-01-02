@@ -40,6 +40,7 @@ fn sync(id: i64, name: &str, standing: &str) -> SyncState {
         overdue: false,
         waiting_for: None,
         owed_since_ms: None,
+        retry_at_ms: None,
         last_run: Some(LastRun {
             id,
             started_ms: NOW.ms - 5 * MINUTE * id,

@@ -865,7 +865,11 @@ fn about_sync(app: &App, facts: &mut Facts<'_, '_>) {
         && let Some(reason) = &sync.waiting_for
     {
         let words = reason.words.as_deref().unwrap_or(&reason.code);
-        facts.sign(Mood::Waits, &clean(words));
+        let again = sync.retry_at_ms.filter(|at| *at > app.now.ms);
+        let again = again.map_or_else(String::new, |at| {
+            format!(" Tried again at {}.", moment(at, app.now))
+        });
+        facts.sign(Mood::Waits, &format!("{}{again}", clean(words)));
     }
     if sync.progress.is_some() {
         facts.sign(Mood::Busy, &under_way(app, sync));

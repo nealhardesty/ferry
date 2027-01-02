@@ -333,7 +333,7 @@ impl Status {
             rows.push(Row {
                 name: sync.name.clone(),
                 state: "Waiting".to_owned(),
-                what: format!("{why}{}", since.unwrap_or_default()),
+                what: format!("{why}{}{}", since.unwrap_or_default(), again(sync, now)),
                 more: sync.folders.clone(),
             });
         }
@@ -362,6 +362,15 @@ struct Row {
     state: String,
     what: String,
     more: Vec<String>,
+}
+
+/// When a sync that is left alone for a while is tried again.
+fn again(sync: &SyncState, now: i64) -> String {
+    sync.retry_at_ms
+        .map(|at| at - now)
+        .filter(|left| *left > 0)
+        .map(|left| format!(" Tried again in {}.", out::lasting(left)))
+        .unwrap_or_default()
 }
 
 /// A word as it is typed in a shell.
@@ -532,6 +541,7 @@ mod tests {
             overdue: false,
             waiting_for: None,
             owed_since_ms: None,
+            retry_at_ms: None,
             last_run: None,
             next_run_ms: None,
             progress: None,

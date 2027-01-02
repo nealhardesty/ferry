@@ -15,6 +15,10 @@
 //!   ended *waiting* (a condition was unmet, a server did not answer, the
 //!   system's time ran out), one that is still open, and one the process
 //!   died under (`interrupted`) settle nothing: the run is still owed.
+//! * **An unfinished run is owed to the on-change trigger too.** The
+//!   change that started it is only known to the process that saw it, and
+//!   the run's own record outlives that process: a run that settled nothing
+//!   is owed again whether or not the change is still known.
 //! * **What is owed is tried again, with patience.** After a run that
 //!   settled nothing the next attempt waits [`retry_delay`]: not at all
 //!   when the reason can be seen beforehand or the time simply ran out,
@@ -293,6 +297,19 @@ pub fn standing(
         Happening::Changed { at } => Some(changed_at.map_or(at, |known| known.max(at))),
         _ => changed_at,
     };
+    // A run that was to carry a change and did not get to its end. What
+    // changed is forgotten when the process ends; the run is not.
+    let on_change = |trigger: &Trigger| matches!(trigger, Trigger::OnChange { .. });
+    if out.owed.is_none()
+        && triggers.0.iter().any(on_change)
+        && history
+            .first()
+            .is_some_and(|newest| newest.result.is_some())
+        && let Some(first) = unsettled.checked_sub(1).and_then(|at| history.get(at))
+    {
+        out.owed = Some(RunTrigger::OnChange);
+        out.owed_since = Some(first.started);
+    }
     if out.owed.is_none()
         && let Some(at) = change
     {
@@ -590,6 +607,49 @@ mod tests {
         let waited = [ran(T0 + 6000, RunResult::Waiting, Some("not_on_wifi"))];
         let still = standing(&on_change, &waited, Happening::Tick, changed, T0 + 9000, 0);
         assert_eq!(still.due, Some(RunTrigger::OnChange));
+    }
+
+    #[test]
+    fn a_run_that_did_not_get_to_its_end_is_owed_to_the_on_change_trigger_without_a_known_change() {
+        let on_change = Triggers(vec![Trigger::OnChange { delay_secs: 5 }]);
+        let at = |triggers: &Triggers, history: &[Attempt], now| {
+            standing(triggers, history, Happening::Tick, None, now, 0)
+        };
+        let mut died = ran(T0, RunResult::Failed, None);
+        died.code = Some("interrupted".into());
+        let ended = died.ended.unwrap();
+        let early = at(&on_change, std::slice::from_ref(&died), ended + MINUTE);
+        assert_eq!(early.due, None);
+        assert_eq!(early.owed, Some(RunTrigger::OnChange));
+        assert_eq!(early.owed_since, Some(T0));
+        assert_eq!(early.retry_at, Some(ended + 5 * MINUTE));
+        assert_eq!(
+            early.next_look(ended + MINUTE),
+            Some(ended + 5 * MINUTE),
+            "somebody has to know when to look again"
+        );
+        let later = at(&on_change, std::slice::from_ref(&died), ended + 5 * MINUTE);
+        assert_eq!(later.due, Some(RunTrigger::OnChange));
+
+        // The same for one that waited, since the first of the row.
+        let row = [
+            ran(T0 + HOUR, RunResult::Waiting, Some("unreachable:hub")),
+            died.clone(),
+            ran(T0 - HOUR, RunResult::Done, None),
+        ];
+        let waits = at(&on_change, &row, T0 + 2 * HOUR);
+        assert_eq!(waits.owed_since, Some(T0));
+        assert_eq!(waits.due, Some(RunTrigger::OnChange));
+
+        // Once a run got to its end, or was stopped for somebody to look
+        // at, nothing is owed; nor to a sync that is only run by hand.
+        for result in [RunResult::Done, RunResult::StoppedByGuard] {
+            let row = [ran(T0 + HOUR, result, None), died.clone()];
+            assert_eq!(at(&on_change, &row, T0 + 9 * HOUR).owed, None);
+        }
+        let by_hand = Triggers(vec![Trigger::Manual, Trigger::OnOpen]);
+        let died = std::slice::from_ref(&died);
+        assert_eq!(at(&by_hand, died, T0 + HOUR).owed, None);
     }
 
     #[test]

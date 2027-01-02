@@ -338,6 +338,9 @@ pub(crate) struct Background {
     /// When a file in one of a sync's folders last changed by something
     /// other than that sync, by sync.
     changes: Mutex<HashMap<i64, i64>>,
+    /// Until when somebody waits to run a sync that changed while it was
+    /// being left alone, by sync ID.
+    left_alone: Mutex<HashMap<i64, i64>>,
     /// The syncs for which a task is waiting for changes to go quiet.
     settling: Mutex<HashMap<i64, ()>>,
     /// What a watcher reported and nobody has looked at yet, by sync
@@ -1336,9 +1339,41 @@ impl Shared {
                     .unwrap_or_else(PoisonError::into_inner)
                     .remove(&sync_id);
                 shared.run_changed(sync_id, never_quiet);
+                // A sync that is being left alone for a while was not run.
+                // It is owed the run: nobody else may look when it is time.
+                let Some(until) = shared.left_alone_until(sync_id) else {
+                    return;
+                };
+                let waiting = |shared: &Self| {
+                    let waiting = shared.background.left_alone.lock();
+                    waiting
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(sync_id, until)
+                };
+                if waiting(&shared) == Some(until) {
+                    return;
+                }
+                drop(shared);
+                let pause = u64::try_from(until - now_ms()).unwrap_or(0);
+                tokio::select! {
+                    () = stop.cancelled() => return,
+                    () = tokio::time::sleep(Duration::from_millis(pause)) => {}
+                }
+                if let Some(shared) = core.upgrade() {
+                    shared.run_changed(sync_id, false);
+                }
             },
             handle.handle(),
         );
+    }
+
+    /// Until when a sync whose folders changed is left alone, because its
+    /// last runs did not get to their end.
+    fn left_alone_until(self: &Arc<Self>, sync_id: i64) -> Option<i64> {
+        let sync = self.db.sync(SyncId(sync_id)).ok()?;
+        let standing = self.look(sync, Happening::Tick).ok()?.standing;
+        standing.owed?;
+        standing.retry_at.filter(|at| *at > now_ms())
     }
 
     /// Runs a sync whose folders changed and have gone quiet, when its

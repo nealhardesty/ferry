@@ -189,6 +189,39 @@ fn a_change_is_synced_and_a_disk_that_was_away_is_synced_when_it_is_back() {
     });
 }
 
+/// A daemon that was killed in the middle of a run goes on with it when it
+/// is started again, with nothing changed and nobody asking.
+#[test]
+fn a_run_cut_off_by_a_kill_waits_with_its_time_and_goes_on_by_itself() {
+    run(async {
+        let bench = Bench::new().await;
+        let (a, b) = (bench.dir.path().join("a"), bench.dir.path().join("b"));
+        let sync = bench.sync(ON_CHANGE, None).await;
+        std::fs::write(a.join("rest"), "rest").unwrap();
+        let pause = 5 * 60_000;
+        let ended = crate::now_ms() - pause + 4000;
+        let db = bench.core.database();
+        let (id, by) = (ferry_db::SyncId(sync), ferry_db::RunTrigger::OnChange);
+        let cut = db.start_run(id, by, ended - 1000).unwrap();
+        let (how, code) = (ferry_db::RunResult::Failed, Some(ferry_db::INTERRUPTED));
+        db.finish_run(cut.id, how, None, code, ended).unwrap();
+
+        bench.start(Duration::from_secs(3600));
+        let all = crate::state::read(&bench.core, &bench.known).await.unwrap();
+        let now = all.into_iter().find(|has| has.id == sync).unwrap();
+        assert_eq!(now.standing, "waiting", "{now:?}");
+        assert_eq!(now.needs, [], "it goes on by itself");
+        assert_eq!(now.retry_at_ms, Some(ended + pause));
+        assert!(now.waiting_for.unwrap().words.is_some());
+        assert!(!b.join("rest").exists());
+
+        until("it goes on", || async { b.join("rest").exists() }).await;
+        assert!(crate::now_ms() >= ended + pause);
+        bench.until_done(sync, 1).await;
+        bench.core.stop().await;
+    });
+}
+
 /// Where a disk was there may be an empty folder, which a mount leaves.
 #[test]
 fn an_empty_folder_in_a_disks_place_deletes_nothing_and_the_disk_settles_it() {
