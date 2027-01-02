@@ -85,7 +85,7 @@ fn version_help_and_a_wrong_command() {
             .out
             .starts_with(&format!("ferry {}", env!("CARGO_PKG_VERSION")))
     );
-    let help = bench.run(&[]).ok();
+    let help = bench.run(&["help"]).ok();
     for word in [
         "vault",
         "ls",

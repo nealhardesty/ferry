@@ -37,7 +37,7 @@ pub(crate) async fn connect(socket: &Path) -> Result<(DaemonInfo, Connection), C
 }
 
 /// The command as it was typed here.
-fn request(args: &[String]) -> CallRequest {
+pub(crate) fn request(args: &[String]) -> CallRequest {
     let variables: BTreeMap<String, Hidden> = std::env::vars_os()
         .filter_map(|(name, value)| {
             let name = name.into_string().ok()?;

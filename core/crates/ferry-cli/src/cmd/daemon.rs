@@ -140,7 +140,7 @@ async fn find(app: &App) -> Result<Option<Found>, Failure> {
 
 /// What `status`, `start` and `restart` print.
 #[derive(Serialize)]
-struct Shown {
+pub(crate) struct Shown {
     running: bool,
     /// It is the same version as this command.
     same_version: bool,
@@ -530,7 +530,7 @@ async fn restart(app: Arc<App>, args: Args) -> Result<(), Failure> {
 
 /// Stops the daemon that runs, of whatever version, and starts this one,
 /// keeping secrets where that one did.
-async fn replace(app: &App) -> Result<Shown, Failure> {
+pub(crate) async fn replace(app: &App) -> Result<Shown, Failure> {
     let mut secrets = None;
     if let Some(found) = find(app).await? {
         secrets = Some(found.info.secrets.clone());

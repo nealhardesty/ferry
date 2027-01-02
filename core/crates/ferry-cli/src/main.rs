@@ -27,6 +27,7 @@ mod cmd;
 mod fail;
 mod out;
 mod prompt;
+mod screen;
 mod secrets;
 mod through;
 mod within;
@@ -160,7 +161,8 @@ fn flag_lines(flags: &[Flag]) -> String {
 fn help() -> String {
     let mut out = format!(
         "{}Sync-first file manager: the command-line build of the Ferry core.\n\n\
-         Usage: ferry <command> [arguments] [flags]\n       \
+         Usage: ferry                                 the screen\n       \
+         ferry <command> [arguments] [flags]\n       \
          ferry help <command>\n\nCommands:\n",
         version()
     );
@@ -227,6 +229,8 @@ fn find_command(name: &str) -> Result<&'static Command, Failure> {
 enum Asked {
     /// Text to print, and nothing else to do.
     Text(String),
+    /// The screen: nothing was asked for (SPEC §28.9).
+    Screen(Args),
     /// An action to run, and its name: `sync run`.
     Run(String, &'static Action, Args),
 }
@@ -268,7 +272,10 @@ fn read(raw: &[String]) -> Result<Asked, Failure> {
         return Ok(Asked::Text(version()));
     }
     let Some((name, rest)) = after.split_first() else {
-        return Ok(Asked::Text(help()));
+        if early.has("help") {
+            return Ok(Asked::Text(help()));
+        }
+        return Ok(Asked::Screen(early));
     };
     match name.as_str() {
         "version" => return Ok(Asked::Text(version())),
@@ -397,6 +404,7 @@ pub(crate) fn carry_out(raw: &[String], caller: &Arc<dyn Caller>, within: &Arc<W
                 out.text(&text);
                 return Ok(());
             }
+            Asked::Screen(_) => return Err(Failure::usage("a command is needed")),
             Asked::Run(what, action, args) => (what, action, args),
         };
         if what.starts_with("daemon") {
@@ -471,6 +479,14 @@ fn run(raw: &[String]) -> u8 {
             out.text(&text);
             Ok(0)
         }
+        // A script never hangs on a screen.
+        Asked::Screen(_) if !screen::can_be_shown() => {
+            out.text(&help());
+            Ok(fail::EXIT_USAGE)
+        }
+        Asked::Screen(args) => ferry_ffi::runtime::block_on(async {
+            Ok(screen::show(&args, &terminal).await.map(|()| 0))
+        })?,
         Asked::Run(what, action, args) => ferry_ffi::runtime::block_on(async {
             Ok(run_typed(raw, &what, action, args, &terminal).await)
         })?,
@@ -497,7 +513,7 @@ mod tests {
     fn text_of(line: &[&str]) -> String {
         match read(&words(line)) {
             Ok(Asked::Text(text)) => text,
-            Ok(Asked::Run(..)) => panic!("{line:?} would run something"),
+            Ok(_) => panic!("{line:?} would run something"),
             Err(failure) => panic!("{line:?}: {}", failure.text()),
         }
     }
@@ -511,8 +527,9 @@ mod tests {
 
     #[test]
     fn help_lists_every_command_and_every_command_has_help() {
-        let all = text_of(&[]);
-        assert_eq!(all, text_of(&["help"]));
+        let all = text_of(&["help"]);
+        assert_eq!(all, text_of(&["--help"]));
+        assert!(matches!(read(&[]), Ok(Asked::Screen(_))));
         for command in COMMANDS {
             assert!(
                 all.contains(&format!("  {:<12} ", command.name)),
