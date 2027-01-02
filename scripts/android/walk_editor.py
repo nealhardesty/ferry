@@ -438,6 +438,7 @@ def vault() -> None:
     walk.fill("Password", "walk-the-plank")
     walk.fill("Password again", "walk-the-plank")
     reach("Create Vault")
+    reach("Open Vault")
     see("TextVault")
     see("New Folder")
     top("More")

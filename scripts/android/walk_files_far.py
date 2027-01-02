@@ -356,6 +356,7 @@ def vault() -> None:
     walk.fill("Password", PASSWORD)
     walk.fill("Password again", PASSWORD)
     reach("Create Vault")
+    reach("Open Vault")
     press(wait("the vault", lambda: shown("This folder is empty") and [walk.top_button("New Folder")])[0])
     see("Cancel")
     walk.typed("Hideaway")
