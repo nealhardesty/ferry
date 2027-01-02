@@ -1,7 +1,8 @@
 //! Syncs that run with nobody there, with the built `ferry` and its daemon
 //! (SPEC §28.6, §28.8, §28.9): watching, pauses, `status` and `why`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+// What a test skips it says on standard error.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 mod common;
 #[path = "../../ferry-config/tests/dav/mod.rs"]
