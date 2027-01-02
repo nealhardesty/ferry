@@ -76,6 +76,20 @@ their account. Take it out again with `ferry daemon uninstall`.
 
 **These go before L-14, L-15 and L-19** if there is not time for all. L-5 stays undone unless there is a virtual machine for it.
 
+## Vaults, repositories and Google Drive in the daemon
+
+Commit `653c9d25` of `daemon`, pushed on 2027-01-02. **Where a row above names an older commit of `daemon`, take this one.** Its handoff says under
+"step 6" how each part is used. All of it passes on a Mac and in a Linux container; on x86_64 and in WSL2 nobody has tried it.
+
+| Job | What | Good is | Result |
+|---|---|---|---|
+| L-24 | `make daemon-test` and the whole core tests on this commit, x86_64, `--no-fail-fast` | No failure | |
+| L-25 | A vault in a synced folder: `ferry vault unlock`, a change, `vault lock`, a change, unlock again; then with `--keep`, and the daemon killed and started | While it is locked the sync waits and says so; it starts at once when the vault opens; with `--keep` it goes on after the restart; no decrypted file and no password in the data folder or the log | |
+| L-26 | A repository that syncs by itself, against a bare repository on this computer over `ssh` or `file`: changes from both sides, one conflict, the daemon killed in the middle of 20 syncs | Nothing lost, no lock left that stops the next sync, the conflict stands in `ferry status` and on the screen | |
+| L-27 | Without a browser: `ferry drive login` in an SSH session and in WSL2, with made-up client values, as far as the address | It prints the address, asks for the one to paste back, and says what is wrong with a wrong one. **Do not sign in to a real account:** that is for the owner | |
+
+Of the seeds named in L-23 as known, all are mended on this commit, and so is 1799011727. A seed that fails on `daemon` now is news.
+
 ## Terminals that go on in `tmux`
 
 On the branch **`ssh-tmux`**, core only, pushed on 2027-01-02 at `e0325263`. Its `docs/handoff/ssh-tmux.md` has the calls for both apps and the tests.
