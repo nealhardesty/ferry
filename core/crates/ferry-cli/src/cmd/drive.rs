@@ -47,8 +47,9 @@ pub(crate) const COMMAND: Command = Command {
     name: "drive",
     summary: "sign in to and out of Google Drive",
     about: "Ferry uses your own Google client; none is built in. Create a Desktop-type OAuth\n\
-            client (docs/guides/google-client-id.md, \"A client for the command line\") and\n\
-            give its ID once:\n  \
+            client, as this page says under \"A client for the command line\":\n  \
+            https://github.com/nealhardesty/ferry/blob/master/docs/guides/google-client-id.md\n\
+            and give its ID once:\n  \
             FERRY_GOOGLE_CLIENT_ID=….apps.googleusercontent.com \\\n  \
             FERRY_GOOGLE_CLIENT_SECRET=… ferry drive login\n\n\
             The browser opens; ferry listens on 127.0.0.1 for Google's answer. On a computer\n\
@@ -288,7 +289,7 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
             "cli.drive.client-id.missing",
             format!(
                 "{ENV_CLIENT_ID} is not set. Ferry has no Google client of its own: create a \
-                 Desktop-type OAuth client (docs/guides/google-client-id.md) and set \
+                 Desktop-type OAuth client ('ferry help drive' names the page that says how) and set \
                  {ENV_CLIENT_ID} and {ENV_CLIENT_SECRET} for this one command. Nothing was done"
             ),
         ));
