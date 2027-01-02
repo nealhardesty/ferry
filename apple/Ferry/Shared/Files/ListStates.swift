@@ -31,8 +31,17 @@ struct ErrorState: View {
     let error: FerryError
     /// Where it happened, for a next step on the location's connection.
     var locationId: Int64?
+    /// Opens a terminal there, for a computer that gives no files.
+    var openTerminal: (() -> Void)?
     var retry: (() -> Void)?
     @State private var choosesOneShare = false
+    @State private var comparesComputer = false
+
+    /// The computer over SSH that shows another key than before.
+    private var unproven: Int64? {
+        guard SshCode.isHostKey(error.code), let locationId else { return nil }
+        return setup?.location(locationId)?.connectionId
+    }
 
     /// The connection to name one share in, when the server does not list
     /// them (SPEC §8.11).
@@ -46,9 +55,9 @@ struct ErrorState: View {
         let unlisted = unlisted
         ContentUnavailableView {
             Label {
-                Text(title)
+                Text(givesTerminalOnly ? "No Files Here" : title)
             } icon: {
-                Image(systemName: symbol)
+                Image(systemName: givesTerminalOnly ? "terminal" : symbol)
             }
         } description: {
             Text(error.headline)
@@ -60,13 +69,28 @@ struct ErrorState: View {
                 Button("Choose One Share") { choosesOneShare = true }
                     .buttonStyle(.borderedProminent)
             }
-            if let retry {
+            if unproven != nil {
+                Button("Compare Fingerprints…") { comparesComputer = true }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("list.compare")
+            } else if let openTerminal, givesTerminalOnly {
+                Button("Open Terminal", action: openTerminal)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("list.terminal")
+                if let retry {
+                    Button("Try Again", action: retry)
+                        .accessibilityIdentifier("list.retry")
+                }
+            } else if let retry {
                 Button("Try Again", action: retry)
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("list.retry")
             }
         }
+        // Without this the name below is also the name of every button.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("list.error")
+        .comparesFingerprints($comparesComputer, connectionId: unproven) { retry?() }
         .sheet(isPresented: $choosesOneShare, onDismiss: retry) {
             if let unlisted, let setup {
                 ConnectionEditSheet(connectionId: unlisted, oneShare: true)
@@ -74,6 +98,9 @@ struct ErrorState: View {
             }
         }
     }
+
+    /// Nothing went wrong: a computer that was added for its terminal.
+    private var givesTerminalOnly: Bool { openTerminal != nil && error.code == SshCode.noFiles }
 
     private var symbol: String {
         switch error.kind() {
@@ -131,9 +158,37 @@ extension FerryError {
     var offlineReason: LocalizedStringResource {
         switch kind() {
         case .unreachable: "The server is not answering. Showing what was here last time."
+        case .auth where SshCode.isHostKey(code):
+            "The computer shows another fingerprint. Showing what was here last time."
         case .auth: "The sign-in was not accepted. Showing what was here last time."
         case .locked: "This is locked. Showing what was here last time."
         default: "This could not be refreshed. Showing what was here last time."
+        }
+    }
+}
+
+extension View {
+    /// The sheet that shows both fingerprints of a computer over SSH, over
+    /// the screen that met the other one.
+    func comparesFingerprints(
+        _ shown: Binding<Bool>, connectionId: Int64?, done: @escaping () -> Void
+    ) -> some View {
+        modifier(FingerprintSheet(shown: shown, connectionId: connectionId, done: done))
+    }
+}
+
+private struct FingerprintSheet: ViewModifier {
+    @Environment(SetupSession.self) private var setup: SetupSession?
+    @Binding var shown: Bool
+    let connectionId: Int64?
+    let done: () -> Void
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $shown) {
+            if let connectionId, let setup {
+                ConnectionEditSheet(connectionId: connectionId, checksComputer: true, onSaved: done)
+                    .environment(setup)
+            }
         }
     }
 }

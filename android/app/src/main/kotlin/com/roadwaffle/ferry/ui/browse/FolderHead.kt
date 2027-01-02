@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.browse
 
 import android.content.ClipData
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.crumbs
@@ -87,10 +90,12 @@ private fun PlacesState.fullPath(
 private fun rememberCopier(): (String) -> Unit {
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     return { words ->
         scope.launch {
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", words)))
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 Toast.makeText(context, R.string.path_copied, Toast.LENGTH_SHORT).show()
             }
@@ -226,6 +231,8 @@ internal fun OldContents(
             }
             TextButton(onRetry) { Text(stringResource(R.string.try_again)) }
         }
+        // Signing in again helps for a week only, unless the person knows why Google ended it.
+        if (problem.headline == R.string.drive_fault_expired) Note(stringResource(problem.advice))
         signIn()
     }
 }

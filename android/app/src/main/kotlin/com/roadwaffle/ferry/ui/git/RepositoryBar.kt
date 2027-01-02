@@ -86,6 +86,8 @@ fun rememberGitHere(
             val place = if (marks == null) ferry.core.locations().firstOrNull { it.id == locationId } else null
             val unknown =
                 place?.kind == LocationKind.DEVICE &&
+                    !ferry.places.state.value
+                        .isOnCard(locationId) &&
                     withContext(Dispatchers.IO) { File(File(place.path, path), ".git").isDirectory }
             GitHere(marks, unknown)
         }

@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.syncs
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Places
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.words.Problem
@@ -119,6 +120,12 @@ class NewSyncModel(
         val first = now.first ?: return
         val other = now.other ?: return
         if (now.starting) return
+        // Nothing offers it; this is the last look, since such a sync could lose files (SPEC §7).
+        val chosen = (listOf(first, other) + now.more).filterIsInstance<SyncFolder.Existing>()
+        if (chosen.any { places.state.value.isOnCard(it.locationId) }) {
+            mutableState.update { it.copy(problem = onCard) }
+            return
+        }
         mutableState.update { it.copy(starting = true, problem = null, shared = emptyList()) }
         viewModelScope.launch {
             try {
@@ -215,3 +222,5 @@ class NewSyncModel(
         }
     }
 }
+
+private val onCard = Problem(R.string.card_no_sync, R.string.card_no_sync_advice, "app.sync.on-card")

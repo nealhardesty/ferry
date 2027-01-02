@@ -77,6 +77,8 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.AccountState
@@ -200,6 +202,7 @@ private fun Wizard(
             }
         }
         Introduction(state, model::choose)
+        HelpLink(HelpTopic.CONNECTIONS, words = R.string.help_drive, at = "google-drive")
         if (state.id == null || state.done.isNotEmpty()) {
             SectionTitle(R.string.drive_at_google)
             if (!app.isRelease) Note(stringResource(R.string.drive_other_key), color = MaterialTheme.colorScheme.error)

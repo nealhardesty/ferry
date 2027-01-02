@@ -2,22 +2,29 @@ package com.roadwaffle.ferry.runtime
 
 import android.content.Context
 import androidx.annotation.Keep
+import com.roadwaffle.ferry.ui.viewers.pdf.ReadingCaches
+import com.roadwaffle.ferry.ui.viewers.pdf.ReadingOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.EventListener
 import uniffi.ferry_ffi.EventSubscription
+import java.io.File
 import java.util.TimeZone
 
 /** The running core and what is made once beside it. Every screen is given this. */
 class Ferry(
-    context: Context,
+    private val context: Context,
     private val live: Core,
     val folders: AppFolders,
     private val scope: CoroutineScope,
@@ -33,6 +40,7 @@ class Ferry(
     @Keep
     private var subscription: EventSubscription? = null
 
+    val settings = SettingsStore(core, events, scope)
     val lock = AppLock(core, scope, PhoneOwner(context))
     val device = DeviceMonitor(context) { live.reportEnvironment(it) }
     private val storage = PhoneStorage(context)
@@ -46,10 +54,26 @@ class Ferry(
         Repositories(core, events, scope) { id, page ->
             Destination.pending.value = Destination.Repository(id, page)
         }
-    val transfers = Transfers(core, events, scope, Inbox.folder(context))
+    val transfers =
+        Transfers(
+            core,
+            events,
+            scope,
+            Inbox.folder(context),
+            context.getSharedPreferences("transfers", Context.MODE_PRIVATE),
+        )
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
-    val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
+    val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)
+    private val secrets = KeystoreSecretStore(folders.secrets, KeystoreKey())
+    val drive = DriveSignIns(core, secrets, scope, context.packageName)
+    internal val automation = Automation.on(context, core, syncs, secrets)
+
+    /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
+    suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
+
+    internal val readingOptions = ReadingOptions(core, scope)
+    internal val readingCaches = ReadingCaches(core, events, scope, folders.caches)
 
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {
@@ -58,7 +82,10 @@ class Ferry(
 
     private val changes = ChangeWatcher(context, core, scope, storage)
     val notices = Notices(context, core, events, scope)
-    val background = Background(context, core, scope, syncs, transfers, repositories, device, changes, notices)
+    private val wakes = WakeLog(File(folders.support, "background/wakes.jsonl"))
+    val background = Background(context, core, scope, syncs, transfers, repositories, device, changes, notices, wakes)
+    val selfTest = SelfTest(core, events, scope)
+    val welcome = Welcome(context, core)
 
     fun begin() {
         // The engine is built with this on first use: before anything syncs.
@@ -72,15 +99,33 @@ class Ferry(
                 },
             )
         scope.launch { lock.begin() }
+        settings.begin()
+        scope.launch {
+            settings.state
+                .mapNotNull { it.text(Keys.THEME) }
+                .distinctUntilChanged()
+                .collect(context::wear)
+        }
+        launch { settings.fill(Keys.DEVICE_NAME, modelName()) }
         device.begin()
         thumbnails.begin()
         places.begin()
         vaultFiles.begin()
+        readingCaches.begin()
+        takenPages.begin()
         syncs.begin()
         transfers.begin()
+        scope.launch {
+            places.state
+                .map { it.away }
+                .distinctUntilChanged()
+                .collect(transfers::away)
+        }
         drive.begin()
         repositories.begin()
         notices.begin()
+        // Before this process can be woken itself: what is still open was cut off with the one before.
+        quietly { wakes.settle(Allowance.exits(context)) }
         background.begin()
     }
 

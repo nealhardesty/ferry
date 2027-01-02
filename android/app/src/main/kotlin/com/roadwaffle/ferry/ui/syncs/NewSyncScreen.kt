@@ -42,6 +42,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.icon
@@ -194,6 +195,7 @@ fun NewSyncScreen(
                         title = stringResource(R.string.option_review),
                         icon = R.drawable.ic_list,
                         detail = stringResource(R.string.option_review_note),
+                        modifier = Modifier.switched(state.reviewFirstRun),
                         onClick = { model.setReview(!state.reviewFirstRun) },
                         trailing = { Switch(state.reviewFirstRun, onCheckedChange = null) },
                     )
@@ -272,9 +274,11 @@ private fun LazyListScope.side(
             }
         }
     }
-    items(places.listed, key = { "${taken != null}-${it.id}" }) { location ->
+    val (cards, offered) = places.listed.partition { places.isOnCard(it.id) }
+    items(offered, key = { "${taken != null}-${it.id}" }) { location ->
         LocationChoice(ferry, places, location, taken, onChoose) { onInside(location.id) }
     }
+    if (cards.isNotEmpty()) item(key = "${taken != null}-cards") { Note(stringResource(R.string.card_no_sync)) }
     if (taken != null && !phoneIsTaken) {
         item(key = "hidden-folder") {
             Row(

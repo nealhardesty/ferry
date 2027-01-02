@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -104,7 +106,12 @@ fun SkipFolders(
                     // A skipped folder takes everything in it along: there is nothing to choose inside.
                     onClick = if (syncs) ({ inside = path }) else null,
                     trailing = {
-                        Switch(syncs, { onSkip(path, !it) }, Modifier.testTag("skip-${folder.name}"), enabled = !byFile)
+                        Switch(
+                            syncs,
+                            { onSkip(path, !it) },
+                            Modifier.testTag("skip-${folder.name}").semantics { contentDescription = folder.name },
+                            enabled = !byFile,
+                        )
                     },
                 )
             }

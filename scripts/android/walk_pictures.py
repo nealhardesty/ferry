@@ -254,7 +254,7 @@ def picture_in_vault():
     walk.tap("Copy To…")
     walk.reach(vault)
     walk.tap("Copy Here")
-    walk.wait("the copy in the vault", lambda: walk.shell(f"find {walk.PHONE}-seen/d -name '*.c9r' -type f").strip())
+    walk.wait("the copy in the vault", lambda: walk.shell(f"find {walk.PHONE}-seen/d -name '*.c9r' ! -name dirid.c9r -type f").strip())
     before = kept()
     walk.tab("Browse")
     walk.reach(vault)
@@ -273,8 +273,8 @@ def picture_in_vault():
         raise walk.Stopped("a locked vault shows a file")
     walk.tab("Browse")
     walk.button_of(vault, "More")
-    walk.tap("Remove Location…")
-    walk.tap("Remove")
+    walk.tap("Remove Vault…")
+    walk.tap("Remove Vault")
     walk.shell(f"rm -rf {walk.PHONE}-seen")
 
 

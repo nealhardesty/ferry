@@ -24,6 +24,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import signal
 import struct
 import subprocess
 import sys
@@ -52,6 +53,10 @@ class Stopped(Exception):
     """A step did not get where it should."""
 
 
+# A walk that is ended from outside, by `timeout` or `kill`, still puts back what it changed: its `finally` parts run.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit("the walk was ended from outside"))
+
+
 def adb(*args: str) -> str:
     done = subprocess.run(["adb", "-s", SERIAL, *args], capture_output=True, text=True, timeout=300)
     return done.stdout + done.stderr
@@ -75,9 +80,18 @@ def nodes() -> list[ET.Element]:
     if "dumped to" not in shell("timeout 20 uiautomator dump /sdcard/walk.xml"):
         return []  # the screen was moving
     try:
-        return list(ET.fromstring(shell("cat /sdcard/walk.xml")).iter("node"))
+        found = list(ET.fromstring(shell("cat /sdcard/walk.xml")).iter("node"))
     except ET.ParseError:
         return []
+    # Of Android's own parts on a busy computer. Such a dialog about Ferry is a fault, and is left standing.
+    hung = [words(n) for n in found if re.search(r"(isn.t|not) responding$", words(n))]
+    if hung and "Ferry" not in hung[0]:
+        print(f"        {hung[0]}: told to wait", flush=True)
+        for node in found:
+            if words(node) == "Wait":
+                press(node)
+        return []
+    return found
 
 
 def words(node: ET.Element) -> str:
@@ -121,18 +135,29 @@ def press(node: ET.Element) -> None:
 def reach(text: str) -> None:
     """Scrolls down until the words are on the screen, then taps them."""
     end = time.time() + WAIT
-    before, still = None, 0
+    before, still, place, again = None, 0, None, False
     while time.time() < end:
         shown = nodes()
         match = [n for n in shown if words(n) == text]
         if match:
-            press(match[0])
-            return
+            # A tap on a list that still moves only stops it.
+            if (before is None and not again) or match[0].get("bounds") == place:
+                press(match[0])
+                return
+            place = match[0].get("bounds")
+            continue
         # At the end nothing moves any more. A few looks more, since a screen may still be opening.
         now = [(words(n), n.get("bounds")) for n in shown]
         still = still + 1 if now == before else 0
-        if still > 5:
+        if still > 5 and again:
             break
+        if still > 5:
+            # Once more from the top: the first look may have been at a screen still opening, and the row passed by.
+            again, before, still = True, None, 0
+            for _ in range(4):
+                shell("input swipe 540 900 540 1700 150")
+            time.sleep(1)
+            continue
         before = now
         shell("input swipe 540 1700 540 900 400")
         time.sleep(1)
@@ -171,7 +196,8 @@ def launch() -> None:
     print(f"        opened in {took.group(1) if took else '?'} ms{' and more' if 'timeout' in out else ''}", flush=True)
 
 
-def fresh_install() -> None:
+def fresh_install(welcome: bool = False) -> None:
+    """Ferry as it is the first time, past Welcome unless that is what is looked at."""
     # A tap on something that is still sliding in goes nowhere.
     for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {scale} 0")
@@ -180,7 +206,17 @@ def fresh_install() -> None:
     if "Success" not in out:
         raise Stopped(f"it does not install: {out.strip()}")
     launch()
-    see("Browse")
+    if not welcome:
+        tap("Skip")
+
+        def past():
+            shown = nodes()
+            # On a busy computer the first tap can come before the screen takes any.
+            for node in (n for n in shown if words(n) == "Skip"):
+                press(node)
+            return any(words(n) == "Use this phone’s files" for n in shown)  # a narrow window and a wide one have it
+
+        wait("Browse, after Welcome", past)
 
 
 def allow_files() -> None:
@@ -350,7 +386,7 @@ def settle_conflict() -> None:
         wait("the notification of a conflict", lambda: told("conflict"))
     if server(f"cat {SHARE}/server.txt").strip() != "from-the-server":
         raise Stopped("the empty file replaced the one on the server")
-    tap(f"Keep the Version in ferry › {NAME}")
+    reach(f"Keep the Version in ferry › {NAME}")
     wait("the server's version on the phone", lambda: "from-the-server" in shell(f"cat {PHONE}/server.txt"))
     see("Nothing to resolve")
     wait("the conflict's notification to go", lambda: not told("conflict"))
@@ -390,7 +426,7 @@ def files_in_browse() -> None:
     tab("Browse")
     tap("This Phone")
     tap("Ferry")
-    tap(f"{NAME}-own")
+    reach(f"{NAME}-own")
     see("one.txt")
 
     def order():
@@ -399,6 +435,7 @@ def files_in_browse() -> None:
 
     press(top_button("More"))
     tap("Name")  # by name already: it turns round, behind the menu
+    shell("input swipe 800 1900 800 900 400")  # the menu is longer than the screen
     see("Folders First")
     go_back()
     wait("the names the other way round", lambda: order() == ["two.txt", "one.txt"])
@@ -470,11 +507,19 @@ def vault() -> None:
     see(f"{NAME}-vault")
     tap("New Folder")
     see("Cancel")
-    typed("Secret")
+    typed("Hideaway")
     tap("New Folder", last=True)
-    see("Secret")
-    if "vault.cryptomator" not in shell(f"ls {PHONE}-vault") or "Secret" in shell(f"ls -R {PHONE}-vault"):
+    see("Hideaway")
+    if "vault.cryptomator" not in shell(f"ls {PHONE}-vault") or "Hideaway" in shell(f"ls -R {PHONE}-vault"):
         raise Stopped("the vault's files are not on the phone, or show a name")
+    tap("Hideaway")
+    see("This folder is empty")
+    time.sleep(2)
+    if "not debuggable" in shell(f"run-as {PACKAGE} true"):
+        print("        not looked for in Ferry's own storage: this build does not let anybody in", flush=True)
+    elif found := shell(f"run-as {PACKAGE} grep -rl Hideaway . 2>/dev/null").strip():
+        # SPEC §10.5: a name in a vault is not written down anywhere (found in `window.xml`, 2027-01-01).
+        raise Stopped(f"a folder's name in the vault is in Ferry's own storage: {found}")
     tab("Browse")
     button_of(f"{NAME}-vault", "More")
     tap("Lock")
@@ -486,11 +531,11 @@ def vault() -> None:
     see("That password does not open this vault.")
     fill("Password", "walk-the-plank", clear=20)
     tap("Unlock")
-    see("Secret")
+    see("Hideaway")
     tab("Browse")
     button_of(f"{NAME}-vault", "More")
-    tap("Remove Location…")
-    tap("Remove")
+    tap("Remove Vault…")
+    tap("Remove Vault")
     shell(f"rm -rf {PHONE}-vault")
 
 

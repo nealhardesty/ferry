@@ -27,10 +27,14 @@ marks as you pass them. All of the above but `git-stores-up` has been done under
 
 ## Where it stands, 2027-01-01
 
-**Ferry 0.11.0 for Android is on GitHub** (`apk-v0.11.0`), signed with the owner's key. New in it: thumbnails, the Icons view,
+**Ferry 0.13.0 for Android is on GitHub** (`apk-v0.13.0`), signed with the owner's key. New in it: ranks 16 to 23 and the PDF reader's second
+part. New in 0.12.0: rank 15. New in 0.11.0: thumbnails, the Icons view,
 the swipe to the next file, the question before a large copy on mobile data, the PDF reader, everyday file work, zips,
-one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. Rank 15 came after it, and no release
-has it. `VERSION` is 0.12.0 now, so the next Android release is 0.12.0.
+one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. Being built since 2027-01-01, each on a branch of its
+own: the text editor (rank 24) and the gaps in [android-catch-up.md](android-catch-up.md) (rank 25).
+
+**0.9.0 to 0.12.0 have a fault of privacy, mended in 0.13.0:** the name of the folder last open stayed in Ferry's own storage, a
+vault's folder too. 0.13.0 removes it when it is opened.
 
 **0.10.0 has two faults of privacy, mended in 0.11.0:** an open file stayed readable after its vault locked, and a vault whose
 password was kept opened by an empty field. Whoever has 0.10.0 should update.
@@ -124,6 +128,18 @@ no New Folder, New File or Add Files. Not tried: a bucket's empty folder, the ba
 same name and one cleaned up the other's folder on the server (names now hold the emulator's number), and `late_press`
 took the parent's name leaving the screen for a folder opened, but the path bar keeps it there. `mobile_data` needs
 `ask_while_closed` before it, which opens Ferry again.
+
+**The release build of 0.13.0, 2027-01-01** (build 911, 1bba519, signed, `make android-publish`; Android 17, x86_64). On the very file
+that was published, all passed: 0.12.0 updated to it with a server and a sync, which synced a change before Ferry was opened; the
+standard walk but `LONG`; files; views; App Lock with a finger; the PDF reader. On debug builds only: syncs,
+places, settings, touches, panes, wide windows, Drive, help, the words and pages of a PDF. The PDF walk stopped once: it counted the kept pictures with
+`run-as`, which a released build refuses; it now says so and goes on. Not on it: GitHub and Google themselves, Android 12 to 16, a real phone.
+
+**The release build of 0.12.0, 2027-01-01** (build 798, 12eae24, signed, `make android-publish`; Android 17, x86_64): the
+standard walk but `LONG` in one go; folding; the panes; the PDF reader; file work; one-tap sync; App Lock; and 0.11.0
+updated to it with a server and a sync, which synced a change before Ferry was opened. All passed on the very file that was
+published. Two stops before were a mix-up of devices: **emulators started at the same moment get their numbers in any order**, so
+ask `adb -s <serial> emu avd name`. Not on it: Google Drive, GitHub, Android 12 to 16, a real phone.
 
 **A fault found so, and mended:** a script in an HTML file could send by WebRTC with the internet switched off (SPEC §27,
 2026-12-31). No release had that viewer before 0.11.0, which has it mended. **The emulator's fault, not Ferry's:** films recorded on the emulator with

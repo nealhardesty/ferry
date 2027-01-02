@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.ferry_ffi.ClashChoice
+import uniffi.ferry_ffi.LocationDraft
 import uniffi.ferry_ffi.TransferState
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
@@ -52,6 +53,48 @@ class TransfersTest : CoreFixture() {
             transfers.delete(picked)
             over()
             assertEquals(listOf("stays.txt"), File(storage.root, "From").list()!!.toList())
+        }
+
+    @Test
+    fun `a copy that fails is told of until somebody looks, and never again`() =
+        runBlocking {
+            val phone = places.phone().id
+            file("From/a.txt", "a")
+            transfers.copy(Selection(phone, listOf("From/gone.txt")), phone, "From")
+            val now = over()
+            assertEquals(TransferState.FAILED, now.jobs.single().state)
+            assertEquals(1, now.failedSince(transfers.seen.value).size)
+            transfers.see()
+            assertTrue(now.failedSince(transfers.seen.value).isEmpty())
+            assertEquals("it stays in the list", 1, transfers.state.value.jobs.size)
+        }
+
+    @Test
+    fun `a copy to a card that is taken out waits for it, and one elsewhere goes on`() =
+        runBlocking {
+            val phone = places.phone().id
+            val card = File(storage.root.parentFile, "card").apply { mkdirs() }
+            val other =
+                core
+                    .addLocation(
+                        LocationDraft("Card", null, card.path, null, createFolder = false, probe = true),
+                    ).id
+            // Both stand still at their question, as a long copy would be under way.
+            file("From/a.txt", "a")
+            file("To/a.txt", "old")
+            File(card, "a.txt").writeText("old")
+            val from = Selection(phone, listOf("From/a.txt"))
+            transfers.copy(from, other, "")
+            transfers.copy(from, phone, "To")
+            withTimeout(60.seconds) { transfers.state.first { it.active.size == 2 && it.question != null } }
+            transfers.away(setOf(other))
+            val now = withTimeout(60.seconds) { transfers.state.first { it.active.size == 1 } }
+            assertEquals(phone, now.active.single().destLocationId)
+            assertEquals(TransferState.PAUSED, now.jobs.single { it.destLocationId == other }.state)
+            assertEquals("old", File(card, "a.txt").readText())
+            transfers.away(emptySet())
+            withTimeout(60.seconds) { transfers.state.first { it.active.size == 2 } }
+            assertEquals("old", File(card, "a.txt").readText())
         }
 
     @Test

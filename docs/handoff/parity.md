@@ -23,40 +23,47 @@ stand for several there; keep the two in agreement.
 |---|---|---|---|
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
-| Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did, in some folders every time; the list there now begins with a line that is always present (`FolderScreen.kt`) | A fault seen on Android | Open; to be looked at |
-| A file opened from Recents or Favorites can be swiped on from, through the folder it is in, and a long press there offers Show in Folder. `RecentsView.swift` opens the file alone; for Favorites, look | SPEC §16.2, "The next file". On Android both do | Android, 2026-12-30 | Taken, 2027-01-01, branch `ios-recents` |
-| Look whether a tall picture in medium icons is soft: a thumbnail of 256 pixels, cut to a square, has fewer dots than a square of 104 points | On Android the 1,024 pixel one is asked for there, for files on the device only, where it costs no transfer | Seen on Android, 2026-12-30 | Open; to be looked at |
+| Help: a link from a page to a screen of Ferry, a page that opens at the words that were searched for, and a test that every button a page names is in the app | SPEC §22.5, "On Android"; `HelpPagesTest.kt` | Android, 2027-01-01 | Open, later |
 
 ## Android owes (the Windows machine)
 
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
+| Saving pages of a PDF out of a vault leaves no plain file on the way. `TakenPages.kt` writes the made PDF into app storage and gives it to `upload`; `new_file` takes up to 256 MB as bytes since 0.13.0 | SPEC §10.4; ARCHITECTURE §9.1 | The Mac, 2027-01-01, read in the code | Open, small |
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
-| PDF: Reading Options in one sheet, paper in white, sepia, gray and black with pictures in their colors | SPEC §22.10. `reading.paper` takes the place of `reading.dark_pages`, which the core still declares for Android alone and copied into `reading.paper` once (migration 11). Move to `reading.paper`, then ask for `reading.dark_pages` to be taken out of the core. An app that does not know a value takes white | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: the line through the book, with the page's picture and chapter | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| Continue Reading at the top of Recents | SPEC §22.10. `readingUnderWay`, `removeReadingUnderWay`; The new fields of `ReadingPlace` (`asText`, `pages`, `lastSeen`) have defaults, so the reader there builds as it is; but `pages` must be given or nothing is listed, `lastSeen` (the last page on screen) says that a document is finished, and `asText` left out is stored as off. The pictures are the app's, in its cache, and go by `readingDocuments` and `forgetReadingPlace` | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: taps at the edges turn the page; Scroll by Itself | SPEC §22.10, `reading.tap_edges`, `reading.scroll_speed` | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: Show as Text | SPEC §22.10, with the rules by which lines become paragraphs. `ReadingPlace.asText` | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: Read Aloud, also with the screen locked | SPEC §22.10. The name on the lock screen, vaults and the player are the points to get right | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: Recognize Text in pages that are pictures | SPEC §22.10. On the device only; if Android cannot do that without a service, leave it out and say so | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: Save or Print Pages; Find and Read Aloud over selected words | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: two taps on a column; a finger held on a link shows where it leads | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: how much is left in the chapter | SPEC §22.10. `readingPace` counts and decides when there is enough to go by | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
-| PDF: a chapter or a link in the other pane; Notes Beside It | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
+| Show in Folder opens the folder **with the file in sight and marked**, however far down it is, and with hidden files shown for the moment if it is one; a slideshow comes to the picture, a file it does not show is shown in the list. A file that is gone is said to be no longer in the folder. Not offered for a file in a locked vault. On Android the folder opens at its top, and it is always offered | SPEC §16.2, "Show in Folder" | iPhone and iPad, 2027-01-01 | Open |
+| A file that is gone is offered for removal from Recents or Favorites when it is opened there. On Android `rememberPathOpener` only opens the viewer, which says that it is gone (read in the code) | SPEC §16.2, "The next file" | iPhone and iPad, 2027-01-01 | Open |
+| SSH: Add Location › Computer over SSH, with an address typed as after `ssh`, a password or a key, and the rest under Options; computers found by Bonjour (`_ssh._tcp`, `_sftp-ssh._tcp`) | SPEC §16.2, "A computer over SSH". The address is taken apart when its field is left. `SSHAddress.swift` lists the forms it knows, and its tests can be copied | iPhone and iPad, 2027-01-01 | Open. The core's part is on `master` since 0.13.0 |
+| SSH: the fingerprint before anything is sent, and both when it changed. Everywhere a connection "needs sign-in" for that reason, the words and the step are others: Check its fingerprint, Compare Fingerprints… | SPEC §16.2. `stateCode` tells the two apart; asking for the password again there would be wrong | iPhone and iPad, 2027-01-01 | Open |
+| SSH: a key made in Ferry, chosen from a file or pasted; its public half to copy, to share, and as one line that adds it on the computer | SPEC §16.2. The private half is never in a view | iPhone and iPad, 2027-01-01 | Open |
+| The terminal: in a pane, left running when one goes back, with a row of keys, a title, text size and colors | SPEC §16.2, "The terminal". ROADMAP §4.7 names ConnectBot's `termlib`. Above all: read the next output only when the last is drawn, or a flood fills the memory | iPhone and iPad, 2027-01-01 | Open |
+| The terminal: several lines are shown before they are pasted; links are opened after asking, `http`, `https` and `mailto` only; a program changes the clipboard only with a yes, and never reads it | SPEC §16.2. One pasted line loses its line end. Refuse every clipboard protocol the library knows, not OSC 52 alone | iPhone and iPad, 2027-01-01 | Open |
+| The terminal: why it ended, in words, Connect Again below what was there, and the quiet line of mosh | SPEC §16.2. What Android does to an app in the background is not what iOS does: the sentence about tmux must say what is true there, or a foreground service keeps the session | iPhone and iPad, 2027-01-01 | Open |
+| mosh: offered once in a quiet line where the computer has it, a quiet line when SSH is used instead, and the terminal goes on when the network changes | SPEC §16.2. Call `network_changed()` on every open terminal when Ferry comes to the front and when the network changes; `not_over_mosh()` is the line to show once; `next_clipboard()` is a wish to ask about | iPhone and iPad, 2027-01-01 | Open |
+| SSH: a computer that gives a terminal and no files is added with Add It for the Terminal, and its folder leads on with Open Terminal | SPEC §16.2. `store.ssh.no-files`; added without a probe. The core's summary for it ("this build cannot use it") is not shown | iPhone and iPad, 2027-01-01 | Open |
+| What a second look at both apps' code found, 2027-01-01 | [android-catch-up.md](android-catch-up.md) | iPhone and iPad | Being built, in four parts |
+| PDF: Recognize Text in pages that are pictures | SPEC §22.10. Google's recognizer reports its use to Google and cannot be told not to; another would add 13 MB of somebody's prebuilt code. One in the shared core would serve both apps | iPhone and iPad | Waits for the owner: left out until then, SPEC §20.5 |
+| PDF: Notes Beside It | SPEC §22.10 | iPhone and iPad | Waits for the text editor, rank 24 |
+| PDF: a selection over more than one page; Read Aloud from Here in Show as Text | SPEC §22.10 | iPhone and iPad | Open, small |
 
 ## Wanted on both, built on neither
 
 | Wanted | Behavior | State |
 |---|---|---|
-| Files over SSH: browse and sync, a terminal, and mosh | ROADMAP §4.7; the design and the names of the API: [ssh.md](ssh.md) | Begun on the Mac, 2027-01-01, branch `ssh`. The core first; Android can build on it as soon as it is on `master` |
+| Files over SSH: browse and sync, a terminal, and mosh | ROADMAP §4.7; the design and the names of the API: [ssh.md](ssh.md) | Built for iPhone and iPad and in the core, 0.13.0; Android's part can begin |
 
 ## Settled
 
 | What | Where | When |
 |---|---|---|
+| Android: Welcome, Diagnostics with Background Activity, the keys, what is felt and said at the end of a run, the drawings | SPEC §22.3, §22.6 to §22.8; [touches.md](touches.md) | 2027-01-01, with this row |
+| Android: the PDF reader's second part: contents with chapters, Reading Options and papers, the line through the book, turning at the edges, Scroll by Itself, what is left, the card of a link, Continue Reading, selecting, Show as Text, Read Aloud, Save or Print Pages | SPEC §22.10, §20.5; [pdf-reader.md](pdf-reader.md), [pdf-words.md](pdf-words.md), [pdf-file.md](pdf-file.md) | 2027-01-01, with this row |
+| Android: Settings as on iPhone: appearance, recents, a switch for each notification, the device's name | SPEC §18, §20.5, `ui/settings/` | 2027-01-01, with this row |
+| Android: a conflict's own screen, with both versions, a text line by line, and a question before one is deleted for good; the conflicts and problems of all syncs at the top of Syncs; a day of the trash put back at once | SPEC §6.7, `ui/syncs/ConflictScreen.kt` | 2027-01-01, with this row |
+| Android: Help | SPEC §22.5, `ui/help/` | 2027-01-01, with this row |
 | Android: the path bar, the banner over contents from last time with Try Again, what a folder adds up to, and an empty folder that says why and offers Add Files | SPEC §16.2, §16.4, `ui/browse/FolderHead.kt` | 2027-01-01, with this row |
 | Android: the divider between two panes is where the finger is. It trailed by 8 dp in a slow drag and ran 48 dp ahead in a quick one | SPEC §16.1, §27, `ui/wide/Panes.kt` | 2027-01-01, with this row |
-| Android: what stands at the foot of a lower pane is clear of the bottom bar. Seen on the longest form and a PDF; there is no slideshow yet to look at | SPEC §16.1 | 2027-01-01, with this row |
+| Android: what stands at the foot of a lower pane is clear of the bottom bar. Seen on the longest form, a PDF and, 2027-01-01, the slideshow; `walk_views.py` checks it | SPEC §16.1 | 2027-01-01, with this row |
 | Android sorts a folder by name, date, size or kind | SPEC §17.4 | 2026-12-29, 6fa2143 |
 | Sorting, or another view, leaves the switch for hidden files as it is, at the top of a location and in a vault. Mended in the core (`set_folder_view`), so Android no longer has to send the switch along | SPEC §17.4 | 2026-12-29, with this row |
 | iPhone and iPad: Delete says how many files a folder holds, and how much | SPEC §9.1 | 2026-12-30, with this row |
@@ -84,3 +91,6 @@ stand for several there; keep the two in agreement.
 | iPhone and iPad: a script in an HTML file could send by WebRTC with the internet switched off. **The fault was there**, and in every build before 0.11.0; scripts now bring the internet with them, as on Android | SPEC §22.1, §27 (2026-12-31), `WebSandboxTests` | 2026-12-31, d40c18d |
 | iPhone and iPad: Dark Pages, Trim Margins and Right to Left no longer stand in the PDF reader's menu, so it cannot stay open over them. They are in Reading Options, which is closed by the person. A choice in a menu that was not taken, twice of 17 on an iPad, is unexplained (SPEC §27, 2026-12-31) | SPEC §22.10 | 2026-12-31, with this row |
 | iPhone and iPad: the divider between two panes no longer trails behind a quick finger | SPEC §16.1, `PaneDivider.swift` | 2026-12-31, with this row |
+| iPhone and iPad: a file opened from Recents, Continue Reading, Favorites or a search can be swiped on from, through its folder, and Show in Folder leads there, to the file | SPEC §16.2, `Features/Browse/FilePlaces.swift` | 2027-01-01, with this row |
+| iPhone and iPad: a line above a folder’s files that is read later than they are comes in in sight and covers none. **The fault is not there**: what stands above is an inset of the list, and the rows make room. `testABarThatComesLateIsInSightAndCoversNoFile` and its neighbor watch it in the list, the icons and the tree | `GitFlowTests.swift` | 2027-01-01, with this row |
+| iPhone and iPad: a tall picture in medium icons is sharp. **The fault was there**: 118 dots across for a phone’s screenshot and 192 for a photo, where an iPhone shows 312. Files on the device are drawn from the 1,024 pixel one now, once their cell stays on screen | SPEC §9.6, `FileIcon.swift`, `ThumbnailStore.swift` | 2027-01-01, with this row |

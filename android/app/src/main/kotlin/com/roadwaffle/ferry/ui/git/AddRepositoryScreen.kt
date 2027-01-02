@@ -46,6 +46,7 @@ import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.connections.PasswordField
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
@@ -241,7 +242,8 @@ fun AddRepositoryScreen(
             stringResource(R.string.git_keep_in),
             stringResource(R.string.git_keep_here),
             onCancel = { chooses = false },
-            offers = { it.kind == LocationKind.DEVICE },
+            // On a card that is pulled out, files that cannot be read look deleted to Git as well.
+            offers = { it.kind == LocationKind.DEVICE && !places.isOnCard(it.id) },
         ) { location, path ->
             chooses = false
             model.change { it.copy(into = CloneInto.Folder(location, path)) }
@@ -292,6 +294,7 @@ fun AddRepositoryScreen(
                 Row(
                     stringResource(R.string.git_shallow),
                     R.drawable.ic_history,
+                    Modifier.switched(state.shallow),
                     onClick = { model.change { it.copy(shallow = !it.shallow) } },
                     trailing = { Switch(state.shallow, onCheckedChange = null) },
                 )
@@ -414,35 +417,5 @@ private fun CloningNow(
 internal fun CertificateDialog(
     ask: CertificateAsk,
     onAnswer: (Boolean) -> Unit,
-) = AlertDialog(
-    // Only one of the two buttons answers.
-    onDismissRequest = {},
-    confirmButton = {
-        TextButton(
-            { onAnswer(true) },
-            Modifier.testTag("trust"),
-        ) { Text(stringResource(R.string.git_certificate_trust)) }
-    },
-    dismissButton = { TextButton({ onAnswer(false) }) { Text(stringResource(R.string.git_certificate_dont)) } },
-    title = { Text(stringResource(R.string.git_certificate_title)) },
-    text = {
-        Column(
-            Modifier.verticalScrollable(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(stringResource(R.string.git_certificate_body, ask.host))
-            Text(stringResource(R.string.git_certificate_fingerprint), style = MaterialTheme.typography.titleSmall)
-            SelectionContainer {
-                Text(
-                    ask.certificate.fingerprintShown,
-                    Modifier.testTag("fingerprint"),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                )
-            }
-        }
-    },
-)
-
-@Composable
-private fun Modifier.verticalScrollable() =
-    this.then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))
+) = com.roadwaffle.ferry.ui.common
+    .CertificateDialog(ask.host, ask.certificate, onAnswer = onAnswer)

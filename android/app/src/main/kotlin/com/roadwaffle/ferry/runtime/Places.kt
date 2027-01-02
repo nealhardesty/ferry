@@ -7,10 +7,14 @@ import android.os.Environment
 import android.telephony.TelephonyManager
 import com.roadwaffle.ferry.R
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -40,11 +44,26 @@ interface DeviceStorage {
 
     /** Whether All Files Access is on (SPEC §20.2). */
     fun isAllowed(): Boolean
+
+    /** The SD cards and USB drives that are in now. */
+    fun volumes(): List<Volume> = emptyList()
+
+    /** One was put in or taken out. */
+    val volumeChanges: Flow<Unit> get() = emptyFlow()
+
+    /** The ID of the card or drive a path is on, whether it is in or not; `null` for the phone's own storage. */
+    fun volumeOf(path: String): String? = VolumePath.idOf(path)
 }
 
 class PhoneStorage(
     private val context: Context,
 ) : DeviceStorage {
+    private val cards = AndroidVolumes(context)
+
+    override fun volumes() = cards.now()
+
+    override val volumeChanges: Flow<Unit> get() = cards.changes
+
     override val root: File get() = Environment.getExternalStorageDirectory()
 
     override val name: String
@@ -95,14 +114,40 @@ data class PlacesState(
     /** The locations that are repositories. */
     val repositories: Set<Long> = emptySet(),
     val storageAllowed: Boolean = false,
+    /** The SD cards and USB drives that are in now. */
+    val volumes: List<Volume> = emptyList(),
+    /** Of those, the drives that can be read only once Ferry has started again ([startAgain]). */
+    val closed: List<Volume> = emptyList(),
+    /** What is on a card or a drive, with its ID: locations, folders in them, and the insides of vaults kept there. */
+    val onCards: Map<Long, String> = emptyMap(),
+    /** Those whose card or drive is not in. */
+    val away: Set<Long> = emptySet(),
 ) {
-    /** The places a person added (SPEC §16.5). */
-    val listed: List<LocationRecord> = all.filter(::isListed)
+    /** The places a person added (SPEC §16.5), whether they can be reached or not. */
+    val known: List<LocationRecord> = all.filter(::isListed)
+
+    /** The ones to go to: a card that is not in is left out until it is back. */
+    val listed: List<LocationRecord> = known.filter { it.id !in away }
+
+    /**
+     * Whether it is on something that can be pulled out at any moment. None of it is synced: a listing cut short by
+     * that reads like files the person deleted, and the core cannot tell the two apart yet (SPEC §7).
+     */
+    fun isOnCard(id: Long): Boolean = id in onCards
 
     /** The core hides a folder inside another place, as a sync's is. A repository is a place, wherever it is kept. */
     private fun isListed(location: LocationRecord) = !location.hidden || location.id in repositories
 
     fun location(id: Long): LocationRecord? = all.firstOrNull { it.id == id }
+
+    /**
+     * Whether the folder somebody is in may be written down for the next launch: not one inside a vault, whose
+     * names are kept off the device (SPEC §10.5), nor one of a place that is not known.
+     */
+    fun mayRemember(id: Long): Boolean {
+        val above = generateSequence(location(id)) { it.parentLocationId?.let(::location) }.take(all.size + 1).toList()
+        return above.isNotEmpty() && above.none { it.kind == LocationKind.VAULT || it.vaultId != null }
+    }
 
     /** How a location is named everywhere: "NAS", "NAS › Photos/2026". */
     fun name(
@@ -111,7 +156,7 @@ data class PlacesState(
     ): String {
         val location = location(id) ?: return removed
         if (isListed(location)) return location.name
-        val parent = listed.firstOrNull { it.id == location.parentLocationId }?.name ?: removed
+        val parent = known.firstOrNull { it.id == location.parentLocationId }?.name ?: removed
         val folder = location.folder
         return if (folder.isEmpty()) parent else "$parent › $folder"
     }
@@ -171,6 +216,7 @@ class Places(
     private val mutableState = MutableStateFlow(PlacesState())
     val state: StateFlow<PlacesState> = mutableState.asStateFlow()
     private val adding = Mutex()
+    private val reading = Mutex()
 
     fun begin() {
         scope.launch {
@@ -185,26 +231,116 @@ class Places(
             }
         }
         scope.launch { returned() }
+        scope.launch {
+            storage.volumeChanges.onEach { gone() }.conflate().collect {
+                returned()
+                // Android says so a moment before the files can be read.
+                repeat(CARD_TRIES) {
+                    if (!storage.isAllowed() || cardsWaiting().isEmpty()) return@collect
+                    delay(CARD_PAUSE_MS)
+                    returned()
+                }
+            }
+        }
+    }
+
+    /**
+     * What is on a card that goes is away at once, without asking the core, which may be busy with that very card:
+     * its files have to be closed within seconds ([CardSignal]).
+     */
+    private fun gone() {
+        val there = storage.volumes().map { it.id }.toSet()
+        mutableState.update { now -> now.copy(away = now.away + now.onCards.filterValues { it !in there }.keys) }
     }
 
     /** Ferry came to the front: the permission may have been given or taken away meanwhile. */
     suspend fun returned() {
         // The phone first, or Browse would say for a moment that there is nothing.
-        if (storage.isAllowed()) quietly { phone() }
+        if (storage.isAllowed()) {
+            quietly { if (storage.root.path !in leftOut()) phone() }
+            quietly { cards() }
+        }
         reload()
     }
 
-    suspend fun reload() {
+    /** The cards and drives that are in and not in Ferry, though nobody took them out of it. */
+    private suspend fun cardsWaiting(): List<Volume> {
+        val there = core.locations().filter { it.kind == LocationKind.DEVICE && !it.hidden }.map { it.path }
+        val leftOut = leftOut()
+        return storage.volumes().filter { it.root.path !in there && it.root.path !in leftOut }
+    }
+
+    /** Every card and drive that is in becomes a location by itself. One that was there keeps its own, and its name. */
+    private suspend fun cards() {
+        cardsWaiting().forEach { quietly { card(it) } }
+        val there = core.locations().filter { it.kind == LocationKind.DEVICE && !it.hidden }
+        for (card in storage.volumes()) {
+            val location = there.firstOrNull { it.path == card.root.path } ?: continue
+            // The switch on a card's side was moved, or Android mounts it another way now.
+            if (core.isWritable(location.id) != card.writable) quietly { core.probeLocation(location.id).wait() }
+        }
+    }
+
+    /** A card or a drive as a location, also one that was taken out of Ferry. */
+    suspend fun card(card: Volume): LocationRecord =
+        adding.withLock {
+            val path = card.root.path
+            leftOut(leftOut() - path)
+            val all = core.locations()
+            all.firstOrNull { it.kind == LocationKind.DEVICE && !it.hidden && it.path == path } ?: run {
+                val names = all.map { it.name }.toSet()
+                // Two cards of one maker have one name.
+                val name = FolderNames.free(card.name) { it in names }
+                core.addLocation(deviceDraft(name, path, create = false)).also { reload() }
+            }
+        }
+
+    /** What comes back by itself stays away once a person took it out of Ferry, until Add Location brings it back. */
+    suspend fun leave(ids: List<Long>) {
+        val paths = ids.mapNotNull { state.value.location(it) }.filter(::comesBack).map { it.path }
+        if (paths.isNotEmpty()) adding.withLock { leftOut(leftOut() + paths) }
+    }
+
+    /** This phone's storage, and a card or a drive as a whole: Ferry adds them itself. */
+    fun comesBack(location: LocationRecord): Boolean =
+        isWholePhone(location) || (location.kind == LocationKind.DEVICE && !location.hidden && isCard(location))
+
+    private fun isCard(location: LocationRecord) = storage.volumeOf(location.path) != null
+
+    private suspend fun leftOut(): Set<String> =
+        core
+            .settingText(LEFT_OUT)
+            .orEmpty()
+            .lines()
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+    private suspend fun leftOut(paths: Set<String>) {
+        if (paths != leftOut()) core.setSettingText(LEFT_OUT, paths.sorted().joinToString("\n"))
+    }
+
+    /** One at a time: of two at once, the one that read first could finish last and put back what was. */
+    suspend fun reload() = reading.withLock { read() }
+
+    private suspend fun read() {
         val fresh =
             runCatching {
+                val all = core.locations()
+                val vaults = core.vaults()
+                val volumes = storage.volumes()
+                val cards = CardPlaces.of(all, vaults, volumes, storage::volumeOf)
                 PlacesState(
                     loaded = true,
-                    all = core.locations(),
+                    all = all,
                     connections = core.connections().associateBy { it.id },
                     favourites = core.favourites(),
-                    vaults = core.vaults(),
+                    vaults = vaults,
                     repositories = core.repos().map { it.locationId }.toSet(),
                     storageAllowed = storage.isAllowed(),
+                    volumes = volumes,
+                    closed = volumes.filter { it.isUsb && storage.isAllowed() && !it.root.canRead() },
+                    onCards = cards.ids,
+                    away = cards.away,
                 )
             }.getOrNull()
         // What is known stays on screen when the core cannot say.
@@ -215,6 +351,7 @@ class Places(
     suspend fun phone(): LocationRecord =
         adding.withLock {
             val path = storage.root.path
+            leftOut(leftOut() - path)
             core.locations().firstOrNull { it.kind == LocationKind.DEVICE && !it.hidden && it.path == path }
                 ?: core.addLocation(deviceDraft(storage.name, path, create = false)).also { reload() }
         }
@@ -266,6 +403,9 @@ class Places(
 
     companion object {
         const val OWN_FOLDER = "Ferry"
+        private const val LEFT_OUT = "app.places-left-out"
+        private const val CARD_TRIES = 5
+        private const val CARD_PAUSE_MS = 1_000L
     }
 }
 

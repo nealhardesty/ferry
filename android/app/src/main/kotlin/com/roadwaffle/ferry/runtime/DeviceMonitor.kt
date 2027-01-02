@@ -65,7 +65,7 @@ class DeviceMonitor(
 
     fun reportNow() = report(read())
 
-    private fun read(): DeviceEnvironment {
+    fun read(): DeviceEnvironment {
         val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         return DeviceEnvironment(
             network = networkKind(capabilities),

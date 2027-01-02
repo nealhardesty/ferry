@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Welcome -->
+    <string name="welcome_title">Welcome to Ferry</string>
+    <string name="welcome_line">Your files, wherever they are, kept the same.</string>
+    <string name="welcome_browse">Browse everything</string>
+    <string name="welcome_browse_body">This device, a NAS, a bucket, a WebDAV server: one place to open, move and edit files.</string>
+    <string name="welcome_private">Keep some of it private</string>
+    <string name="welcome_private_body">Vaults encrypt files before they leave this device, in the Cryptomator format.</string>
+    <string name="welcome_nothing">Nothing leaves without you</string>
+    <string name="welcome_nothing_body">No account, no analytics. Passwords stay on this device, encrypted.</string>
+    <string name="welcome_name_body">When two devices change the same file, Ferry keeps both and uses this name to say whose copy is whose.</string>
+    <string name="welcome_start">Get Started</string>
+    <string name="welcome_skip">Skip</string>
+    <string name="welcome_later">Skip for Now</string>
+    <string name="welcome_continue">Continue</string>
+    <string name="welcome_files">Your files</string>
+    <string name="welcome_files_line">Add your files now, or at any time.</string>
+    <string name="welcome_files_done">Ferry may use the files on this phone. Add the rest now, or at any time.</string>
+    <string name="welcome_server">A Server or Account</string>
+    <string name="welcome_server_body">A NAS or computer (SMB), an S3 bucket, WebDAV, Nextcloud or Google Drive.</string>
+    <string name="welcome_ready">%1$s is ready</string>
+    <string name="welcome_ready_body">Open it to look around. Add more locations, or a vault, from Browse.</string>
+    <string name="welcome_set">You’re set</string>
+    <string name="welcome_set_body">Add a location whenever you like, from Browse.</string>
+    <string name="welcome_help">Help, in Settings, explains each part of Ferry in plain words.</string>
+    <string name="welcome_open">Open It</string>
+    <string name="welcome_finish">Start Using Ferry</string>
+
+    <!-- Settings › Appearance -->
+    <string name="decorative">Decorative Animations</string>
+    <string name="decorative_body">The small ferry that moves while a sync runs, and the drawings on empty lists.</string>
+
+    <!-- Settings › Diagnostics -->
+    <string name="diagnostics">Diagnostics</string>
+    <string name="diagnostics_line">Background activity, self-test, log and report</string>
+    <string name="test_title">Self-Test</string>
+    <string name="test_run">Run Self-Test</string>
+    <string name="test_core">Core engine</string>
+    <string name="test_folders">Ferry’s folders</string>
+    <string name="test_secrets">Keystore</string>
+    <string name="test_not_run">Not run</string>
+    <string name="test_running">Running</string>
+    <string name="test_passed">Passed</string>
+    <string name="test_failed">Failed</string>
+    <string name="now_title">Now</string>
+    <string name="now_memory">Memory in use</string>
+    <string name="now_network">Network</string>
+    <string name="network_wifi">Wi-Fi</string>
+    <string name="network_mobile">Mobile data</string>
+    <string name="network_wired">Wired</string>
+    <string name="network_other">Other</string>
+    <string name="network_none">None</string>
+    <string name="unknown">Unknown</string>
+    <string name="database">Database</string>
+    <string name="database_sound">Sound</string>
+    <string name="database_damaged">Damaged</string>
+    <string name="database_facts">%1$s · schema %2$d · SQLite %3$s</string>
+    <string name="database_check">Check the Database</string>
+    <string name="database_checking">Checking the database</string>
+    <string name="database_checked">Checked in full just now</string>
+    <string name="database_note">Ferry’s record of locations, settings and what has been transferred. Your files are not in it.</string>
+    <string name="database_damaged_note">Your files are not in it and are not affected. Share the diagnostic report with whoever is helping.</string>
+    <string name="log">Log</string>
+    <string name="log_detail">Log Detail</string>
+    <string name="log_normal">Normal</string>
+    <string name="log_detailed">Detailed</string>
+    <string name="log_read">Read the Log</string>
+    <string name="log_nothing">Nothing yet</string>
+    <plurals name="log_kept">
+        <item quantity="one">%1$d file, %2$s</item>
+        <item quantity="other">%1$d files, %2$s</item>
+    </plurals>
+    <string name="log_clear">Clear the Log…</string>
+    <string name="log_clear_title">Clear the log?</string>
+    <string name="log_clear_body">What Ferry has written about its own work is removed. No sync, file or setting changes.</string>
+    <string name="log_clear_confirm">Clear the Log</string>
+    <string name="log_contains_normal">Normal: what Ferry did and when, by number: which sync, which run, how many files, which error. No file name, path, server address, account name, password or key, and nothing from inside a file. The log is kept to 20 MB at most.</string>
+    <string name="log_contains_detailed">Detailed: what Ferry did and when, and also the names and paths of the files and folders it worked on, so that one file’s story can be followed. It never holds a password, a key, a token, or what is inside a file. Read it before you share it, and set it back to Normal afterwards. The log is kept to 20 MB at most.</string>
+    <string name="log_all">Everything</string>
+    <string name="log_problems">Problems only</string>
+    <string name="log_search">Search the log</string>
+    <string name="log_clear_search">Clear the search</string>
+    <string name="log_none">Nothing found</string>
+    <string name="log_none_advice">No line of the log has this.</string>
+    <string name="log_no_problems">No problems in the log</string>
+    <string name="log_shown">The newest %1$d of %2$d lines, newest first</string>
+    <plurals name="log_lines">
+        <item quantity="one">%1$d line</item>
+        <item quantity="other">%1$d lines, newest first</item>
+    </plurals>
+    <string name="report">Diagnostic Report</string>
+    <string name="report_title">If something keeps going wrong</string>
+    <string name="report_line">Read it, then share it with whoever is helping</string>
+    <string name="report_note">A page of text about this copy of Ferry and the state it is in. It holds no names, paths, addresses or file contents.</string>
+    <string name="report_all">This is everything that is sent. It holds no names, paths, addresses or file contents.</string>
+
+    <!-- Settings › Diagnostics › Background Activity -->
+    <string name="wakes">Background Activity</string>
+    <string name="wakes_line">Each time Ferry worked while closed: when, for how long, what ran and what waited</string>
+    <string name="wakes_asleep_off">Off. Android may delay syncs for hours. Tap to allow.</string>
+    <string name="wakes_restricted">Background use</string>
+    <string name="wakes_restricted_body">Android keeps Ferry from working while it is closed. Tap, then allow background use under Battery.</string>
+    <string name="wakes_bucket">How often Android lets Ferry work</string>
+    <string name="bucket_free">As often as it asks</string>
+    <string name="bucket_often">Often</string>
+    <string name="bucket_less">Less often, because Ferry was not used for some days</string>
+    <string name="bucket_rare">Seldom, because Ferry was not used for a while</string>
+    <string name="bucket_restricted">About once a day, because Ferry is hardly used</string>
+    <string name="wakes_saver">Battery Saver</string>
+    <string name="wakes_saver_body">On. Android puts background work off until it ends.</string>
+    <string name="wakes_data_saver">Data Saver</string>
+    <string name="wakes_data_saver_body">On. Ferry gets no mobile data while it is closed.</string>
+    <string name="wakes_asked">Asked of Android</string>
+    <string name="wakes_asked_none">Nothing: no sync has a schedule or an overdue run</string>
+    <string name="wakes_not_before">%1$s: not before %2$s</string>
+    <string name="wakes_soon">%1$s: as soon as Android allows</string>
+    <string name="wakes_asked_note">Ferry asks; Android decides when. “Not before” is the earliest it may be, not when it will be.</string>
+    <string name="wakes_history">History</string>
+    <string name="wakes_empty">No background sync has happened yet.</string>
+    <string name="wakes_summary">In the last 7 days Ferry worked in the background %1$s: %2$d ran a sync, %3$d found nothing due, %4$d could only wait or were stopped.</string>
+    <plurals name="wakes_times">
+        <item quantity="one">%1$d time</item>
+        <item quantity="other">%1$d times</item>
+    </plurals>
+    <string name="wakes_test">Test Background Sync</string>
+    <string name="wakes_testing">Syncing everything due</string>
+    <string name="wakes_test_note">It does exactly what a background sync does: it runs every sync that is due and can run, then asks Android for the next.</string>
+    <string name="wakes_share">Share This History as Text</string>
+    <string name="wakes_share_note">The text names your syncs. It holds no path, address or file name.</string>
+    <string name="wakes_clear">Clear History…</string>
+    <string name="wakes_clear_title">Clear the history of background syncs?</string>
+    <string name="wakes_clear_body">Only this list is cleared. No sync, file or setting changes.</string>
+    <string name="wakes_clear_confirm">Clear History</string>
+    <string name="wakes_one">One Background Sync</string>
+    <string name="source_regular">Regular check</string>
+    <string name="source_next">A sync’s time</string>
+    <string name="source_network">A network came back</string>
+    <string name="source_wifi">Wi-Fi came back</string>
+    <string name="source_power">Charging began</string>
+    <string name="source_changed">Files changed</string>
+    <string name="source_asked">A restart, a new clock, or work left from the screen</string>
+    <string name="source_notice">Sync Now on a notification</string>
+    <string name="source_app">Another app asked</string>
+    <string name="source_test">Asked for here</string>
+    <string name="ask_network">When there is a network</string>
+    <string name="ask_wifi">When there is Wi-Fi</string>
+    <string name="ask_power">When the phone charges</string>
+    <string name="ask_changed">When files change</string>
+    <string name="wake_by">Started by</string>
+    <string name="wake_at">At</string>
+    <string name="wake_time">Time it had</string>
+    <string name="wake_time_held">As long as it needed, with a notification</string>
+    <string name="wake_time_job">About ten minutes</string>
+    <string name="wake_took">Time it took</string>
+    <string name="wake_goes_on">Still at work</string>
+    <string name="wake_seconds">%1$s s</string>
+    <string name="wake_ended_by">Android stopped it</string>
+    <string name="wake_failed">Could not run</string>
+    <string name="wake_device">The phone then</string>
+    <string name="wake_power">Power</string>
+    <string name="wake_charging">Charging</string>
+    <string name="wake_battery">On battery</string>
+    <string name="wake_wifi_named">Wi-Fi, name readable</string>
+    <string name="wake_wifi_unnamed">Wi-Fi, name not readable</string>
+    <string name="wake_ran">Ran</string>
+    <string name="wake_waited">Waited</string>
+    <string name="wake_nothing">Nothing</string>
+    <string name="wake_idle">Nothing was due</string>
+    <string name="wake_next">Next</string>
+    <string name="wake_next_none">No sync has a schedule or an overdue run</string>
+    <string name="wake_ran_names">Ran %1$s</string>
+    <string name="wake_one_waited">“%1$s”: %2$s</string>
+    <string name="wake_took_line">Took %1$s</string>
+    <string name="wake_tries">%1$s · tries again %2$s</string>
+    <string name="wake_cut_off">cut off for time</string>
+    <string name="wake_done">Done</string>
+    <string name="wake_failed_code">Failed: %1$s</string>
+    <string name="wake_unfinished">Did not finish</string>
+    <string name="wake_files">%1$s, %2$s</string>
+    <string name="exits_title">When Android ended Ferry</string>
+    <string name="exits_note">Ending an app that nobody looks at is normal. A sync that was under way goes on from there the next time.</string>
+
+    <!-- Why Android stopped a piece of work -->
+    <string name="stop_timeout">its time was up</string>
+    <string name="stop_quota">it had used its time for now</string>
+    <string name="stop_network">the network went away</string>
+    <string name="stop_condition">what it waited for went away</string>
+    <string name="stop_idle">the phone went to sleep</string>
+    <string name="stop_restricted">background use is not allowed</string>
+    <string name="stop_standby">Ferry is seldom used</string>
+    <string name="stop_user">it was stopped by hand</string>
+    <string name="stop_replaced">a newer request took its place</string>
+    <string name="stop_system">Android needed the phone for something else</string>
+
+    <!-- Why Android ended the process -->
+    <string name="exit_memory">The phone needed the memory</string>
+    <string name="exit_crash">Ferry crashed</string>
+    <string name="exit_hung">Ferry did not answer</string>
+    <string name="exit_user">It was closed by hand</string>
+    <string name="exit_updated">Ferry was updated</string>
+    <string name="exit_permission">A permission was changed</string>
+    <string name="exit_resources">It used too much of the phone</string>
+    <string name="exit_self">Ferry ended itself</string>
+    <string name="exit_other">Android ended it</string>
+
+    <!-- Keyboard -->
+    <string name="key_folder">In a folder</string>
+    <string name="key_window">The window</string>
+    <string name="key_new_file">New File</string>
+    <string name="key_preview">Preview</string>
+    <string name="key_open">Open</string>
+    <string name="key_menu">Show Its Menu</string>
+    <string name="key_back">Go Back</string>
+
+    <!-- What a screen reader is told -->
+    <string name="spoken_hidden">Hidden</string>
+    <string name="spoken_damaged">It cannot be opened</string>
+    <string name="spoken_elsewhere">Opens from where it is kept</string>
+    <string name="spoken_transfer_failed">%1$s: it could not be finished</string>
+    <string name="spoken_transfer_stopped">%1$s: stopped</string>
+</resources>

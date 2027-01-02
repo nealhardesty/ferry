@@ -1,5 +1,27 @@
-**Ferry 0.12.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
+**Ferry 0.13.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
+
+### New in 0.13.0
+
+- **A PDF reader for whole books:** contents with chapters, four papers and an automatic one, a line through the
+  document, pages that turn at a tap on the edge or move on by themselves, and the time left. Select words, see them as plain
+  text, have them read aloud with the screen off, and save or print some of the pages. Recents begins with what you are
+  reading. Search, text and reading aloud need Android 15, or Google's system update on Android 12 to 14.
+- **SD cards and USB drives** appear when you put them in. Ferry copies to and from them, and does not sync them yet.
+- **Servers on your network are found** when you add a location, and a WebDAV server's own certificate can be trusted.
+- **Tree and Slideshow** views of a folder.
+- **Other apps, such as Tasker, can start a sync,** once you allow it in Settings. They can never delete anything or answer
+  a question of Ferry's. The app's icon has shortcuts, and folders and syncs have links.
+- **Settings as on the iPhone, and Help** with 18 pages that can be searched.
+- **A conflict has its own screen,** with both versions side by side, and texts line by line.
+- **Welcome** on a fresh install, and **Diagnostics:** what Ferry did while it was closed, why Android stopped it, a self-test,
+  the log, and a report that you read before you share it.
+- **Keyboard shortcuts,** listed with Meta and the slash; a short buzz and a spoken line when a sync or a copy ends.
+- **Fixed: Ferry kept the name of the last folder you had open on the phone, a folder in a vault too,** readable in its own
+  storage after the vault locked. Nothing in a vault is written down any more, and what was goes when you open Ferry.
+- Fixed: a copy that failed was easily missed. It is now said at the foot of the screen until you look.
+- Fixed: a sync that waited for a vault, and is to run when Ferry opens, goes on when you unlock the vault.
+- Tried in emulators only. Nobody has tried a real card, listened to a document read aloud, or used Ferry with TalkBack.
 
 ### New in 0.12.0
 

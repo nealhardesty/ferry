@@ -153,7 +153,7 @@ def folding() -> None:
         names = [n for n in wait("the files", nodes) if words(n).startswith("note-")]
         if not names:
             raise Stopped("the folder is not there any more")
-        return min(names, key=lambda n: box(n)[1]).get("text", "")
+        return words(min(names, key=lambda n: box(n)[1]))  # a row is one line: its name, then what is known of it
 
     before = first()
     picture("02-inner-portrait-deep")
@@ -319,7 +319,7 @@ def conflict_without_trash() -> None:
     beyond("Holiday")
     beyond("1 conflict")
     keep = f"Keep the Version in {device()} › Ferry/Holiday"
-    tap(keep)
+    beyond(keep)
     see("Delete the other version of “later.txt”?")
     picture("14-conflict-asks")
     if later("Holiday 2/later.txt") != "later":
@@ -328,7 +328,7 @@ def conflict_without_trash() -> None:
     time.sleep(3)
     if later("Holiday 2/later.txt") != "later":
         raise Stopped("Cancel deleted the other version")
-    tap(keep)
+    beyond(keep)
     tap("Keep This One and Delete the Other")
     wait("the version that was not kept to go", lambda: later("Holiday 2/later.txt") == "")
     see("Nothing to resolve")

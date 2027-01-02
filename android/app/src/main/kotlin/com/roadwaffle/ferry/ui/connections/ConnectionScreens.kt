@@ -4,7 +4,10 @@ import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +27,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,19 +47,24 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.FoundServer
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.CertificateDialog
+import com.roadwaffle.ferry.ui.common.CertificateFacts
 import com.roadwaffle.ferry.ui.common.Note
-import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.needsAsking
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
@@ -72,11 +81,12 @@ fun AddLocationScreen(
     onKind: (ConnectionKind) -> Unit,
     onVault: () -> Unit,
     onRepository: () -> Unit,
+    onFound: (FoundServer) -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hasPhone = places.listed.any { it.kind == LocationKind.DEVICE && !ferry.places.isHiddenFromOthers(it) }
+    val hasPhone = places.listed.any(ferry.places::isWholePhone)
     val usePhone: () -> Unit = {
         if (places.storageAllowed) {
             scope.launch { runCatching { ferry.places.phone() }.onSuccess { onBack() } }
@@ -104,6 +114,16 @@ fun AddLocationScreen(
                     ),
                 onClick = if (places.storageAllowed && hasPhone) null else usePhone,
             )
+            // They add themselves: here are only those that were taken out of Ferry.
+            val there = places.known.map { it.path }.toSet()
+            places.volumes.filter { places.storageAllowed && it.root.path !in there }.forEach { card ->
+                Row(
+                    title = card.name,
+                    icon = if (card.isUsb) R.drawable.ic_usb else R.drawable.ic_sd_card,
+                    detail = stringResource(R.string.card_add_body),
+                    onClick = { scope.launch { runCatching { ferry.places.card(card) }.onSuccess { onBack() } } },
+                )
+            }
             SectionTitle(R.string.add_servers)
             KindRow(R.string.kind_smb, R.string.kind_smb_body, R.drawable.ic_dns) { onKind(ConnectionKind.SMB) }
             KindRow(R.string.kind_webdav, R.string.kind_webdav_body, R.drawable.ic_cloud) {
@@ -113,11 +133,14 @@ fun AddLocationScreen(
             KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud) {
                 onKind(ConnectionKind.GOOGLE_DRIVE)
             }
+            // Below what is always there, so that nothing moves from under a finger when a server answers.
+            FoundServers(onFound)
             SectionTitle(R.string.git_repositories)
             KindRow(R.string.git_repository, R.string.git_repository_note, R.drawable.ic_fork_right, onRepository)
             SectionTitle(R.string.vaults)
             KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
             Note(stringResource(R.string.vault_existing))
+            HelpLink(HelpTopic.CONNECTIONS)
         }
     }
 }
@@ -140,14 +163,19 @@ fun ConnectionFormScreen(
     /** The connection that is changed, instead of adding one. */
     editing: ConnectionRecord? = null,
     oneShare: Boolean = false,
+    /** A server found on the network, which the form begins with. */
+    found: FoundServer? = null,
     onAdded: (Long) -> Unit,
 ) {
     val kind = ConnectionKind.valueOf(kindName)
-    val model = viewModel { ConnectionFormModel(ferry.core, kind, editing, oneShare) }
+    val model = viewModel { ConnectionFormModel(ferry.core, kind, editing, oneShare, found) }
     val state by model.state.collectAsStateWithLifecycle()
     val form = state.form
     val context = LocalContext.current
     val withLocalNetwork = rememberLocalNetwork()
+    state.certificate?.let { asked ->
+        CertificateDialog(asked.host, asked.certificate, asked.before, model::answerCertificate)
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -188,6 +216,7 @@ fun ConnectionFormScreen(
 
                 ConnectionKind.WEB_DAV -> {
                     WebDavFields(form, model::change)
+                    form.pinned?.let { TrustedCertificate(it, model::forgetCertificate) }
                 }
 
                 else -> {
@@ -205,23 +234,17 @@ fun ConnectionFormScreen(
                 Note(stringResource(R.string.form_folder_body))
             }
 
-            state.problem?.let { ProblemRow(it) }
+            ReportRows(state.report.takeIf { state.isCurrent }, state.problem)
             if (state.problem != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
                 needsAsking(context)
             ) {
                 Note(stringResource(R.string.local_denied), color = MaterialTheme.colorScheme.error)
             }
-            if (state.report?.ok == true && state.isCurrent) {
-                Row(
-                    title = stringResource(R.string.form_connected),
-                    icon = R.drawable.ic_check,
-                    detail =
-                        state.report
-                            ?.shares
-                            ?.joinToString(", ") { it.name }
-                            ?.ifEmpty { null },
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+            if (state.problem?.code == SHARES_NOT_LISTED && form.allShares && state.canChangeShares) {
+                OutlinedButton(
+                    { model.change { it.copy(allShares = false) } },
+                    Modifier.padding(horizontal = 16.dp),
+                ) { Text(stringResource(R.string.connection_one_share)) }
             }
             Column(
                 Modifier.fillMaxWidth().padding(16.dp),
@@ -242,18 +265,48 @@ fun ConnectionFormScreen(
                     }
                 }
                 OutlinedButton(
-                    onClick = { withLocalNetwork(model::test) },
+                    onClick = { if (state.testing) model.stopTest() else withLocalNetwork(model::test) },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = ready,
-                ) { Text(stringResource(R.string.form_test)) }
+                    enabled = ready || state.testing,
+                ) { Text(stringResource(if (state.testing) R.string.stop else R.string.form_test)) }
+                if (editing == null && state.canSaveForLater) {
+                    OutlinedButton(
+                        onClick = { model.saveForLater(onAdded) },
+                        modifier = Modifier.fillMaxWidth().testTag("save-later"),
+                    ) { Text(stringResource(R.string.form_save_later)) }
+                }
                 Note(
                     stringResource(
                         form.missing() ?: if (editing == null) R.string.form_untested else R.string.form_keeps_secret,
                     ),
                 )
             }
+            HelpLink(
+                HelpTopic.CONNECTIONS,
+                at =
+                    when (kind) {
+                        ConnectionKind.SMB -> "a-nas-or-a-computer"
+                        ConnectionKind.WEB_DAV -> "webdav-and-nextcloud"
+                        else -> "s3-buckets"
+                    },
+            )
         }
     }
+}
+
+/** The certificate Ferry holds this server to, and the way to look at the server's again. */
+@Composable
+private fun TrustedCertificate(
+    fingerprint: String,
+    onForget: () -> Unit,
+) {
+    Row(
+        title = stringResource(R.string.certificate_trusted),
+        icon = R.drawable.ic_lock,
+        detail = CertificateFacts.lines(CertificateFacts.shown(fingerprint)),
+    )
+    TextButton(onForget, Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.certificate_forget)) }
+    Note(stringResource(R.string.certificate_trusted_note))
 }
 
 @Composable
@@ -271,9 +324,24 @@ private fun SmbFields(
     Field(R.string.form_port, form.port, KeyboardType.Number) { change { f -> f.copy(port = it) } }
     SectionTitle(R.string.form_sign_in)
     Choice(
-        listOf(SmbSignIn.ACCOUNT to R.string.form_account, SmbSignIn.GUEST to R.string.form_guest),
+        listOf(
+            SmbSignIn.ACCOUNT to R.string.form_account,
+            SmbSignIn.GUEST to R.string.form_guest,
+            SmbSignIn.ANONYMOUS to R.string.form_nobody,
+        ),
         form.signIn,
     ) { change { f -> f.copy(signIn = it) } }
+    when (form.signIn) {
+        SmbSignIn.GUEST -> {
+            Note(stringResource(R.string.form_guest_body))
+        }
+
+        SmbSignIn.ANONYMOUS -> {
+            Note(stringResource(R.string.form_nobody_body))
+        }
+
+        else -> {}
+    }
     if (form.signIn == SmbSignIn.ACCOUNT) {
         Field(R.string.form_user, form.user) { change { f -> f.copy(user = it) } }
         PasswordField(R.string.form_password, form.password) { change { f -> f.copy(password = it) } }
@@ -389,13 +457,19 @@ private fun <T> Choice(
     chosen: T,
     enabled: Boolean = true,
     onChoose: (T) -> Unit,
-) = SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+) = SingleChoiceSegmentedButtonRow(
+    // As tall as the one whose words take two lines.
+    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(IntrinsicSize.Min),
+) {
     options.forEachIndexed { index, (value, words) ->
         SegmentedButton(
             selected = value == chosen,
             onClick = { onChoose(value) },
             shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            modifier = Modifier.fillMaxHeight(),
             enabled = enabled,
-        ) { Text(stringResource(words)) }
+            // Three leave no room for a check mark beside the words; the filled one is the chosen one.
+            icon = { if (options.size < 3) SegmentedButtonDefaults.Icon(value == chosen) },
+        ) { Text(stringResource(words), textAlign = TextAlign.Center) }
     }
 }

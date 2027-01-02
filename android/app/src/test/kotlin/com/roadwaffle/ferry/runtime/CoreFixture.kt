@@ -12,7 +12,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -51,6 +50,23 @@ abstract class CoreFixture {
         override fun hiddenName(folder: String) = "$folder (Hidden from Other Apps)"
 
         override fun isAllowed() = allowed
+
+        /** Where cards are put in, each in a folder named by its ID. */
+        var slot: File? = null
+        var cards = emptyList<Volume>()
+
+        override fun volumes() = cards
+
+        /** Android says that something changed. */
+        val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        override val volumeChanges get() = changed
+
+        override fun volumeOf(path: String) =
+            slot
+                ?.let { File(path).relativeToOrNull(it) }
+                ?.path
+                ?.substringBefore('/')
+                ?.takeIf { it != ".." }
     }
 
     /** What the core keeps: passwords, and the sign-ins of accounts. */
@@ -106,7 +122,7 @@ abstract class CoreFixture {
         runBlocking {
             core.stop()
             scope.cancel()
-            Dispatchers.resetMain()
+            // Main stays set: a model whose last listing comes now still answers there, and would fail the next test.
         }
 
     protected suspend fun waitForStatus(

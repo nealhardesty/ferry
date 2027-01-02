@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.browse
 
 import android.content.ClipData
+import android.content.Context
 import android.text.format.DateUtils
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +80,7 @@ internal fun InfoSheet(
             FileIcon(ferry.thumbnails, item, 56.dp)
             Column {
                 SelectionContainer { Text(item.name, style = MaterialTheme.typography.titleMedium) }
-                Text(kind(item), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(kindWords(LocalContext.current, item), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (!item.isShare) {
@@ -119,37 +120,26 @@ internal fun InfoSheet(
     }
 }
 
-@Composable
-private fun kind(item: BrowseItem): String =
-    when {
-        item.isShare -> {
-            stringResource(R.string.folder_share)
+/** "PNG image", "Folder": what a thing is, in words. */
+internal fun kindWords(
+    context: Context,
+    item: BrowseItem,
+): String {
+    if (item.isShare) return context.getString(R.string.folder_share)
+    if (item.kind == ItemKind.FOLDER) return context.getString(R.string.folder_kind)
+    val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.extension.lowercase())
+    val group =
+        when (type?.substringBefore('/')) {
+            "image" -> R.string.kind_image
+            "video" -> R.string.kind_video
+            "audio" -> R.string.kind_audio
+            "text" -> R.string.kind_text
+            else -> R.string.kind_file
         }
-
-        item.kind == ItemKind.FOLDER -> {
-            stringResource(R.string.folder_kind)
-        }
-
-        else -> {
-            val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.extension.lowercase())
-            val group =
-                when (type?.substringBefore('/')) {
-                    "image" -> R.string.kind_image
-                    "video" -> R.string.kind_video
-                    "audio" -> R.string.kind_audio
-                    "text" -> R.string.kind_text
-                    else -> R.string.kind_file
-                }
-            val ending = item.extension.uppercase()
-            if (ending.isEmpty()) {
-                stringResource(
-                    group,
-                )
-            } else {
-                stringResource(R.string.kind_named, ending, stringResource(group))
-            }
-        }
-    }
+    val ending = item.extension.uppercase()
+    val words = context.getString(group)
+    return if (ending.isEmpty()) words else context.getString(R.string.kind_named, ending, words)
+}
 
 @Composable
 private fun Fact(

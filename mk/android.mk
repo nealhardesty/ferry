@@ -58,9 +58,21 @@ android-connected-test: ## Tests on a device or emulator (DEVICE=<serial> ONLY=<
 android-walk: ## Everything Ferry does, on a fresh install in an emulator, against Samba (APK=<file> ONLY=<steps> LONG=1; needs stores-up)
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" LONG="$(LONG)" $(ANDROID_SH)/app.sh walk $(APK)
 
+.PHONY: android-walk-pdf-pages
+android-walk-pdf-pages: ## Save or Print Pages of a PDF, on a fresh install in an emulator (DEVICE=<serial> APK=<file> ONLY=<steps>)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh pdf-pages-walk $(APK)
+
 .PHONY: android-drive-walk
 android-drive-walk: ## Google Drive on a fresh install in an emulator, against a stand-in for Google (DEVICE=<serial> FORM=unfolded APK=<debug file>)
 	@DEVICE="$(DEVICE)" FORM="$(FORM)" $(ANDROID_SH)/app.sh drive-walk $(APK)
+
+.PHONY: android-walk-help
+android-walk-help: ## Help in an emulator: every page, its search, its links, dark, large and wide (DEVICE=<serial> APK=<file> ONLY=<steps>; uninstalls Ferry there)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh help-walk $(APK)
+
+.PHONY: android-help-changes
+android-help-changes: ## Which Help pages changed on the iPhone since Android's were written from them (READ=<page>: says that one was read)
+	@python3 $(ANDROID_SH)/help_changes.py $(ROOT) $(READ)
 
 .PHONY: android-git-storage
 android-git-storage: ## The git core's tests on an emulator's shared storage: saves and ended processes meanwhile (ONLY="race kills" ROUNDS=<n> PRIVATE=1)

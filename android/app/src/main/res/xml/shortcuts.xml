@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on Ferry's icon. They only open a screen, and App Lock asks first. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/shortcut_syncs"
+        android:shortcutId="syncs"
+        android:shortcutLongLabel="@string/nav_syncs"
+        android:shortcutShortLabel="@string/nav_syncs">
+        <intent
+            android:action="syncs.0"
+            android:targetClass="com.roadwaffle.ferry.MainActivity"
+            android:targetPackage="@string/own_package">
+            <extra
+                android:name="go"
+                android:value="syncs" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/shortcut_recents"
+        android:shortcutId="recents"
+        android:shortcutLongLabel="@string/nav_recents"
+        android:shortcutShortLabel="@string/nav_recents">
+        <intent
+            android:action="recents.0"
+            android:targetClass="com.roadwaffle.ferry.MainActivity"
+            android:targetPackage="@string/own_package">
+            <extra
+                android:name="go"
+                android:value="recents" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/shortcut_transfers"
+        android:shortcutId="transfers"
+        android:shortcutLongLabel="@string/shortcut_transfers"
+        android:shortcutShortLabel="@string/shortcut_transfers">
+        <intent
+            android:action="transfers.0"
+            android:targetClass="com.roadwaffle.ferry.MainActivity"
+            android:targetPackage="@string/own_package">
+            <extra
+                android:name="go"
+                android:value="transfers" />
+        </intent>
+    </shortcut>
+</shortcuts>

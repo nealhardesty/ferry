@@ -1164,6 +1164,8 @@ Thumbnails are cached on disk, keyed by location, path, size and version or modi
 
 **Which rows ask.** A row asks for a thumbnail when its file is of a kind the app can draw (a picture, a film, a PDF, an office document). Where the location's store makes pictures of its own files, every file asks, whatever its kind: that is how a document on Drive gets its picture, and it costs no download. A folder never asks; nor does a damaged file (§10.4), which is never read; nor does a file in iCloud Drive that is not on the device, because making its picture would bring the whole file down for a row someone scrolled past. It gets its picture once it is downloaded.
 
+**How sharp, on iPhone and iPad.** A picture fills a square, so its shorter side counts: of a phone's screenshot the 256 pixel thumbnail has 118 dots across, where a medium icon on an iPhone shows 312. In medium and large icons of a file on the device or in iCloud Drive, a picture with more than a tenth too few is therefore drawn from the 1,024 pixel one, once its cell has been on screen for a moment; while the folder is scrolled quickly the small one is enough, and it is there first. It is cut down to what the square shows before it is kept in memory. A file on a server or in a vault gets no larger one in medium icons, because that could cost a transfer. When there is no large one, the small one is shown.
+
 **On Android** the app draws pictures, films and PDFs with the system's own decoders; there is none for an office document, which shows its type icon unless its store draws it. Of a file on the device the 1,024 pixel thumbnail is asked for from medium icons on. When there is no large one, as for a large photo on a server, the small one is shown.
 
 **A thumbnail never costs more than a bounded fetch.** For a file that is not on the device the core fetches at most 128 KB of a JPEG's head, or a whole picture of at most 4 MB, and nothing at all for any other file; what it fetched is handed to the app, which draws the thumbnail from it, and is discarded when the app answers. For a plain remote location it is handed over as a temporary file in the caches. For a file inside a vault it is handed over in memory and never written anywhere, and the thumbnail made from it is kept in memory only. A store that cannot be reached fails the request, which is not remembered: the row asks again when it is next on screen.
@@ -1699,6 +1701,7 @@ Two design consequences:
 - **Asking.** While any sync has a schedule or is owed a run, Ferry keeps one background refresh request and one background processing request with iOS, both with the earliest time the core named (§15.4); the processing request asks for a network and for power when the core says the work wants them. It asks again at the end of every wake, when Ferry goes to the background, and whenever a sync is made, changed or removed. When nothing is scheduled or owed, both requests are withdrawn. Ferry asks for both because either may be the one iOS grants.
 - **A wake** is §15.4 whichever task it is. A refresh, and a Sync Now pressed on a notification, tell the core a deadline of 25 seconds; a processing task and a Shortcuts action name none and rely on the system's expiration handler, which cuts the runs off (`expire`). Afterwards the app takes the core's notices (§21.4), files what the share extension left (§21.6), hands eligible files of syncs left `out_of_time` to the system (§15.5), asks for the next wake, and records the wake.
 - **Background Activity** (Settings › Diagnostics) is the record: for each wake, what woke Ferry (refresh, processing, a Shortcuts action, a notification, the button on that screen), when, for how long, the allowance, the network and power at the time, each sync that ran and how it ended, each that waited and why, whether iOS cut it short, and what was asked of iOS next. The newest 400 are kept, on the device only. The screen also says whether Background App Refresh is on for Ferry, lists the requests iOS now holds, and has a button, Test Background Sync, that runs a wake exactly as a background task would. Its text can be shared; it names syncs and holds no path, address or file name.
+- **On Android** the line is written before the work begins, so a wake that Ferry did not live through is listed too, and the next start adds why Android ended Ferry. It also names what another app asked for (§21.3), the phone's battery limits for Ferry, and when Android means to wake it next.
 - **Sync Now** in the app shows a Live Activity (§21.5) and, when Ferry leaves the screen with the run still going, asks for a continued processing task (identifier `com.roadwaffle.ferry.sync.now.<sync id>`) and reports the run's progress to it. Through 0.4.0 the task was asked for as the run began; its display covered the top of the screen while the app was in use (§16.1, the status strip; unverified on a device, a ROADMAP §3 row is asked for). If iOS refuses the task the run goes on as before, for as long as the app is given.
 
 ### 15.2 Android
@@ -1862,7 +1865,8 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
 | Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first, then this device's places, the servers and accounts, and a Git repository last |
-| Connection detail | Addresses, sign-in, test, shares on the server, remove |
+| Connection detail | Addresses, sign-in, test, shares on the server, remove. A computer over SSH (§8.12) also shows its fingerprint, where it begins, and the public half of its key with Copy and Share |
+| Terminal | A computer over SSH, in the pane it was opened in. See below |
 | Syncs | Each sync with its last result, next run and Sync Now. Conflicts and Problems at the top when there are any |
 | New Sync | One screen: both folders, each chosen by one tap from a list that is already open, and **Start Syncing**. Everything else has an answer already and is behind Options or on the sync's screen afterwards. See below |
 | Sync detail | Status, Sync Now, Preview Changes, History, Problems, Trash, Not Synced, Reset, Edit, Remove Sync |
@@ -1886,7 +1890,20 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Lock | Shown when the app lock applies |
 | Help | The built-in manual (§22.5), with search. About, with version, build and licences |
 
-**The next file, on Android (after 0.10.0).** A swipe goes to the next file in the order of the folder, over every file Ferry can show and past none; under the name stands which of how many it is. The files are those of the folder as it was last listed, so no server is asked, and it is the same from a folder, a favorite, Recents or a search, and after the app was ended. A picture that was made larger is moved about by the finger, and a swipe goes on only from its edge. A film or a sound begins when its page has come to rest, so only one plays. A long press on a file in Favorites or Recents has Show in Folder.
+**The next file (on Android after 0.10.0, on iPhone and iPad after 0.12.0).** A swipe goes to the next file in the order of the folder, over every file Ferry can show and past none; under the name, or at the foot, stands which of how many it is. The files are those of the folder as it was last listed, with its order and its hidden files as it shows them, so no server is asked, and it is the same from a folder, a favorite, Recents, Continue Reading or a search, and after the app was ended. A picture that was made larger is moved about by the finger, and a swipe goes on only from its edge. A film or a sound begins when its page has come to rest, so only one plays. A long press on a file in Favorites or Recents has Show in Folder.
+
+| On iPhone and iPad | |
+|---|---|
+| Passed over | Folders, a damaged file, one that is not on this device, a zip; and what the editor shows (text, source code, Markdown, HTML, an SVG), which opens by itself. So it is from the folder too |
+| The folder was never listed, or not since the file came | On this device or in iCloud Drive it is read now. On a server it is not asked about: the file opens alone |
+| In an unlocked vault, whose lists are kept nowhere for longer than a minute | The vault may have to be asked for the list |
+| The list takes longer than a second | The file opens alone. The list is read while the file is asked for, so a file is not held up by it otherwise |
+| The file is gone | It says so, and offers to remove the row from Recents or Favorites |
+| It is in a locked vault, or the server does not answer | It says so, with the next step: unlock, sign in, try again |
+| Text that is not saved is open in that pane | It is asked about first |
+| A zip among the favorites | Opens as a folder, as from its folder |
+
+**Show in Folder, on iPhone and iPad (after 0.12.0).** On a file in Recents, Continue Reading and Favorites, and on a search hit, by a long press. It opens the folder in the same pane, scrolled to the file, in whichever view the folder has: however far down the file is, and with the hidden files shown on that screen if it is a hidden one (the location's switch stays as it is). The file is marked by a tinted ground and heavier letters until something is opened, and VoiceOver goes on from it. A slideshow comes to the picture; a file it does not show is shown in the list. A file that is no longer there is said so in a line. It is not offered for a file in a locked vault or in a location that is gone.
 
 **New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve. Once something was chosen or typed, a swipe or a tap beside the sheet no longer closes it; Cancel does, and an untouched one still closes either way (after 0.8.0).
 
@@ -1921,6 +1938,31 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **What it did is said at the foot of the screen**: *Syncing Photos to NAS › Photos*, with **Options** (the sync's settings) and **Cancel**, for eight seconds. Cancel stops the run and removes the sync it just made; what was already copied stays where it is, and the notice says so.
 - Command R runs the sync that carries the folder on screen (§22.8).
 - Taps from "this folder" to "it is syncing": nine in 0.4.0 (five screens, ending at a plan to approve), three in New Sync, two from a folder's menu with nothing known, **one** with a destination known.
+
+**A computer over SSH, on iPhone and iPad (§8.12).** *Add Location › Computer over SSH* asks for three things: address, user name, and a password or a key. What is typed after `ssh` works as the address too (`sam@nas.local:2222`, `ssh://…`, `ssh -p 2222 sam@nas.local`): what it says besides the host goes into the fields it belongs in when the field is left, and a password in it is refused. Under **Options**: port, away address, where it begins (the home folder, the whole computer, another folder), and mosh. Computers that announce SSH on the network are offered like file servers; one that offers both has a row for each, saying which it is.
+
+- **The fingerprint comes first.** Before a name or a password is sent, Ferry shows which computer answered, in words for somebody who never saw a fingerprint, with the line to type on that computer to compare. Connect goes on with what was asked for: after Add, the location is added with no second tap.
+- **Another fingerprint than before** stops everything. The sheet shows both, names the harmless reasons (its system was installed anew; the address now belongs to another computer) and the other one, and Connect stays unavailable until *I know why it changed* is switched on. Wherever it is met (a folder, a terminal, the connection's screen) the way there is **Compare Fingerprints…**, never Sign In.
+- **Keys.** Make a New Key; Choose a Key File; Paste, with the system's own button, which reads the clipboard only when it is tapped. A passphrase is asked for when there is one, and not kept. The public half can be copied and shared at any time, and **Copy the Line That Adds It** gives one line to paste into a terminal on a Mac or a Linux computer. The private half is never shown. The public half of a key given by mistake is named as that.
+- **A terminal and no files.** When the computer takes the sign-in and gives no files, the form says so, with what to switch on, and offers **Add It for the Terminal**. Its folder then says the same and leads on with **Open Terminal**.
+
+**The terminal, on iPhone and iPad (§8.12).**
+
+| Thing | What it does |
+|---|---|
+| Opening | **Open Terminal** in a location's menu, **Open Terminal Here** in a folder's "…" menu: only on a computer over SSH. It opens in the pane the person is in, over the folder, so a folder and a terminal, or two terminals, stand side by side |
+| Going back | Leaves it running. Open Terminal leads back to it; New Terminal, in its menu, begins another, and the menu lists the others that run. Close Terminal asks once while it is connected, for what runs in it ends |
+| Keys | A row under the terminal, in each pane its own: esc, tab, ctrl, the arrows, and <code>&#124;</code> `~` `/` `-`. Ctrl is for the next key; two taps lock it. An arrow repeats while it is held. Show Keys in the menu hides the row, for a hardware keyboard, which has Control, Option as Meta and the arrows itself |
+| Text | As large as the system's footnotes until it is pinched or changed in the menu, 7 to 32 points, one size for all terminals. Two sets of colors, for light and dark, each readable on its background |
+| Pasting | Several lines are shown before they are sent, unless the program asked to be told of pasted text. One line is sent without its line end, so that nothing runs by itself |
+| Links | Opened after asking, with the whole address: `http`, `https` and `mailto`, and nothing else |
+| The clipboard | A program on the computer can neither read it nor change it: a wish to change it (OSC 52) is asked about, and a refusal holds for that terminal |
+| Title | The one the program sets, cut to one plain line of 80 letters; until then the location's name |
+| The end | The screen stays and can be read and copied. Under it stands why, in words, and **Connect Again**, which goes on below what was there |
+| Leaving Ferry | iOS stops an app, and with it its SSH connections, soon after it is left. Ferry asks for the short time iOS gives. Ended by that, the terminal says so, and the first time names tmux |
+| mosh | When nothing is heard from the computer: one quiet line, "No word from the computer for 12 seconds", and the session goes on. When the connection asks for mosh and the computer does not answer it, or UDP does not get through, also after it began, the terminal uses SSH and says so in a line a tap takes away. Off until it is switched on, in the form or by **Use mosh**: that is offered once for a connection, in a quiet line, when a terminal was opened on a computer that has mosh, and counts from the next terminal on. Where it is switched on it says that mosh sends the screen and not what went before it, and that tmux keeps the history: there is no scrolling back |
+| Privacy | Nothing typed or shown is logged, kept, or part of what a window remembers. App Lock covers it like everything else, in the app switcher too, and behind the lock no key reaches the computer |
+| VoiceOver | The screen is one element whose value is its text; what a command prints is spoken once it is quiet |
 
 ### 16.3 Sync status as shown
 
@@ -2009,6 +2051,7 @@ Actions appear in three places with the same names: a long-press menu, the selec
 | Delete | Any selection | Confirms with the count |
 | New Folder, New File | A folder | New File offers text, Markdown and HTML |
 | Compress, Extract | Selection; zip files | |
+| Open Terminal · Open Terminal Here | A location, and a folder, on a computer over SSH | A terminal on that computer, in the same pane (§16.2). Not offered anywhere else, nor in a vault |
 | Get Info | One item | Size, dates, kind, full path with copy, sync state, and a checksum on request |
 | Add to Favorites | Folders and files | |
 | Mirror to On My iPhone… (or iPad) | Remote folders | Creates a mirror sync to the device with default triggers and conditions, and asks one question: where to put it |
@@ -2062,6 +2105,8 @@ Inside a sync's target folder, excluded items sit in their normal place in the l
 - **Search** covers names under the current folder and streams results as they are found.
 - **Tree.** A folder is listed only when it is opened, 200 entries at a time with a Show More row, so the cost of a tree is the part on screen. Everything inside is sorted, and its hidden files shown, as the folder on screen is. Select chooses among the top rows only; a row at any depth has the same actions by long press as in a list. A folder that cannot be listed says so in its place, with Try Again, and the rest of the tree stands.
 - **Slideshow.** Pictures and films only; the screen says how many other files the folder holds. Swipe, or let it play: a picture stays for 2, 4, 8 or 15 seconds (4 unless changed; one setting for the app), a film plays to its end and then the next begins, and after the last comes the first. Full Screen hides everything but the picture and a tap brings the controls back. The device does not sleep while it plays.
+
+**On Android (2027-01-01).** The same Tree and Slideshow, with the pace as the same one setting (`app.slideshow.seconds`). A picture's time counts from when it is on the screen, not from when it was asked for, and only the next picture is fetched ahead, only while it plays. A film that cannot be played is passed after the same time. A slideshow closes when its vault locks.
 
 ### 17.5 Ferry's own files in a synced folder
 
@@ -2121,12 +2166,13 @@ Every setting lives in the core's database and travels in a configuration export
 | Security | App Lock; lock after | Off; immediately |
 | Security | App Lock fallback: device passcode or a PIN | Device passcode |
 | Security | Lock vaults after | 10 minutes |
-| Recents | Keep recents; how many | On; 20 files and 10 folders |
+| Recents | Keep recents; how many. Off, nothing is listed: what was noted before is hidden, not erased | On; 20 files and 10 folders |
 | Recents | Locations left out | None. Vaults are always left out |
 | Reading | The layout a PDF not read before opens in: the one last chosen (`reading.layout`). Not on the Settings screen | Continuous Scroll |
 | Reading | The paper of PDFs: White, Sepia, Gray, Black, Automatic (`reading.paper`: `white`, `sepia`, `gray`, `black`, `auto`), chosen in the reader | White |
 | Reading | Tap the Edges to Turn (`reading.tap_edges`); Text Size of Show as Text in percent (`reading.text_size`, 60 to 300); the speed of Scroll by Itself, in thousandths of the pane's height a second (`reading.scroll_speed`, 5 to 200); the speed of Read Aloud in percent (`reading.speech_rate`, 50 to 200). All chosen in the reader | On; 100; 30; 100 |
 | Files and transfers | Continue Reading (`reading.continue`), under Keep recents and only with it | On |
+| Terminal | Text size; Show Keys. Both chosen in the terminal, and kept on the device alone: they are not in a configuration export | The system's; on |
 | Thumbnails | Remote thumbnails | On Wi-Fi only |
 | Thumbnails | Cache size | 500 MB |
 | Sharing | Port; HTTPS; plain HTTP | 8443; on; off |
@@ -2191,7 +2237,7 @@ Platform requirements in this section were checked against Apple's documentation
 
 Push notifications are not needed.
 
-**Declared**, read from `apple/Ferry/Resources/Info.plist`, `Ferry.entitlements` and the two extensions' files on 2026-12-26: the local network description and the `_smb._tcp` service type; the Face ID description; the location when-in-use description (§19.3); the background modes `fetch` and `processing` and the three permitted task identifiers of §19.4; `NSSupportsLiveActivities`; the link scheme `ferry` (§21.3); file sharing and open in place; the export-compliance key; the public iCloud container; the capabilities App Groups, Keychain Sharing, iCloud Documents and Access Wi-Fi Information; the privacy manifest; the exported type `com.roadwaffle.ferry.items`; the three quick actions; several windows on iPad. In the widget extension: the WidgetKit extension point, the export-compliance key, the app group and a privacy manifest. The Shortcuts actions (§21.1) need no key: the build writes their description into the bundle (`Metadata.appintents`).
+**Declared**, read from `apple/Ferry/Resources/Info.plist`, `Ferry.entitlements` and the two extensions' files on 2026-12-26: the local network description and the service types `_smb._tcp`, `_ssh._tcp` and `_sftp-ssh._tcp`; the Face ID description; the location when-in-use description (§19.3); the background modes `fetch` and `processing` and the three permitted task identifiers of §19.4; `NSSupportsLiveActivities`; the link scheme `ferry` (§21.3); file sharing and open in place; the export-compliance key; the public iCloud container; the capabilities App Groups, Keychain Sharing, iCloud Documents and Access Wi-Fi Information; the privacy manifest; the exported type `com.roadwaffle.ferry.items`; the three quick actions; several windows on iPad. In the widget extension: the WidgetKit extension point, the export-compliance key, the app group and a privacy manifest. The Shortcuts actions (§21.1) need no key: the build writes their description into the bundle (`Metadata.appintents`).
 
 **Deliberately not declared.** Push (no `aps-environment`, no `remote-notification` mode): every notification and every Live Activity update is made on the device. Time Sensitive notifications. An always-location description. `LSApplicationQueriesSchemes`: Ferry opens `tailscale://` without asking first (§8.8).
 
@@ -2298,7 +2344,7 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 | Check | Why |
 |---|---|
 | The version is `VERSION` and the build number is the commit count | §24; a build number may never repeat |
-| The Face ID and local-network descriptions are present, and `_smb._tcp` is among the Bonjour types | Without them the first use ends the app or finds nothing |
+| The Face ID and local-network descriptions are present, and `_smb._tcp`, `_ssh._tcp` and `_sftp-ssh._tcp` are among the Bonjour types | Without them the first use ends the app or finds nothing |
 | `ITSAppUsesNonExemptEncryption` is present and `NO` | §19.7 |
 | A launch screen, all four orientations on iPad, and an app icon | App Store validation refuses a build without them |
 | The privacy manifest names a reason for each required-reason API the binary actually imports | Read from the binary with `nm`, not from memory |
@@ -2348,6 +2394,13 @@ Each is requested at the moment it is first needed, after one sentence that says
 
 On Android, Ferry asks for All Files Access and syncs to any folder on the device, on a schedule, with no foreground caveat. Outside Google Play the permission carries no policy restriction.
 
+**SD cards and USB drives (2027-01-01).** One that is put in becomes a location by itself, known by the ID of its file system, which stands in its path: another card is another location and can never be taken for the first. One whose file system has no ID is not shown, since it could not be told from the next. Taken out of Ferry, it stays out until Add Location brings it back; so does This Phone.
+
+- **When it is out**, it is not in Browse. A folder of it that is open says that it is not connected, and is there again when the card is. Take It Out Safely… opens Android's own page for that.
+- **A copy to or from it** pauses when it goes and goes on when the same one is back. Half a file never has the real name.
+- **Nothing on it syncs yet**, neither its folders nor a vault kept there, and New Sync says so. A card that is pulled out while it is listed can give a shorter list and no error, which reads like files the person deleted (§7). The core has to tell the two apart first; what it needs is in `docs/handoff/two-machines.md`.
+- **A USB drive** can be read only once Ferry has started again after All Files Access was given; its row in Browse says so, and a tap does it.
+
 ### 20.3 Components
 
 | Component | Role |
@@ -2384,7 +2437,9 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Sync targets | Any folder, with All Files Access. No "Syncs when open" caveat |
 | Server | Keeps running in the background |
 | iCloud Drive | Not available |
-| Automation | Requests from automation apps, in place of Shortcuts |
+| Locations | SD cards and USB drives add themselves (§20.2). Settings has one page for locations and connections, Locations and Connections. Servers found on the network are on Add Location, not in the form as well. A server's certificate that changed or ran out has words of its own; that of an S3 server cannot be trusted yet |
+| Automation | Requests from automation apps, in place of Shortcuts: run, ask, lock vaults (§21.2) |
+| Slideshow | Its controls stand under the picture, not over it |
 | Viewers | Ferry's own (§22.1), in place of Quick Look |
 | Screenshots | Blocked while the app lock applies |
 | Folders on the device | With All Files Access the shared storage is one location, This Phone. A sync's new folder is made in `Ferry/` there, numbered if the name is taken. **Hidden from Other Apps** is the exception, and goes when Ferry is uninstalled |
@@ -2393,7 +2448,9 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | How a wake is arranged | The core says what is due and when (§5.7). Ferry asks WorkManager for one start at that moment, a regular one every 15 minutes while any sync runs unattended, and one for each condition a waiting sync lacks: network, Wi-Fi, power. While the phone is in deep sleep, a start waits for Android's next maintenance window (§27). A start that cannot use the foreground service ends itself after 9 minutes, before Android's limit of 10 |
 | A run that needs approval, with Ferry closed | It changes nothing and shows a notification with Review Changes. No later wake runs it again until it is answered |
 | Copying out of and into other apps | Files are shared through the system's sheet, and other apps can share files to Ferry, which asks where they go |
-| Reading a PDF | As §22.10, drawn by Android's own reader. It gives no table of contents, so Contents has Pages and Bookmarks. Search, links and opening with a password need Android 15, or Android 12 to 14 with Google's update of the system (extension 13); where they are missing, search is not in the menu, a link is not followed, and a file with a password says that this Android cannot open it and offers another app |
+| Settings | The accent color is the wallpaper's, and has no setting. The theme is set as the system's night mode for the app, so it holds from the first frame after a restart. The device name begins as the maker and model. Each kind of notification (§21.4) has a channel of its own: Ferry's switch decides whether Ferry says it, Android's whether it is shown, and a row whose channel is off says so and leads there. With Keep recents off nothing is listed; what was noted before is hidden and not erased. Show Vaults' Encrypted Files is not there, since the list of places leaves those out |
+| Help | Pages of its own on files on the phone, on reading, and on what differs from the iPhone; none on Shortcuts, iCloud Drive or sharing on your network (§22.5) |
+| Reading a PDF | As §22.10. Android's renderer draws the pages and gives the words. **Chapters, pictures, links and new documents come from Ferry's own reading of the file**, written from ISO 32000 (`ui/viewers/pdf/file/`), since Android gives no table of contents and passes over many links; where that cannot read a file there are no chapters, and pages cannot be saved. Search, selecting, Show as Text, Read Aloud and opening with a password need Android 15, or Android 12 to 14 with Google's update of the system (extension 13); where they are missing they are not offered, and a file with a password says that this Android cannot open it and offers another app. A held web link selects its words; the card is for links inside the document. Chapters offer the other pane only while two are shown. **Not there:** Recognize Text (the recognizer Google offers reports its use to Google and cannot be told not to), Notes Beside It (no editor yet), a selection over more than one page, and Read Aloud from Here in Show as Text |
 | Git on the phone's storage | A clone can go to **`Ferry/Repositories/`**, which other apps can see, or to Ferry's own storage. Android's shared storage has no symbolic links and no executable bit, takes `Readme` and `README` for one file, and cannot exchange two files in one step. Git keeps a link as a small text file there, and links and executable files stay what they are on the server |
 
 ---
@@ -2436,7 +2493,12 @@ Apple lists time of day, charger and Wi-Fi among the automation triggers that ca
 
 ### 21.2 Automation on Android
 
-Apps such as Tasker send Ferry a request by name: run a sync, start sharing, stop sharing. Ferry ignores them unless the user has switched on Let Other Apps Start Syncs.
+Apps such as Tasker ask Ferry by name for one of four things: run one sync, run everything that is due, say how the syncs stand, lock every vault. They send a broadcast, or offer Ferry in their own list of plug-ins. The whole contract is in `docs/guides/automation-android.md`.
+
+- **A switch and a key.** Ferry ignores every request until the user switches on Let Other Apps Start Syncs, and then takes only those with the key it made for them. Android does not tell a receiver who sent a broadcast, so the switch alone would let in every app. A request without the right key gets no answer; Settings shows when the last one came and whether it was taken. New Key ends the one before.
+- **Nobody is there.** A run started this way is unattended: every guard and every condition holds, and one that needs approval waits for the user.
+- **Codes and numbers, never a name.** The answer goes only to the app the request names, and says nothing of what a file, a folder, a sync or a server is called.
+- **Not offered:** saving files to Ferry, switching sharing on or off, unlocking a vault, opening a folder.
 
 ### 21.3 Links
 
@@ -2452,7 +2514,7 @@ Apps such as Tasker send Ferry a request by name: run a sync, start sharing, sto
 
 **As built (phase 3, iOS).** The first three links work; `ferry://import` is not built and does nothing. A path that climbs (`..`) is refused. `ferry://sync/<id>/run` opens the sync and shows a question, Sync Now or Cancel, that names it. The Live Activity's tap is `ferry://sync/<id>`. `ferry://google-client` (after 0.4.0) opens Add Location at Google Drive with the ID shown, masked; nothing is kept or signed in until the button there is pressed, and a link whose `id` is not shaped like a client ID does nothing. A property list opened in Ferry from another app goes the same way.
 
-On Android `ferry://google-client` works the same way (2026-12-29); the client file or the ID shared to Ferry does too.
+On Android `ferry://google-client` works the same way (2026-12-29); the client file or the ID shared to Ferry does too. The other three links work as well (2027-01-01). `ferry://sync/<id>/run` asks in the same way. `ferry://open` to a location that is not there says so; into a locked vault it opens the folder only, which says how to unlock it; and a file Ferry cannot show itself is shown in its folder, not handed to another app. The icon's own shortcuts are Syncs, Recents and Transfers.
 
 ### 21.4 Notifications
 
@@ -2579,6 +2641,8 @@ Welcome is three steps, and nothing else is asked at launch:
 
 **Each permission is requested at the moment it is first needed, after one sentence that says what it is for.** A refused permission disables only the feature that needs it, and that feature's screen says how to grant it later.
 
+**On Android** Welcome appears only when Ferry's database was made just now, each step can be skipped, and it never comes back. File access is asked for there, and again where it is needed. A file shared to Ferry or a notification that was tapped comes before it.
+
 ### 22.4 Wording
 
 - An error says **what happened, to which item, and what to do next**. Library error text never stands alone.
@@ -2627,6 +2691,8 @@ Ferry has its own manual, called **Help** in everything a person reads (the hand
 
 These eighteen are the pages the app has today. The file actions (copy, move, rename, delete) have no page of their own: that material is in "Connections and locations" and "What the status icons mean". A page uses the glossary's words (§2) and names every button by its current label; what is not built is marked "Not available yet".
 
+**On Android** there are 18 pages of its own, in `android/app/src/main/assets/help/`, with the iPhone's ids where both have the page: what is true of one is often not of the other. They are drawn as the app's own text, not by the Markdown viewer, so they follow the system's colors and text size. Search covers every page, ignores accents and capitals, and opens a page at the words it found. A page can link to another page, to a heading, or to a screen of Ferry. In a page, bold is only ever the name of something on the screen: a unit test looks up each such name in the app's strings and follows every link. `make android-help-changes` says which of the iPhone's pages changed since Android's were written.
+
 ### 22.6 Decoration
 
 Functionality comes first, and Ferry is allowed some character where nothing is at stake. **The character is in pictures and motion, never in words.** The name supplies the pictures' theme: a small ferry, water.
@@ -2642,6 +2708,8 @@ Functionality comes first, and Ferry is allowed some character where nothing is 
 
 Three rules keep the pictures in their place. An animation never replaces a plain statement of fact; it sits beside one. Motion follows the Reduce Motion setting. One switch in Settings, **Decorative Animations**, turns the pictures' motion off.
 
+**On Android** the drawings also stand still when the system's animations are off. They come to rest after 24 seconds, and are left out in a low window and with very large letters. The boat at pull to refresh is not built there.
+
 ### 22.7 Accessibility
 
 - Text follows the system's text size to its largest setting; layouts reflow.
@@ -2650,6 +2718,7 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 - Motion respects the Reduce Motion setting.
 - Touch targets meet the platform's minimum size.
 - On iPad and tablets every action is reachable from a keyboard.
+- The end of a run or a transfer is felt and said once. On Android a sync that goes on failing by itself is felt and said only the first time; one that the person started, always.
 
 ### 22.8 Keyboard shortcuts on iPad
 
@@ -2677,7 +2746,7 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 | Down, Up; Home, End, or Command Up, Command Down | PDF: scroll a little, or turn; first and last page |
 | Command F; Command +, Command -, Command 0 | PDF: Find in Document; larger, smaller, the whole page |
 
-On Android Ctrl stands for Command and Alt for Option and Control. There so far: Ctrl F, Shift Ctrl N, Ctrl R, Shift Ctrl . , and in a wide window Ctrl Alt S and Ctrl Alt 1, 2, 3. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
+On Android Ctrl stands for Command and Alt for Option and Control. All of the keys above are there, the PDF reader's in its own way; Ctrl Alt Enter stands for Enlarge, and Shift F10 or the Menu key opens a file's menu. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
 
 ### 22.9 Languages
 
@@ -2781,7 +2850,7 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 
 **Selected words** have the system's own menu (copy, look up, translate, share), and Find in Document and Read Aloud from Here.
 
-**Save or Print Pages** takes pages by their numbers ("3, 8–12"), at first those on screen.
+**Save or Print Pages** saves up to 256 MB, and takes pages by their numbers ("3, 8–12"), at first those on screen.
 
 - **Save as a New PDF**: beside the document, or into the other pane's folder. It never writes over a file. A link among these pages leads to the right one; a link to a page left out goes, and so does every action that is not a link. Of a document with a password the new one opens without, and that is said before.
 - **Print**, with the system's sheet; for a vault the job is called "Ferry". **Copy as a Picture**, for one page; from a vault not to the person's other devices.
@@ -2798,6 +2867,13 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 - The core's call: `reading_pace`, which adds and answers; with 0 pages it only answers.
 
 **With two panes** a chapter (hold it in Contents) or a link opens in the other pane, in the same document at that page. **Notes Beside It** opens `<name> notes.md` from the same folder in the other pane's editor, and makes it when it is first asked for: a plain file that syncs like any other.
+
+**On Android** (2027-01-01; what differs is in §20.5):
+
+- Reading aloud and Scroll by Itself end each other. When the app lock closes over a document, the document goes, and the voice with it.
+- The pictures of Continue Reading are protected by Android's own encryption of the phone and by nothing more.
+- A page saved into a new document keeps its links, its notes and the fields of a form, each field on its own. It loses its tags for screen readers, its place in articles and media that plays; a signature keeps its look and is not valid any more.
+- A page copied as a picture from a vault leaves Ferry's cache after ten minutes.
 
 ---
 
@@ -3270,6 +3346,27 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | In Compose, a drag measured from the thing that is dragged is measured from something that moves under the finger: `draggable` on the line between two panes put it 128 px too far after one jump of 300 px, and 21 px short, the system's touch slop, after a slow one. The finger's place in the window, counted from where it came down, is exact in both | Measured with `input motionevent` on Android 17, before and after |
 | 2027-01-01 | **On Linux, looking at a watched file is told like a change to it.** `notify` 8 reports every opening and closing, so a program that reads what it watches whenever it is told of something starts itself again without end. With whole folders it is worse: each run opens all of them, and the system's queue overflows, which counts as "anything may have changed". `notify` 9 can be asked for changes alone (`EventKindMask`), and then the system does not send the rest | An idle daemon in a Linux container used almost two processors; with the openings left out none in 20 seconds. No test had seen it |
 | 2027-01-01 | **The first start of a newly built program can take a Mac a minute**, while the system checks it and the disk is busy. The second start takes milliseconds. A test that gives a new program a few seconds to answer fails only on the first run after a build | `ferry daemon run` in the tool's own tests on macOS, after a build and again |
+| 2027-01-01 | `uiautomator` lists a Compose paragraph, and the links inside it only as nameless buttons: a walk has to press such a link by its place, and can do so only where the paragraph has one | The walk through Help, Android 17 emulator |
+| 2027-01-01 | Android 17 shows only those of an app's notification categories that were used already; the others are behind "Show unused categories", under "Other" | The walk through Settings, emulator |
+| 2027-01-01 | All settings read in one go can come back older than a change that was written meanwhile, and a switch then jumps back. Reading and writing take turns in Ferry for Android | `SettingsStore.kt`, found by its unit test |
+| 2027-01-01 | A sync that another app's broadcast starts while Ferry is closed is refused a foreground service (Android 12 and later), so it has WorkManager's ten minutes and goes on at the next run | `AutomationReceivers.kt`, Android 17 emulator |
+| 2027-01-01 | The page a plug-in shows needs the category `DEFAULT`, or an app that opens it by its action alone finds nothing. Answers reached an app Ferry had never seen without `<queries>` | A small test app on the Android 17 emulator |
+| 2027-01-01 | The emulator's H.264 decoder (`c2.goldfish.h264.decoder`) fails on films that the emulator itself recorded: a film is to be looked at on a phone | The walk through the slideshows |
+| 2027-01-01 | Android ends every app that has a file open on a card that is being taken out: its volume daemon (`vold`, `KillProcessesUsingPath`) sends SIGINT at once and SIGTERM five seconds later. Ferry was ended so in the middle of a copy. It ignores SIGINT now and lets go of its files by itself; a player that keeps one open longer probably still ends it | The walk of the places, with Android's virtual card, `dumpsys` and the log |
+| 2027-01-01 | Android gives an app the right to read USB drives (`/mnt/media_rw/<ID>`) only as it starts, and All Files Access given while it runs does not change that. Cards are at `/storage/<ID>`; formatting gives a new ID, and a cloned card has the same one | The same, with the virtual disk mounted as USB drives are |
+| 2027-01-01 | No packet of the computer's network reaches the emulator, so a server's announcement has to be sent from inside it | The walk of the places: `NsdManager` heard an answer sent there |
+| 2027-01-01 | A Compose `Surface` stretches what is in it: a line of 1 dp made only to be read aloud covered the whole window, and hid everything else from the screen reader | The accessibility tree, Android 17 emulator |
+| 2027-01-01 | Escape closes a Compose dialog but not a bottom sheet, and Android gives `onKeyShortcut` only the keys pressed with Ctrl | The walk through the keys |
+| 2027-01-01 | The core's log pads its levels with spaces (`INFO `), so a filter has to trim them | `LogLines.kt` |
+| 2027-01-01 | Android's PDF renderer follows a link that is an action and passes over one that only names its place (`/Dest`), which many documents have | `PdfFile.links` gives both; Android 17 |
+| 2027-01-01 | The text of a PDF page and `selectContent` do not count alike on Android: after each word parted at the end of a line, the number to ask for is two lower than the letter's place in the text. Words went missing until every letter was compared | `LetterPlaces`, Android 17 |
+| 2027-01-01 | One emoji on a PDF page makes Android give each letter as a line of its own | `PageRows`, Android 17 |
+| 2027-01-01 | Closing a file on the shared storage that was deleted meanwhile throws `EIO` on Android 17. Ferry ended with it while a PDF was open | `PdfBytes.close()`; the walk through the PDF reader |
+| 2027-01-01 | The buttons of headphones go to the app that last made a sound itself. A speech engine sounds in its own process, so they went nowhere until Ferry played half a second of silence | `PhoneStage.beHeard` |
+| 2027-01-01 | A speech engine that is only starting answers that it failed: it has to be asked again before the phone is said to have no voice | `PhoneVoice` |
+| 2027-01-01 | A Compose layout that says it is taller than its room is put in the middle of it, so a page made larger landed in the wrong place | `PdfCanvas.kt` |
+| 2027-01-01 | The system's bar over a selection is in no `uiautomator` dump: a walk has to press it by its place | `walk_pdf_words.py` |
+| 2027-01-01 | A trailing block goes to the last parameter of a Compose function, also to a new one. One more parameter at the end of `EmptyState` made four screens do at once, while drawing, what their button was for: no error, and no unit test saw it | `Common.kt`; found by walking the joined app |
 
 ---
 

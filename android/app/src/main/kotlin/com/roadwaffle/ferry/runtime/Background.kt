@@ -10,14 +10,18 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.roadwaffle.ferry.words.asFerry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -29,6 +33,12 @@ import uniffi.ferry_ffi.SyncTrigger
 import uniffi.ferry_ffi.WakeKind
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
+
+/** One thing Android was asked to start Ferry for, and not before when. */
+data class NextWake(
+    val source: WakeSource,
+    val atMs: Long?,
+)
 
 /**
  * Sync with Ferry closed (SPEC §20.3). The core decides what is due, what must
@@ -45,6 +55,7 @@ class Background(
     private val device: DeviceMonitor,
     private val changes: ChangeWatcher,
     private val notices: Notices,
+    val log: WakeLog,
 ) {
     private val work get() = WorkManager.getInstance(context)
     private val asks = Channel<Unit>(Channel.CONFLATED)
@@ -95,13 +106,47 @@ class Background(
         }
     }
 
+    /** [work], and a line of it in Background Activity: begun before it begins, since it may never end. */
+    suspend fun wake(
+        name: String,
+        syncId: Long?,
+        kind: WakeKind = WakeKind.BACKGROUND_PROCESSING,
+    ): DueReport {
+        val source = WakeSource.of(name)
+        val entry = log.begin(source, WakeEntry.Device.of(device.read()))
+        var held = false
+
+        fun end(how: (WakeEntry) -> WakeEntry) {
+            val ended = System.currentTimeMillis()
+            log
+                .change(
+                    entry.id,
+                ) { how(it).copy(endedMs = ended, held = held) }
+                ?.let { core.logNote("background", it.note()) }
+        }
+
+        try {
+            val report = run(name, syncId, kind) { held = true }
+            val names =
+                syncs.state.value.syncs
+                    .associate { it.sync.id to it.sync.settings.name }
+            end { it.with(report, names) }
+            return report
+        } catch (error: Throwable) {
+            end { it.copy(failure = error.asFerry().detail().code) }
+            throw error
+        }
+    }
+
     /**
      * One wake: runs what is due and stays until every run has ended. Goes on until the work is
      * done while [SyncService] holds the process, and otherwise stops before Android would stop it.
      */
-    suspend fun wake(
+    private suspend fun run(
         name: String,
         syncId: Long?,
+        kind: WakeKind,
+        onHeld: () -> Unit,
     ): DueReport {
         wakes.incrementAndGet()
         var arranged = false
@@ -111,7 +156,7 @@ class Background(
             changes.lookAndWait()?.let { delay(it) }
             val request =
                 DueRequest(
-                    wake = WakeKind.BACKGROUND_PROCESSING,
+                    wake = kind,
                     deadlineMs = null,
                     syncId = syncId,
                     inBackground = !Visibility.isVisible,
@@ -120,7 +165,8 @@ class Background(
             // A repository that is owed a sync is not in the list of what waits, only in the time of the next wake.
             val now = System.currentTimeMillis()
             val starts =
-                syncId != null || due.waiting.any { it.reason == "due" } || due.nextWakeMs?.let { it <= now } == true
+                syncId != null || kind == WakeKind.AUTOMATION || due.waiting.any { it.reason == "due" } ||
+                    due.nextWakeMs?.let { it <= now } == true
             if (starts) SyncService.hold(context)
             val run = core.runDueUntil(request)
             val limit =
@@ -140,6 +186,7 @@ class Background(
                 delay(LOOK_MS)
             }
             limit.cancel()
+            if (SyncService.isHolding) onHeld()
             notices.deliver()
             if (wakes.decrementAndGet() == 0) quietly { arrange(name) }
             arranged = true
@@ -203,6 +250,17 @@ class Background(
         once(CHANGED, from, rest.takeIf { watches }, onChange)
     }
 
+    /** What a wake does, now and by hand. It goes on when whoever asked has left. */
+    suspend fun test(): DueReport = scope.async { wake(TEST, null) }.await()
+
+    /** What Android holds for later, as it says itself. */
+    suspend fun asks(): List<NextWake> =
+        NAMES.mapNotNull { name ->
+            val info =
+                work.getWorkInfosForUniqueWorkFlow(name).first().firstOrNull { it.state == WorkInfo.State.ENQUEUED }
+            info?.let { NextWake(WakeSource.of(name), it.nextScheduleTimeMillis.takeIf { at -> at != Long.MAX_VALUE }) }
+        }
+
     private fun once(
         name: String,
         from: String?,
@@ -248,6 +306,8 @@ class Background(
         const val POWER = "ferry.power"
         const val CHANGED = "ferry.changed"
         const val ASKED = "ferry.asked"
+        const val TEST = "ferry.test"
+        const val AUTOMATION = "ferry.automation"
         private val NAMES = listOf(REGULAR, NEXT, NETWORK, WIFI, POWER, CHANGED)
 
         private val onWifi =
@@ -276,6 +336,27 @@ class Background(
                 OneTimeWorkRequestBuilder<SyncWorker>()
                     .setInputData(workDataOf(SyncWorker.NAME to name, SyncWorker.SYNC to (syncId ?: 0L)))
                     .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /** What another app asked for: one sync, or everything that is due. Each has one piece of work at a time. */
+        internal fun automationName(syncId: Long?) = "$AUTOMATION.${syncId ?: "due"}"
+
+        internal fun asked(
+            context: Context,
+            syncId: Long?,
+            reply: ReplyTo,
+        ) {
+            val name = automationName(syncId)
+            val data =
+                workDataOf(
+                    SyncWorker.NAME to name,
+                    SyncWorker.SYNC to (syncId ?: 0L),
+                    SyncWorker.BY_APP to true,
+                    SyncWorker.REPLY_TO to reply.app,
+                    SyncWorker.REQUEST to reply.request,
+                )
+            val request = OneTimeWorkRequestBuilder<SyncWorker>().setInputData(data).build()
             WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request)
         }
     }

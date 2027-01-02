@@ -1,5 +1,7 @@
 package com.roadwaffle.ferry.runtime
 
+import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,10 @@ data class TransfersState(
 
     /** The first large one that waits to be told that it may use mobile data (SPEC §9.7). */
     val mobileData: MobileDataQuestion? = active.firstNotNullOfOrNull { it.mobileData }
+
+    /** What could not be done and ended after [seen], the last time somebody looked. */
+    fun failedSince(seen: Long): List<TransferRecord> =
+        jobs.filter { it.state == TransferState.FAILED && (it.finishedMs ?: 0) > seen }
 }
 
 val TransferRecord.isActive: Boolean get() = state == TransferState.QUEUED || state == TransferState.RUNNING
@@ -46,9 +52,22 @@ class Transfers(
     private val events: Flow<Event>,
     private val scope: CoroutineScope,
     private val inbox: File,
+    private val kept: SharedPreferences? = null,
 ) {
     private val mutableState = MutableStateFlow(TransfersState())
     val state: StateFlow<TransfersState> = mutableState.asStateFlow()
+
+    private val mutableSeen = MutableStateFlow(kept?.getLong(SEEN, 0) ?: 0)
+
+    /** When the newest failure ended that somebody has looked at, across launches. */
+    val seen: StateFlow<Long> = mutableSeen.asStateFlow()
+
+    /** Somebody has seen what failed until now: it is said no more, and stays in the list. */
+    fun see() {
+        val newest = state.value.failedSince(seen.value).maxOfOrNull { it.finishedMs ?: 0 } ?: return
+        mutableSeen.value = newest
+        kept?.edit { putLong(SEEN, newest) }
+    }
 
     fun begin() {
         // From now on there is somebody who can answer.
@@ -170,6 +189,27 @@ class Transfers(
 
     fun stop(id: Long) = quietly { put(core.cancelTransfer(id)) }
 
+    /** What was paused since its card went. */
+    private val waiting = mutableSetOf<Long>()
+
+    /**
+     * Pauses what reads or writes places that went, and goes on with it once they are back. Android ends every app
+     * that keeps a file of a card open which is being taken out ([CardSignal]), with all else that app is doing.
+     */
+    fun away(places: Set<Long>) {
+        fun TransferRecord.isHeld() = sourceLocationId in places || destLocationId in places
+        val jobs = state.value.jobs
+        jobs.filter { it.isActive && it.isHeld() }.forEach { job ->
+            quietly {
+                put(core.pauseTransfer(job.id))
+                waiting += job.id
+            }
+        }
+        val back = jobs.filter { it.id in waiting && !it.isActive && !it.isHeld() }
+        waiting -= back.map { it.id }.toSet()
+        back.filterNot { it.isOver }.forEach { goOn(it.id) }
+    }
+
     fun goOn(id: Long) = quietly { put(core.resumeTransfer(id)) }
 
     fun clear() {
@@ -179,6 +219,7 @@ class Transfers(
 
     private companion object {
         const val SHOWN = 100u
+        const val SEEN = "seen"
     }
 }
 

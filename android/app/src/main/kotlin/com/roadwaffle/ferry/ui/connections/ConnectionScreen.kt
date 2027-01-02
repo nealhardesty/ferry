@@ -31,28 +31,33 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.Removing
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.browse.words
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.CertificateFacts
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Note
-import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.places.RemovalDialog
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.ago
 import com.roadwaffle.ferry.words.isCancelled
 import com.roadwaffle.ferry.words.problem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ConnectionRecord
+import uniffi.ferry_ffi.ConnectionReport
 import uniffi.ferry_ffi.ConnectionSettings
 import uniffi.ferry_ffi.ConnectionState
+import uniffi.ferry_ffi.ConnectionTestRun
 import uniffi.ferry_ffi.SmbSignIn
 
 /** What is wrong with it, or `null` when nothing is. */
@@ -75,7 +80,7 @@ fun ConnectionRecord.stateWords(): String? =
 private const val TAILSCALE_OFF = "store.unreachable.tailscale_off"
 
 /** What One Share gets around: the server does not list its shares. */
-private const val SHARES_NOT_LISTED = "store.permission.shares_not_listed"
+internal const val SHARES_NOT_LISTED = "store.permission.shares_not_listed"
 
 /** One connection: how it stands, what it is, a test, and the way to change it or sign in again (SPEC §16.2). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,18 +97,27 @@ fun ConnectionScreen(
     val scope = rememberCoroutineScope()
     var tests by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
+    var report by remember { mutableStateOf<ConnectionReport?>(null) }
+    var run by remember { mutableStateOf<ConnectionTestRun?>(null) }
+    var removing by remember { mutableStateOf<Removing?>(null) }
 
     fun test() {
         if (tests) return
         tests = true
         scope.launch {
             try {
-                val report = ferry.core.testConnection(id).wait()
-                problem = report.failure?.problem()
+                report = null
+                problem = null
+                val started = ferry.core.testConnection(id)
+                run = started
+                val found = started.wait()
+                report = found
+                problem = found.failure?.let { if (record == null) it.problem() else it.problem(record.kind) }
             } catch (error: Exception) {
-                if (error.isCancelled()) throw error
-                problem = error.problem()
+                if (error is CancellationException) throw error
+                problem = error.problem().takeIf { !error.isCancelled() }
             } finally {
+                run = null
                 tests = false
             }
             ferry.places.reload()
@@ -130,17 +144,20 @@ fun ConnectionScreen(
         }
         // Changed since it was last looked at here: whether it works now is the next question.
         var seen by rememberSaveable { mutableStateOf(record.updatedMs) }
+        val scroll = rememberScrollState()
         LaunchedEffect(record.updatedMs) {
             if (seen != record.updatedMs) {
                 seen = record.updatedMs
                 problem = null
                 withLocalNetwork(::test)
+                // The answer stands at the top, and Edit, which led here, far below it.
+                scroll.animateScrollTo(0)
             }
         }
         Column(
             Modifier
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(readable())
                 .testTag("connection"),
         ) {
@@ -150,23 +167,21 @@ fun ConnectionScreen(
                     Text(stringResource(R.string.connection_sign_in))
                 }
             }
-            problem?.let { ProblemRow(it) }
+            ReportRows(report, problem)
+            CheckCertificate(ferry, id, problem?.code ?: record.stateCode) { test() }
             if (problem?.code == SHARES_NOT_LISTED) {
                 OutlinedButton({ onEdit(record, true) }, Modifier.padding(horizontal = 16.dp)) {
                     Text(stringResource(R.string.connection_one_share))
                 }
             }
             OutlinedButton(
-                { withLocalNetwork(::test) },
+                { if (tests) run?.cancel() else withLocalNetwork(::test) },
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                enabled = !tests,
             ) {
-                if (tests) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Text(stringResource(R.string.form_test))
-                }
+                if (tests) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
+                Text(stringResource(if (tests) R.string.stop else R.string.form_test))
             }
+            Shares(record, report, tests) { withLocalNetwork(::test) }
             SectionTitle(R.string.connection_settings)
             record.lines(LocalContext.current).forEach { (title, value) ->
                 Row(title, R.drawable.ic_info, detail = value)
@@ -180,8 +195,35 @@ fun ConnectionScreen(
             val on = places.all.filter { it.connectionId == id && !it.hidden }
             if (on.isEmpty()) Note(stringResource(R.string.connection_no_locations))
             on.forEach { location -> Row(location.name, location.icon(places), onClick = { onOpen(location.id) }) }
+            OutlinedButton(
+                { removing = Removing.Connection(id) },
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp).testTag("connection-remove"),
+            ) { Text(stringResource(R.string.connection_remove), color = MaterialTheme.colorScheme.error) }
         }
     }
+    RemovalDialog(ferry, removing, { removing = null }, onRemoved = onBack)
+}
+
+/** What an SMB server offers this account. Asking is a test, which lists them on its way. */
+@Composable
+private fun Shares(
+    record: ConnectionRecord,
+    report: ConnectionReport?,
+    busy: Boolean,
+    onList: () -> Unit,
+) {
+    if (record.kind != ConnectionKind.SMB) return
+    SectionTitle(R.string.connection_shares_title)
+    if (report?.ok != true) {
+        Row(
+            stringResource(R.string.connection_shares_list),
+            R.drawable.ic_list,
+            onClick = if (busy) null else onList,
+        )
+        return
+    }
+    if (report.shares.isEmpty()) Note(stringResource(R.string.connection_shares_none))
+    report.shares.forEach { Row(it.name, R.drawable.ic_folder_shared, detail = it.comment.ifEmpty { null }) }
 }
 
 @Composable
@@ -192,7 +234,10 @@ private fun Standing(record: ConnectionRecord) {
         title = record.kind.words(),
         icon = if (wrong == null) R.drawable.ic_dns else R.drawable.ic_warning,
         detail =
-            wrong ?: if (record.state == ConnectionState.OK && last != null) {
+            if (wrong != null) {
+                last?.let { "$wrong\n${stringResource(R.string.connection_last, ago(LocalContext.current, it))}" }
+                    ?: wrong
+            } else if (record.state == ConnectionState.OK && last != null) {
                 stringResource(R.string.connection_connected, ago(LocalContext.current, last))
             } else {
                 stringResource(R.string.connection_unknown)
@@ -215,12 +260,22 @@ internal fun ConnectionRecord.lines(context: Context): List<Pair<String, String>
                     R.string.form_port to smb.port.toString().takeIf { it != "445" },
                     R.string.form_shares to smb.share.ifEmpty { words(R.string.form_all_shares) },
                     R.string.connection_as to
-                        if (smb.signIn == SmbSignIn.ACCOUNT) smb.user.orEmpty() else words(R.string.form_guest),
+                        when (smb.signIn) {
+                            SmbSignIn.ACCOUNT -> smb.user.orEmpty()
+                            SmbSignIn.GUEST -> words(R.string.form_guest)
+                            SmbSignIn.ANONYMOUS -> words(R.string.form_nobody_long)
+                        },
                 )
             }
 
             is ConnectionSettings.WebDav -> {
-                listOf(R.string.form_address to settings.webdav.url, R.string.connection_as to settings.webdav.user)
+                val dav = settings.webdav
+                listOf(
+                    R.string.form_address to dav.url,
+                    R.string.connection_as to dav.user,
+                    R.string.certificate_trusted to
+                        dav.pinnedCertificate?.let { CertificateFacts.lines(CertificateFacts.shown(it)) },
+                )
             }
 
             is ConnectionSettings.S3 -> {
@@ -230,6 +285,16 @@ internal fun ConnectionRecord.lines(context: Context): List<Pair<String, String>
                     R.string.form_endpoint to s3.endpoint,
                     R.string.form_region to s3.region,
                     R.string.form_access_key to s3.accessKeyId,
+                )
+            }
+
+            is ConnectionSettings.Ssh -> {
+                val ssh = settings.ssh
+                listOf(
+                    R.string.form_address to ssh.host,
+                    R.string.form_away to ssh.awayHost,
+                    R.string.form_port to ssh.port.toString().takeIf { it != "22" },
+                    R.string.connection_as to ssh.user,
                 )
             }
 
@@ -268,6 +333,8 @@ fun SignInAgain(
     val nav = LocalNavigator.current
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val connection = places.connections[places.location(locationId)?.connectionId] ?: return
+    // In a folder the folder's own failure says so.
+    if (drive) CheckCertificate(ferry, connection.id, connection.stateCode) {}
     if (connection.state != ConnectionState.NEEDS_SIGN_IN) return
     if (connection.kind == ConnectionKind.GOOGLE_DRIVE && !drive) return
     Button({ nav.navigate(ConnectionRoute(connection.id)) }, Modifier.padding(horizontal = 16.dp)) {

@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -33,6 +32,8 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.lock.PinPurpose
 import com.roadwaffle.ferry.ui.syncs.OneOf
 import com.roadwaffle.ferry.ui.wide.readable
@@ -104,9 +105,10 @@ fun SecurityScreen(
         LazyColumn(Modifier.padding(padding).testTag("security"), contentPadding = readable()) {
             item {
                 SectionTitle(R.string.lock_name)
-                Row(
-                    title = stringResource(R.string.lock_name),
-                    icon = R.drawable.ic_lock,
+                SwitchRow(
+                    R.string.lock_name,
+                    R.drawable.ic_lock,
+                    on = lock.enabled,
                     detail =
                         stringResource(
                             when {
@@ -115,9 +117,7 @@ fun SecurityScreen(
                                 else -> R.string.lock_line_passcode
                             },
                         ),
-                    onClick = ::turn,
-                    trailing = { Switch(lock.enabled, onCheckedChange = null) },
-                )
+                ) { turn() }
                 words?.let { Note(stringResource(it)) }
                 if (lock.enabled) {
                     Row(
@@ -158,6 +158,7 @@ fun SecurityScreen(
                     detail = vaultsAfter?.let { lasting(it) }.orEmpty(),
                     onClick = { asksVaults = true },
                 )
+                Note(stringResource(R.string.vaults_after_note))
             }
             items(places.vaults, key = { it.vault.id }) { vault ->
                 Row(
@@ -189,6 +190,7 @@ fun SecurityScreen(
                     )
                 }
             }
+            item { HelpLink(HelpTopic.APP_LOCK) }
         }
     }
     if (asksWhen) {

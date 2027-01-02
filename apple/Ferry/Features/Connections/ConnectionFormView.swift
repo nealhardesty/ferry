@@ -9,6 +9,8 @@ struct ConnectionFormView: View {
     /// Called once the connection is saved, with the location made on it
     /// when it is new.
     var onSaved: (ConnectionRecord, LocationRecord?) -> Void
+    /// Opened because a computer shows another key than before.
+    var checksComputer = false
 
     @FocusState private var namesShare: Bool
     @State private var finderHolder = FinderHolder()
@@ -20,7 +22,7 @@ struct ConnectionFormView: View {
 
     private var finder: ServerFinderModel {
         if let finder = finderHolder.finder { return finder }
-        let made = ServerFinderModel(discovery: model.discovery, defaults: model.defaults)
+        let made = ServerFinderModel(discovery: model.discovery, defaults: model.defaults, kind: model.kind)
         finderHolder.finder = made
         return made
     }
@@ -33,6 +35,8 @@ struct ConnectionFormView: View {
             case .s3: s3
             case .webDav: webDav
             case .googleDrive: EmptyView()
+            case .ssh:
+                SSHFormSections(model: model, finder: finder) { testSection }
             }
 
             Section {
@@ -40,7 +44,7 @@ struct ConnectionFormView: View {
                     Text("Name")
                 }
                 .accessibilityIdentifier("connection.form.name")
-                if !model.isEditing {
+                if !model.isEditing, model.kind != .ssh {
                     TextField(text: $model.folder, prompt: Text("The top")) {
                         Text("Folder")
                     }
@@ -51,7 +55,7 @@ struct ConnectionFormView: View {
             } header: {
                 Text("In Ferry")
             } footer: {
-                if !model.isEditing {
+                if !model.isEditing, model.kind != .ssh {
                     Text("The folder is where this location starts. Leave it empty for everything.")
                 }
             }
@@ -70,9 +74,12 @@ struct ConnectionFormView: View {
         .navigationBarTitleDisplayMode(.inline)
         // As New Vault: a swipe never throws away what was typed.
         .interactiveDismissDisabled(model.hasTyped)
-        .task { await model.learnSharesUse() }
+        .task {
+            await model.learnSharesUse()
+            if checksComputer { await model.checkComputer() }
+        }
         // The server search lives as long as the form does (FoundServers).
-        .onAppear { if model.kind == .smb, !model.isEditing { finder.appear() } }
+        .onAppear { if model.kind == .smb || model.kind == .ssh, !model.isEditing { finder.appear() } }
         .onDisappear { finderHolder.finder?.stop() }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -91,6 +98,11 @@ struct ConnectionFormView: View {
                 Task {
                     if accept { await model.trustCertificate() } else { model.declineCertificate() }
                 }
+            }
+        }
+        .sheet(item: Bindable(model.ssh).question) { question in
+            HostKeySheet(question: question) { accept in
+                Task { if accept { await model.trustComputer(question) } else { model.declineComputer() } }
             }
         }
         .confirmationDialog(
@@ -361,7 +373,7 @@ struct ConnectionFormView: View {
                 }
             }
             if model.canSaveForLater {
-                Button("Save It Anyway, for Later") {
+                Button(model.hasTerminalOnly ? "Add It for the Terminal" : "Save It Anyway, for Later") {
                     Task { await model.save(forLater: true) }
                 }
                 .accessibilityIdentifier("connection.form.save-later")
@@ -376,7 +388,7 @@ struct ConnectionFormView: View {
                 } else {
                     Text("Type the share's name below, or test to see the shares the server offers.")
                 }
-            } else if !model.isEditing, !model.testedAndUnchanged {
+            } else if !model.isEditing, !model.testedAndUnchanged, !model.hasTerminalOnly {
                 Text("A connection is added once its test passes.")
             }
         }
@@ -385,7 +397,7 @@ struct ConnectionFormView: View {
 
 extension View {
     /// A field for something typed exactly: an address, a name, a key.
-    fileprivate func address() -> some View {
+    func address() -> some View {
         autocorrectionDisabled().textInputAutocapitalization(.never)
     }
 }

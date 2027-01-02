@@ -4,13 +4,16 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,8 +41,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,8 +86,15 @@ fun BackButton(
 fun SectionTitle(
     @StringRes text: Int,
     modifier: Modifier = Modifier,
+) = Heading(stringResource(text), modifier)
+
+/** The same, of a group that is named by what is in it. */
+@Composable
+fun Heading(
+    text: String,
+    modifier: Modifier = Modifier,
 ) = Text(
-    stringResource(text),
+    text,
     modifier
         .fillMaxWidth()
         .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp)
@@ -101,6 +115,13 @@ fun Note(
     color = color,
     style = MaterialTheme.typography.bodySmall,
 )
+
+/** For a row that is a switch as a whole: it is read aloud as one, with whether it is on. */
+internal fun Modifier.switched(on: Boolean): Modifier =
+    semantics {
+        role = Role.Switch
+        toggleableState = ToggleableState(on)
+    }
 
 /** One row: a symbol, a name, a line under it, and what can be done at its end. */
 @Composable
@@ -138,23 +159,68 @@ fun EmptyState(
     detail: String?,
     modifier: Modifier = Modifier,
     action: String? = null,
+    /** Under the button, such as the way to its page in Help. */
+    below: (@Composable () -> Unit)? = null,
+    /** Last, so that a block after the call is what the button does, and never something that is drawn. */
     onAction: () -> Unit = {},
-) = Column(
-    modifier.fillMaxSize().aboveFold().padding(32.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-    horizontalAlignment = Alignment.CenterHorizontally,
-) {
-    Symbol(icon, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-    if (detail != null) {
-        Text(
-            detail,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-        )
+) = Empty({ EmptySymbol(icon) }, title, detail, modifier, action, below, onAction)
+
+/** With a drawing in the symbol's place where there is room, never where something is wrong (SPEC §22.6). */
+@Composable
+internal fun EmptyState(
+    drawing: Drawing,
+    @DrawableRes icon: Int,
+    title: String,
+    detail: String?,
+    modifier: Modifier = Modifier,
+    action: String? = null,
+    below: (@Composable () -> Unit)? = null,
+    onAction: () -> Unit = {},
+) = Empty(
+    { if (hasRoomForDrawing()) Scene(drawing) else EmptySymbol(icon) },
+    title,
+    detail,
+    modifier,
+    action,
+    below,
+    onAction,
+)
+
+@Composable
+private fun EmptySymbol(
+    @DrawableRes icon: Int,
+) = Symbol(icon, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun Empty(
+    mark: @Composable () -> Unit,
+    title: String,
+    detail: String?,
+    modifier: Modifier,
+    action: String?,
+    below: (@Composable () -> Unit)?,
+    onAction: () -> Unit,
+) = BoxWithConstraints(modifier.fillMaxSize().aboveFold()) {
+    // Higher than its place, as with the largest letters, it scrolls; inside a list the list does that.
+    val scrolls = if (constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
+    Column(
+        Modifier.fillMaxSize().then(scrolls).padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        mark()
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (detail != null) {
+            Text(
+                detail,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (action != null) Button(onAction) { Text(action, textAlign = TextAlign.Center) }
+        below?.invoke()
     }
-    if (action != null) Button(onAction) { Text(action) }
 }
 
 @Composable

@@ -31,6 +31,8 @@ data class ConnectionForm(
     val endpoint: String = "",
     val region: String = "",
     val bucket: String = "",
+    /** The certificate that is trusted (SPEC §8.7), and the server it was trusted for. */
+    val pin: Pin? = null,
     /** What a connection that is there has, which this form does not ask about. It stays as it is. */
     val kept: Kept? = null,
 ) {
@@ -38,8 +40,18 @@ data class ConnectionForm(
         val hasSecret: Boolean,
         val prefix: String? = null,
         val virtualHostStyle: Boolean = false,
-        val pinnedCertificate: String? = null,
     )
+
+    data class Pin(
+        val server: String,
+        val fingerprint: String,
+    )
+
+    /** The trusted certificate of the server the address names now. Another server's is not asked of it. */
+    val pinned: String? get() = pin?.takeIf { it.server == webAddress(url)?.authority }?.fingerprint
+
+    fun trusting(fingerprint: String): ConnectionForm =
+        copy(pin = webAddress(url)?.authority?.let { Pin(it, fingerprint) })
 
     /** What still has to be typed, or `null` when it can be tried. */
     @StringRes
@@ -69,6 +81,11 @@ data class ConnectionForm(
 
             ConnectionKind.GOOGLE_DRIVE -> {
                 R.string.kind_drive_body
+            }
+
+            // Has no form yet, so nothing can be saved by this one.
+            ConnectionKind.SSH -> {
+                R.string.kind_ssh
             }
         }
 
@@ -113,7 +130,7 @@ data class ConnectionForm(
             }
 
             ConnectionKind.WEB_DAV -> {
-                ConnectionSettings.WebDav(WebDavSettings(url.trim(), user.optional(), kept?.pinnedCertificate))
+                ConnectionSettings.WebDav(WebDavSettings(url.trim(), user.optional(), pinned))
             }
 
             else -> {
@@ -164,7 +181,7 @@ data class ConnectionForm(
                     form.copy(
                         url = dav.url,
                         user = dav.user.orEmpty(),
-                        kept = Kept(record.hasSecret, pinnedCertificate = dav.pinnedCertificate),
+                        pin = dav.pinnedCertificate?.let { Pin(webAddress(dav.url)?.authority.orEmpty(), it) },
                     )
                 }
 
@@ -179,7 +196,7 @@ data class ConnectionForm(
                     )
                 }
 
-                is ConnectionSettings.GoogleDrive -> {
+                is ConnectionSettings.GoogleDrive, is ConnectionSettings.Ssh -> {
                     form
                 }
             }

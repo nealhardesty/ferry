@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Links, the icon's shortcuts, and what other apps may ask (SPEC §21.2, §21.3). -->
+<resources>
+    <!-- Links and the icon's shortcuts (SPEC §21.3) -->
+    <string name="link_run_title">Sync “%1$s” now?</string>
+    <string name="link_run_body">A link asked Ferry to run this sync. Nothing runs unless you say so.</string>
+    <string name="shortcut_transfers">Transfers</string>
+    <string name="link_gone_title">This location is not in Ferry</string>
+    <string name="link_gone_body">The link leads to a folder that Ferry on this phone does not know. Its location may have been removed, or the link was made on another device.</string>
+    <!-- The app itself: a shortcut must name it, and the debug copy has a name of its own. -->
+    <string name="own_package" translatable="false">com.roadwaffle.ferry</string>
+
+    <!-- What other apps may ask (SPEC §21.2) -->
+    <string name="automation_title">Automation</string>
+    <string name="automation_line">Let apps such as Tasker start syncs</string>
+    <string name="automation_allow">Let Other Apps Start Syncs</string>
+    <string name="automation_allow_note">An app with your key can run a sync, ask how the syncs are, and lock your vaults. It cannot delete anything itself, answer a question or see a name. A sync that would delete a lot still waits for you.</string>
+    <string name="automation_key">Key</string>
+    <string name="automation_key_body">Each request must include it, so that no other app can ask. Tap to copy.</string>
+    <string name="automation_copied">Copied</string>
+    <string name="automation_new_key">New Key</string>
+    <string name="automation_new_key_title">Make a new key?</string>
+    <string name="automation_new_key_body">What you set up in other apps stops working until you set it up there again.</string>
+    <string name="automation_how">Setting It Up</string>
+    <string name="automation_plugin">In Tasker, MacroDroid or Automate, add an action and choose Ferry from the plug-ins. Nothing has to be copied.</string>
+    <string name="automation_guide">How Other Apps Ask</string>
+    <string name="automation_guide_line">The requests and answers, on Ferry’s page at GitHub</string>
+    <string name="automation_numbers">Numbers of Your Syncs</string>
+    <string name="automation_number">Number %1$d. Tap to copy.</string>
+    <string name="automation_no_syncs">There is no sync yet.</string>
+    <string name="automation_last">Last request</string>
+    <string name="automation_taken">Accepted, %1$s</string>
+    <string name="automation_refused">Refused, %1$s: it did not have the right key</string>
+    <string name="automation_choose">What should Ferry do?</string>
+    <string name="automation_due">Sync Everything Due</string>
+    <string name="automation_due_body">Every sync that is due, and those set to run when another app asks.</string>
+    <string name="automation_lock">Lock All Vaults</string>
+    <string name="automation_one">Sync Now</string>
+    <string name="automation_first">First allow it. Ferry then gives its key to %1$s.</string>
+    <string name="automation_an_app">the app that asks</string>
+    <string name="automation_blurb_sync">Sync Now, number %1$d</string>
+    <string name="when_app">When another app asks for “Sync Everything Due”</string>
+</resources>

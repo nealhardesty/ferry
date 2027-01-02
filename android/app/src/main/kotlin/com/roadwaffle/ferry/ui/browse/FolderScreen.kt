@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -71,6 +73,7 @@ import com.roadwaffle.ferry.runtime.carrying
 import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
@@ -81,6 +84,7 @@ import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.connections.CheckCertificate
 import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.drive.DriveSignInHere
 import com.roadwaffle.ferry.ui.drive.LeftOut
@@ -124,6 +128,7 @@ import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LockReason
+import uniffi.ferry_ffi.RepoMark
 import uniffi.ferry_ffi.ViewKind
 
 /** One folder and what can be done in it. */
@@ -228,7 +233,9 @@ fun FolderScreen(
         return if (fits) items.map { it.path } else emptyList()
     }
     val list = rememberLazyGridState()
+    val tree by model.tree.state.collectAsStateWithLifecycle()
     val rows by rememberUpdatedState(state.items)
+    val inTree by rememberUpdatedState(state.view?.view == ViewKind.TREE && !onlyShares)
     val base by rememberUpdatedState(here.takeIf(places::takesFiles))
     val goOn by rememberUpdatedState(onOpen)
     val spot =
@@ -239,15 +246,164 @@ fun FolderScreen(
                 base = { base },
                 row = { key ->
                     rows
-                        .firstOrNull { it.path == key && it.kind == ItemKind.FOLDER && it.source == null }
+                        .firstOrNull { it.path == key && it.opensInPlace }
+                        .let { it ?: if (inTree) tree.folder(key.toString()) else null }
                         ?.let { Place.Folder(it.locationId, it.path) }
                 },
-                open = { goOn(it.locationId, it.path) },
+                open = { if (inTree) model.tree.open(it.path) else goOn(it.locationId, it.path) },
             )
         }
 
+    // What was shown while its card was out says nothing of the card that is in now.
+    val isAway = locationId in places.away
+    var wasAway by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isAway) {
+        if (isAway) {
+            selected = null
+        } else if (wasAway) {
+            model.refresh()
+        }
+        wasAway = isAway
+    }
+
+    /** One row, with all that can be done with it. What is [deep] in the tree cannot be ticked. */
+    fun shown(
+        item: BrowseItem,
+        mark: RepoMark?,
+        deep: Boolean = false,
+    ) = Shown(
+        item,
+        onPage = if (isDrivePage(places, item)) ({ open(item) }) else null,
+        git = mark,
+        model = model,
+        onClick = {
+            val picked = selected
+            if (picked != null) {
+                selected = if (item.path in picked) picked - item.path else picked + item.path
+            } else if (item.kind == ItemKind.FOLDER) {
+                item.opensFrom.let { onOpen(it.locationId, it.path) }
+            } else {
+                open(item)
+            }
+        },
+        carried = syncs.carrying(places, locationId, item.path),
+        syncItems = { dismiss ->
+            QuickSyncItems(
+                ferry,
+                locationId,
+                item.path,
+                dismiss,
+                withNetwork,
+                { onSync(item.path) },
+                { onUnlock(item.path) },
+            )
+        },
+        ticked = if (deep) null else selected?.let { item.path in it },
+        onShare = { share(listOf(item)) },
+        onOpenSource =
+            item.source?.let { from ->
+                {
+                    if (item.kind ==
+                        ItemKind.FOLDER
+                    ) {
+                        onOpen(from.locationId, from.path)
+                    } else {
+                        open(item)
+                    }
+                }
+            },
+        sourceName = item.source?.let { places.name(it.locationId) }.orEmpty(),
+        onAct = { acts = Act(it, Selection(locationId, listOf(item.path))) },
+        across =
+            acrossName?.takeIf {
+                DropPlan.of(Selection(locationId, listOf(item.path)), across) !=
+                    null
+            },
+        onAcross = { carry(it, listOf(item.path)) },
+        onOther =
+            if (item.kind == ItemKind.FOLDER) {
+                {
+                    item.opensFrom.let {
+                        shell.openOther(
+                            area,
+                            Place.Folder(it.locationId, it.path),
+                        )
+                    }
+                }
+            } else if (!item.isDamaged && Viewer.of(item.path) != null) {
+                {
+                    val from = item.opensFrom
+                    // With one pane the file is shown beside the list it is in. The other pane,
+                    // when there is one, stays in its folder and shows the file over it.
+                    shell.openOther(
+                        area,
+                        if (shell.two) null else here,
+                        ViewerRoute(from.locationId, from.path),
+                    )
+                }
+            } else {
+                null
+            },
+        onCarry = {
+            val picked = selected
+            val paths =
+                if (picked != null &&
+                    item.path in picked
+                ) {
+                    ticked(moving = false)
+                } else {
+                    listOf(item.path)
+                }
+            val files =
+                (if (deep) listOf(item) else state.items)
+                    .filter { it.path in paths && it.kind == ItemKind.FILE }
+                    .map { it.path }
+            when {
+                paths.isEmpty() || !item.isCarried -> {
+                    null
+                }
+
+                paths.size == 1 -> {
+                    Carrying(Selection(locationId, paths), lastName(paths.single()), files)
+                }
+
+                else -> {
+                    Carrying(
+                        Selection(locationId, paths),
+                        resources.getString(R.string.select_count, paths.size),
+                        files,
+                    )
+                }
+            }
+        },
+        onInfo = { info = item },
+        onSelect = if (deep) null else ({ selected = setOf(item.path) }),
+        onDuplicate = { model.trying { ferry.transfers.duplicate(locationId, item.path) } },
+        onCompress = {
+            model.trying { ferry.transfers.compress(Selection(locationId, listOf(item.path))) }
+        },
+        onExtract = {
+            model.trying { ferry.transfers.extract(ItemPlace(locationId, item.path)) }
+        },
+    )
+
+    @Composable
+    fun lit(item: BrowseItem): Modifier {
+        val held = drops.overRow && drops.over == area to Place.Folder(item.locationId, item.path)
+        return if (held) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier
+    }
+    val kind = state.view?.view.takeIf { !onlyShares }
+    val isTree = kind == ViewKind.TREE
+    val lines = remember(isTree, state.items, tree) { if (isTree) tree.lines(state.items) else emptyList() }
+    var focused by remember { mutableStateOf<String?>(null) }
+    val slides = rememberSlideshow(ferry)
+    // What is wrong, or still to come, is said by the list.
+    val isSlideshow = !isAway && kind == ViewKind.SLIDESHOW && state.loaded && (state.problem == null || state.isOld)
+    val full = isSlideshow && slides.full
+
     Scaffold(
         topBar = {
+            if (full) return@Scaffold
             val picked = selected
             if (picked != null) {
                 val items = state.items.filter { it.path in picked }
@@ -280,6 +436,7 @@ fun FolderScreen(
                 },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
+                    if (isAway) return@TopAppBar
                     SymbolButton(R.drawable.ic_search, R.string.search, onClick = onSearch)
                     if (takesNew) {
                         SymbolButton(R.drawable.ic_create_new_folder, R.string.folder_new) { makes = true }
@@ -316,7 +473,7 @@ fun FolderScreen(
                             menu = false
                             model.setShowHidden(!state.showHidden)
                         }
-                        if (!onlyShares && state.items.isNotEmpty()) {
+                        if (!onlyShares && !isSlideshow && state.items.isNotEmpty()) {
                             MenuItem(R.string.select, R.drawable.ic_select_all) {
                                 menu = false
                                 selected = emptySet()
@@ -344,14 +501,37 @@ fun FolderScreen(
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        if (isAway) {
+            return@Scaffold EmptyState(
+                places.location(locationId)?.icon(places) ?: R.drawable.ic_sd_card,
+                stringResource(R.string.card_away_title, places.name(locationId)),
+                stringResource(R.string.card_away_advice),
+                Modifier.padding(padding),
+            )
+        }
+        Column(
+            Modifier.then(if (full) Modifier.consumeWindowInsets(padding) else Modifier.padding(padding)).fillMaxSize(),
+        ) {
             // At the top of a place it would only say the title again.
-            if (!short && path.isNotEmpty()) PathBar(places, locationId, path, goAbove)
-            state.problem?.takeIf { state.isOld }?.let { problem ->
+            if (!full && !short && path.isNotEmpty()) PathBar(places, locationId, path, goAbove)
+            state.problem?.takeIf { state.isOld && !full }?.let { problem ->
                 OldContents(places.driveWords(locationId, problem), model::refresh) {
                     SignInAgain(ferry, locationId)
+                    CheckCertificate(ferry, places.location(locationId)?.connectionId, problem.code) { model.refresh() }
                     DriveSignInHere(places, locationId, problem, onDriveAccount)
                 }
+            }
+            if (isSlideshow) {
+                FolderSlideshow(
+                    slides,
+                    ferry,
+                    locationId,
+                    state.items,
+                    onList = { state.view?.let { model.setView(it.copy(view = ViewKind.LIST)) } },
+                    onViewer = { onView(locationId, it) },
+                    Modifier.fillMaxWidth().weight(1f),
+                )
+                return@Column
             }
             PullToRefreshBox(
                 state.refreshing && state.loaded,
@@ -361,7 +541,7 @@ fun FolderScreen(
                 val lands = drops.over?.takeIf { it.first == area && !drops.overRow } != null
                 val closed by ferry.vaultFiles.closed.collectAsStateWithLifecycle()
                 val view = state.view
-                val icons = view?.view == ViewKind.ICONS
+                val icons = view != null && kind == ViewKind.ICONS
                 // A list is a grid one cell wide: whichever is shown, it scrolls, takes drops and holds its place alike.
                 LazyVerticalGrid(
                     if (icons) {
@@ -389,6 +569,9 @@ fun FolderScreen(
                         line {
                             ProblemRow(places.driveWords(locationId, problem))
                             SignInAgain(ferry, locationId)
+                            CheckCertificate(ferry, places.location(locationId)?.connectionId, problem.code) {
+                                model.refresh()
+                            }
                             if (locked) {
                                 closed[locationId]?.let { why ->
                                     Note(
@@ -442,133 +625,46 @@ fun FolderScreen(
                     ) {
                         line { Note(stringResource(R.string.folder_shares_only)) }
                     }
+                    if (isTree && state.items.isNotEmpty()) {
+                        line(key = "columns") { if (hasColumns()) TreeColumns() }
+                    }
                     selected?.let { picked ->
                         line(key = "left-out") { LeftOut(places, state.items.filter { it.path in picked }) }
                     }
-                    items(state.items, key = { it.path }) { item ->
-                        val shown =
-                            Shown(
-                                item,
-                                onPage = if (isDrivePage(places, item)) ({ open(item) }) else null,
-                                git = git.value?.mark(item.name),
-                                model = model,
-                                onClick = {
-                                    val picked = selected
-                                    if (picked != null) {
-                                        selected = if (item.path in picked) picked - item.path else picked + item.path
-                                    } else if (item.kind == ItemKind.FOLDER) {
-                                        item.opensFrom.let { onOpen(it.locationId, it.path) }
-                                    } else {
-                                        open(item)
+                    if (isTree) {
+                        treeLines(lines, model.tree) { line ->
+                            val item = line.item
+                            val deep = line.depth > 0
+                            TreeRow(
+                                ferry.thumbnails,
+                                shown(item, if (deep) line.git else git.value?.mark(item.name), deep),
+                                line,
+                                selecting = selected != null,
+                                onToggle = { model.tree.toggle(item.path) },
+                                lit(item).onFocusChanged {
+                                    if (it.hasFocus) {
+                                        focused = item.path
+                                    } else if (focused == item.path) {
+                                        focused = null
                                     }
-                                },
-                                carried = syncs.carrying(places, locationId, item.path),
-                                syncItems = { dismiss ->
-                                    QuickSyncItems(
-                                        ferry,
-                                        locationId,
-                                        item.path,
-                                        dismiss,
-                                        withNetwork,
-                                        { onSync(item.path) },
-                                        { onUnlock(item.path) },
-                                    )
-                                },
-                                ticked = selected?.let { item.path in it },
-                                onShare = { share(listOf(item)) },
-                                onOpenSource =
-                                    item.source?.let { from ->
-                                        {
-                                            if (item.kind ==
-                                                ItemKind.FOLDER
-                                            ) {
-                                                onOpen(from.locationId, from.path)
-                                            } else {
-                                                open(item)
-                                            }
-                                        }
-                                    },
-                                sourceName = item.source?.let { places.name(it.locationId) }.orEmpty(),
-                                onAct = { acts = Act(it, Selection(locationId, listOf(item.path))) },
-                                across =
-                                    acrossName?.takeIf {
-                                        DropPlan.of(Selection(locationId, listOf(item.path)), across) !=
-                                            null
-                                    },
-                                onAcross = { carry(it, listOf(item.path)) },
-                                onOther =
-                                    if (item.kind == ItemKind.FOLDER) {
-                                        {
-                                            item.opensFrom.let {
-                                                shell.openOther(
-                                                    area,
-                                                    Place.Folder(it.locationId, it.path),
-                                                )
-                                            }
-                                        }
-                                    } else if (!item.isDamaged && Viewer.of(item.path) != null) {
-                                        {
-                                            val from = item.opensFrom
-                                            // With one pane the file is shown beside the list it is in. The other pane,
-                                            // when there is one, stays in its folder and shows the file over it.
-                                            shell.openOther(
-                                                area,
-                                                if (shell.two) null else here,
-                                                ViewerRoute(from.locationId, from.path),
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                onCarry = {
-                                    val picked = selected
-                                    val paths =
-                                        if (picked != null &&
-                                            item.path in picked
-                                        ) {
-                                            ticked(moving = false)
-                                        } else {
-                                            listOf(item.path)
-                                        }
-                                    val files =
-                                        state.items
-                                            .filter { it.path in paths && it.kind == ItemKind.FILE }
-                                            .map { it.path }
-                                    when {
-                                        paths.isEmpty() || !item.isCarried -> {
-                                            null
-                                        }
-
-                                        paths.size == 1 -> {
-                                            Carrying(Selection(locationId, paths), lastName(paths.single()), files)
-                                        }
-
-                                        else -> {
-                                            Carrying(
-                                                Selection(locationId, paths),
-                                                resources.getString(R.string.select_count, paths.size),
-                                                files,
-                                            )
-                                        }
-                                    }
-                                },
-                                onInfo = { info = item },
-                                onSelect = { selected = setOf(item.path) },
-                                onDuplicate = { model.trying { ferry.transfers.duplicate(locationId, item.path) } },
-                                onCompress = {
-                                    model.trying { ferry.transfers.compress(Selection(locationId, listOf(item.path))) }
-                                },
-                                onExtract = {
-                                    model.trying { ferry.transfers.extract(ItemPlace(locationId, item.path)) }
                                 },
                             )
-                        val held = drops.overRow && drops.over == area to Place.Folder(item.locationId, item.path)
-                        val lit =
-                            if (held) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier
-                        if (icons) {
-                            ItemCell(ferry.thumbnails, shown, view.iconSize, location?.kind == LocationKind.DEVICE, lit)
-                        } else {
-                            ItemRow(ferry.thumbnails, shown, lit)
+                        }
+                    } else {
+                        items(state.items, key = { it.path }) { item ->
+                            val shown = shown(item, git.value?.mark(item.name))
+                            val lit = lit(item)
+                            if (icons) {
+                                ItemCell(
+                                    ferry.thumbnails,
+                                    shown,
+                                    view.iconSize,
+                                    location?.kind == LocationKind.DEVICE,
+                                    lit,
+                                )
+                            } else {
+                                ItemRow(ferry.thumbnails, shown, lit)
+                            }
                         }
                     }
                     if (state.items.isNotEmpty()) line(key = "foot") { FolderFoot(state, onlyShares) }
@@ -592,6 +688,21 @@ fun FolderScreen(
     OnKey(Key.MOVE_OVER, across != null && selected != null) { carry(ActKind.MOVE, ticked(moving = true)) }
     OnKey(Key.SEARCH, work = onSearch)
     OnKey(Key.NEW_FOLDER, takesNew) { makes = true }
+    for ((key, view) in VIEW_KEYS) {
+        OnKey(key, !onlyShares && state.view != null) {
+            selected = null
+            state.view?.let { model.setView(it.copy(view = view)) }
+        }
+    }
+    val atFocus = lines.firstOrNull { it.key == focused } as? TreeLine.Item
+    OnKey(Key.TREE_OPEN, atFocus?.item?.opensInPlace == true && !atFocus.open) { focused?.let(model.tree::open) }
+    OnKey(Key.TREE_CLOSE, atFocus?.open == true) { focused?.let(model.tree::close) }
+    OnKey(Key.TREE_CLOSE_ALL, isTree) { model.tree.closeAll() }
+    OnKey(Key.NEW_FILE, takesNew) { newFile = NewFile.entries.first() }
+    // A slideshow has nothing to tick, as it has no button for it.
+    FolderKeys(model, if (isSlideshow) emptyList() else state.items, selected, { selected = it }, { info = it }) {
+        acts = Act(ActKind.DELETE, Selection(locationId, it))
+    }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
     OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.quick.run(it.sync.sync.id) } }
     if (damaged) {
@@ -638,6 +749,14 @@ fun FolderScreen(
     ProblemDialog(state.failed, model::failureSeen)
 }
 
+private val VIEW_KEYS =
+    listOf(
+        Key.VIEW_LIST to ViewKind.LIST,
+        Key.VIEW_ICONS to ViewKind.ICONS,
+        Key.VIEW_TREE to ViewKind.TREE,
+        Key.VIEW_SLIDESHOW to ViewKind.SLIDESHOW,
+    )
+
 /** What is from last time is paler than what is so now. */
 private const val OLD = 0.6f
 
@@ -660,6 +779,7 @@ private fun NothingHere(
     )
 } else {
     EmptyState(
+        Drawing.OPEN_WATER,
         R.drawable.ic_folder_open,
         stringResource(R.string.folder_empty),
         when {

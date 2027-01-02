@@ -8,14 +8,21 @@ struct ConnectionEditSheet: View {
     let connectionId: Int64
     /// Open with One Share chosen: the server would not list its shares.
     var oneShare = false
+    /// Open by asking the computer for its key: it shows another than the
+    /// one that was accepted, or none was yet.
+    var checksComputer = false
+    var onSaved: () -> Void = {}
 
     var body: some View {
         NavigationStack {
             Group {
                 if let record = setup.connection(connectionId) {
                     ConnectionFormView(
-                        model: ConnectionFormModel(session: setup, editing: record, oneShare: oneShare)
-                    ) { _, _ in dismiss() }
+                        model: ConnectionFormModel(session: setup, editing: record, oneShare: oneShare),
+                        onSaved: { _, _ in
+                            dismiss()
+                            onSaved()
+                        }, checksComputer: checksComputer)
                 } else {
                     ContentUnavailableView("This connection is no longer in Ferry", systemImage: "bolt.horizontal")
                 }

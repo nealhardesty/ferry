@@ -9,8 +9,14 @@
 #   app.sh walk [APK]       the first minutes with Ferry, on a fresh install in an emulator
 #   app.sh panes-walk [APK] two panes, on a phone's screen and a tablet's; needs no server
 #   app.sh pdf-walk [APK]   the PDF reader; needs no server
+#   app.sh pdf-words-walk [APK] its words: search, selecting, as text, aloud; needs no server
+#   app.sh pdf-pages-walk [APK] pages taken out of a PDF: saved, printed, copied; needs no server
+#   app.sh help-walk [APK]  every page of Help, its search and links; needs no server
 #   app.sh files-walk [APK] everyday work with files; needs no server
+#   app.sh views-walk [APK] the Tree view, slideshows, links and automation; needs no server
 #   app.sh syncs-walk [APK] one tap, previews and runs; the last step needs `make stores-up`
+#   app.sh settings-walk [APK] every screen of Settings; needs no server
+#   app.sh places-walk [APK] servers, certificates and SD cards; needs `make stores-up`
 #   app.sh lock-walk [APK]  App Lock and a PIN; it sets a screen lock and clears it; needs no server
 #   app.sh drive-walk [APK] Google Drive in an emulator, against a stand-in for Google
 #   app.sh lint             formatting, then Android lint
@@ -220,43 +226,6 @@ connected-test)
         gradle :app:connectedDebugAndroidTest
     fi
     ;;
-walk | panes-walk | pdf-walk | files-walk | syncs-walk | lock-walk)
-    android_sdk
-    choose_device
-    # It removes Ferry's debug copy first, with everything it knows: never from a phone.
-    # Asked of the device: an emulator on Windows is reached by an address, not a name.
-    [ "$(adb -s "$serial" shell getprop ro.boot.qemu | tr -d '\r')" = 1 ] ||
-        die "android-walk starts from a fresh install, so it runs only in an emulator, and $serial is not one."
-    apk="${2:-}"
-    if [ -z "$apk" ]; then
-        CONFIG=debug
-        libs "$(device_abi)"
-        notices
-        gradle :app:assembleDebug
-        apk="$outputs/debug/app-debug.apk"
-    fi
-    [ -f "$apk" ] || die "there is no APK at $apk"
-    package="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump packagename "$apk")"
-    say "Walking $(basename "$apk") ($package)"
-    mkdir -p "$ANDROID/build"
-    if [ "$mode" = pdf-walk ]; then
-        PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk_pdf.py" "$serial" "$apk" "$package" \
-            "$ANDROID/build/walk-failed.png" "$ANDROID/build/pdf"
-        exit
-    fi
-    if [ "$mode" = files-walk ] || [ "$mode" = syncs-walk ] || [ "$mode" = lock-walk ]; then
-        part="${mode%-walk}"
-        PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk_$part.py" "$serial" "$apk" "$package" \
-            "$ANDROID/build/walk-failed.png" "$ANDROID/build/$part"
-        exit
-    fi
-    if [ "$mode" = panes-walk ]; then
-        PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk_panes.py" "$serial" "$apk" "$package" \
-            "$ANDROID/build/walk-failed.png" "$ANDROID/build/panes"
-        exit
-    fi
-    PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk.py" "$serial" "$apk" "$package" "$ANDROID/build/walk-failed.png"
-    ;;
 drive-walk)
     android_sdk
     choose_device
@@ -278,6 +247,34 @@ drive-walk)
     FORM="$form" python3 -B "$ROOT/scripts/android/drive_walk.py" "$serial" "$apk" "$package" \
         "$ANDROID/build/drive-walk-failed.png" "${CARGO_TARGET_DIR:-$ROOT/core/target}/debug/examples/drive_stand_in" \
         "$ANDROID/build/drive-walk/$form"
+    ;;
+walk | *-walk)
+    android_sdk
+    choose_device
+    # It removes Ferry's debug copy first, with everything it knows: never from a phone.
+    # Asked of the device: an emulator on Windows is reached by an address, not a name.
+    [ "$(adb -s "$serial" shell getprop ro.boot.qemu | tr -d '\r')" = 1 ] ||
+        die "android-walk starts from a fresh install, so it runs only in an emulator, and $serial is not one."
+    apk="${2:-}"
+    if [ -z "$apk" ]; then
+        CONFIG=debug
+        libs "$(device_abi)"
+        notices
+        gradle :app:assembleDebug
+        apk="$outputs/debug/app-debug.apk"
+    fi
+    [ -f "$apk" ] || die "there is no APK at $apk"
+    package="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump packagename "$apk")"
+    say "Walking $(basename "$apk") ($package)"
+    mkdir -p "$ANDROID/build"
+    if [ "$mode" != walk ]; then
+        part="${mode%-walk}"
+        part="${part//-/_}"
+        PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk_$part.py" "$serial" "$apk" "$package" \
+            "$ANDROID/build/walk-failed.png" "$ANDROID/build/$part"
+        exit
+    fi
+    PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk.py" "$serial" "$apk" "$package" "$ANDROID/build/walk-failed.png"
     ;;
 lint)
     # Android lint reads compiled sources, so the bindings must exist.
