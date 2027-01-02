@@ -9,6 +9,9 @@
 # a test file core/crates/ferry-store/tests/<name>.rs. Those tests are
 # ignored in a plain `cargo test`; here they are run, and a server that is
 # not answering fails the run, naming itself, before any test starts.
+#
+# The names of the servers come from env.sh, where shellcheck does not look.
+# shellcheck disable=SC2153
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

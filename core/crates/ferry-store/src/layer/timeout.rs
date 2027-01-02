@@ -39,7 +39,7 @@ pub(crate) fn still_moving() {
 /// that is fine as long as bytes keep moving.
 ///
 /// * A plain call must answer within the allowance, or get further within
-///   it where the store can say so ([`still_moving`]).
+///   it where the store can say so (`still_moving`).
 /// * A listing or a read must open within it, and then each next entry or
 ///   chunk must arrive within it.
 /// * A write must keep taking bytes from its body: the allowance restarts
