@@ -113,7 +113,7 @@ class VaultsModel(
                     lockAfterSecs = form.lockAfterSecs,
                 ),
             )
-        mutableState.value = VaultFormState(made = made)
+        Worked(made = made)
     }
 
     /** Looks at what a folder holds before anything is asked (SPEC §10.3). */
@@ -160,12 +160,11 @@ class VaultsModel(
         // The listing only suggested it: now it is looked at properly.
         val refusal = core.detectVault(storage).problem()
         if (refusal != null) {
-            mutableState.update { it.copy(problem = refusal) }
-            return@work
+            return@work Worked(problem = refusal)
         }
         val vault = core.addVault(storage, name).vault.id
         try {
-            unlocked(vault)?.let(onOpen)
+            unlocked(vault)?.let { Worked { onOpen(it) } } ?: Worked()
         } catch (error: Exception) {
             letGo { core.removeVault(vault) }
             throw error
@@ -175,7 +174,7 @@ class VaultsModel(
     fun unlock(
         vault: Long,
         onOpen: (Long) -> Unit,
-    ) = work { unlocked(vault)?.let(onOpen) }
+    ) = work { unlocked(vault)?.let { Worked { onOpen(it) } } ?: Worked() }
 
     private suspend fun unlocked(vault: Long): Long? {
         val form = state.value
@@ -197,17 +196,29 @@ class VaultsModel(
     /** Undoes a step, also when the screen was left meanwhile. */
     private suspend fun letGo(undo: suspend () -> Unit) = withContext(NonCancellable) { quietly { undo() } }
 
-    private fun work(action: suspend () -> Unit) {
+    /** What came of it. [then] leads on, and only when the form is empty: it may be filled in anew from there. */
+    private class Worked(
+        val made: VaultStatus? = null,
+        val problem: Problem? = null,
+        val then: () -> Unit = {},
+    )
+
+    private fun work(action: suspend () -> Worked) {
         if (state.value.working) return
         mutableState.update { it.copy(working = true, problem = null, storageAway = false) }
         val kept = state.value.password.isEmpty()
         viewModelScope.launch {
             try {
-                action()
-                // The core has the password; nothing here needs it any more.
+                val worked = action()
                 mutableState.update {
-                    if (it.problem != null) it.copy(working = false) else VaultFormState(made = it.made)
+                    // The core has the password; nothing here needs it any more.
+                    if (worked.problem == null) {
+                        VaultFormState(made = worked.made)
+                    } else {
+                        it.copy(working = false, problem = worked.problem)
+                    }
                 }
+                worked.then()
             } catch (error: Exception) {
                 if (error.isCancelled()) throw error
                 val wrong = error.isWrongPassword()

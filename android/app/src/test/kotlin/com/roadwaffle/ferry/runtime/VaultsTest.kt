@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.runtime
 
+import androidx.lifecycle.viewModelScope
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.browse.FolderModel
 import com.roadwaffle.ferry.ui.syncs.SyncFolder
@@ -8,7 +9,10 @@ import com.roadwaffle.ferry.ui.vaults.VaultSigns
 import com.roadwaffle.ferry.ui.vaults.VaultsModel
 import com.roadwaffle.ferry.words.SyncStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -31,6 +35,11 @@ class VaultsTest : CoreFixture() {
         start(opened::complete)
         return withTimeout(2.minutes) { opened.await() }
     }
+
+    /** Everything it was asked for is over. */
+    private suspend fun VaultsModel.settled() =
+        viewModelScope.coroutineContext.job.children
+            .forEach { it.join() }
 
     private suspend fun VaultsModel.made(location: Long): Long {
         create(location, "")
@@ -91,6 +100,49 @@ class VaultsTest : CoreFixture() {
             assertEquals(inside, model.done { unlock(vault, it) })
             withTimeout(2.minutes) { folder.state.first { it.items.isNotEmpty() && it.problem == null } }
             assertEquals(listOf("Taxes"), list(inside).map { it.name })
+        }
+
+    @Test
+    fun `the form is empty before anything leads on, and what is typed from there stays`() =
+        runBlocking {
+            val phone = places.phone().id
+            val model = VaultsModel(core, places)
+            // Hears every state at once and in its turn, so what it types is typed the moment the vault is there.
+            val typed = CompletableDeferred<VaultFormState>()
+            val types =
+                launch(Dispatchers.Unconfined) {
+                    model.state.first { it.made != null }.also(typed::complete)
+                    model.edit { it.copy(password = "typed at once") }
+                }
+            model.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
+            model.made(phone)
+            types.join()
+            model.settled()
+            assertEquals("typed at once", model.state.value.password)
+            assertEquals("", typed.await().password)
+            assertFalse(typed.await().working)
+            val vault =
+                core
+                    .vaults()
+                    .single()
+                    .vault.id
+
+            suspend fun leadsOn(start: VaultsModel.((Long) -> Unit) -> Unit) {
+                model.edit { it.copy(password = "correct horse") }
+                val seen = CompletableDeferred<VaultFormState>()
+                model.start {
+                    seen.complete(model.state.value)
+                    model.edit { now -> now.copy(name = "typed from there") }
+                }
+                val then = withTimeout(2.minutes) { seen.await() }
+                assertEquals("", then.password)
+                assertFalse(then.working)
+                model.settled()
+                assertEquals("typed from there", model.state.value.name)
+            }
+            leadsOn { unlock(vault, it) }
+            core.removeVault(vault)
+            leadsOn { openHere(phone, "Papers", "Papers", it) }
         }
 
     @Test
