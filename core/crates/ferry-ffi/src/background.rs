@@ -1367,6 +1367,16 @@ impl Shared {
         );
     }
 
+    /// Whether no change waits for its folder to become quiet.
+    #[cfg(test)]
+    pub(crate) fn nothing_settles(&self) -> bool {
+        self.background
+            .settling
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    }
+
     /// Until when a sync whose folders changed is left alone, because its
     /// last runs did not get to their end.
     fn left_alone_until(self: &Arc<Self>, sync_id: i64) -> Option<i64> {

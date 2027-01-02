@@ -259,25 +259,36 @@ fn a_screen_that_reads_when_told_ends_with_the_right_mark() {
                 }
             })
         };
+        // However long the reading takes, it ends with the right mark, and
+        // stays there.
+        let ends_with = async |right: &dyn Fn(Option<ItemMark>) -> bool, what: String| {
+            let now = || *shown.lock().unwrap();
+            for _ in 0..1200 {
+                if right(now()) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            assert!(right(now()), "{what}: {:?}", now());
+        };
         for round in 0..5 {
             core.skip_folder(id, Some(pair), "Films".into())
                 .await
                 .unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            assert_eq!(
-                *shown.lock().unwrap(),
-                Some(ItemMark::KeptNotSyncing),
-                "skipped, round {round}"
-            );
+            ends_with(
+                &|mark| mark == Some(ItemMark::KeptNotSyncing),
+                format!("skipped, round {round}"),
+            )
+            .await;
             core.unskip_folder(id, Some(pair), "Films".into())
                 .await
                 .unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            assert_ne!(
-                *shown.lock().unwrap(),
-                Some(ItemMark::KeptNotSyncing),
-                "synced again, round {round}"
-            );
+            ends_with(
+                &|mark| mark != Some(ItemMark::KeptNotSyncing),
+                format!("synced again, round {round}"),
+            )
+            .await;
         }
         reader.abort();
         Ok::<(), FerryError>(())

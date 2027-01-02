@@ -528,8 +528,17 @@ fn a_run_takes_back_what_the_system_holds_and_does_not_start_until_it_has() {
 
         // A change is noticed; nothing starts by itself, and an
         // unattended wake leaves the sync to the system and says why.
-        rig.core.note_changed(rig.hub);
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        let mut looks = 0;
+        while rig.core.sync_standing(rig.sync).await?.trigger.is_none() {
+            looks += 1;
+            assert!(looks < 400, "the change was never noticed");
+            rig.core.note_changed(rig.hub);
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        // Nobody waits any more to run it for the change.
+        while !rig.core.shared.nothing_settles() {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
         assert!(rig.core.running_syncs().is_empty());
         assert!(rig.core.run_due(false)?.is_empty());
         let wake = rig

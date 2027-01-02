@@ -98,7 +98,7 @@ async fn wildcards_and_limits() {
     assert!(found.is_empty() && batches.len() == 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cached_folders_answer_first_and_stale_answers_are_taken_back() {
     let w = World::new();
     library(&w.sa);
@@ -108,11 +108,11 @@ async fn cached_folders_answer_first_and_stale_answers_are_taken_back() {
     w.sa.remove(&p("docs/resume-gone.txt"));
     w.sa.inject(Fault::delay(Duration::from_millis(60)).on(Op::Walk));
 
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let mut stream = w.ops.search(SearchRequest::new(w.a, "", "resume"));
     let first = stream.next_batch().await.unwrap();
     assert!(
-        started.elapsed() < Duration::from_millis(40),
+        started.elapsed() < Duration::from_millis(60),
         "the cache answered before the store"
     );
     assert!(first.hits.iter().all(|hit| hit.from_cache));
@@ -169,7 +169,7 @@ async fn a_store_that_cannot_be_walked_still_gives_the_cached_answers() {
     assert!(batches.last().unwrap().error.is_some());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn dropping_a_search_stops_it() {
     let w = World::new();
     for n in 0..3_000 {
@@ -361,7 +361,7 @@ async fn a_provider_may_hand_over_a_file_and_it_is_moved_into_the_cache() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_newest_and_most_wanted_requests_run_first_and_only_a_few_at_once() {
     let w = World::with(SimStore::new(), SimStore::new(), |c| c.thumb_workers = 2);
     let painter = Arc::new(Painter {
@@ -408,7 +408,7 @@ async fn the_newest_and_most_wanted_requests_run_first_and_only_a_few_at_once() 
     assert_eq!(rest, newest_first);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_request_nobody_waits_for_is_dropped_or_stopped() {
     let w = World::with(SimStore::new(), SimStore::new(), |c| c.thumb_workers = 1);
     let painter = Arc::new(Painter {
@@ -585,7 +585,7 @@ async fn waits(task: &tokio::task::JoinHandle<OpsResult<Option<ferry_ops::Thumbn
     !task.is_finished()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_thumbnail_from_the_network_waits_while_held_and_is_made_afterwards() {
     let w = World::with(SimStore::new(), SimStore::new(), |c| c.thumb_workers = 1);
     w.stores.on_the_network(w.a);
@@ -632,7 +632,7 @@ async fn a_thumbnail_from_the_network_waits_while_held_and_is_made_afterwards() 
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_fetch_that_is_running_when_it_is_held_stops_and_starts_again() {
     let w = World::with(SimStore::new(), SimStore::new(), |c| c.thumb_workers = 1);
     w.stores.on_the_network(w.a);

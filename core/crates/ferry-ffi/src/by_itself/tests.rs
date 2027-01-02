@@ -120,18 +120,20 @@ fn a_folder_that_is_never_quiet_gets_its_run_all_the_same() {
     let (core, dir) = started();
     run(async {
         let made = sync_on_change(&core, dir.path(), "").await;
-        let file = dir.path().join("a/film.mov");
-        // Written to every 200 ms, for longer than three times its delay.
-        for piece in 0..40 {
-            std::fs::write(&file, vec![1_u8; 1000 + piece]).unwrap();
-            reported_paths(&core, made.first, &["film.mov"]);
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            if !runs(&core, made.sync).await.is_empty() {
-                assert!(piece > 10, "it was given time to become quiet");
-                return;
-            }
-        }
-        panic!("it never ran");
+        std::fs::write(dir.path().join("a/film.mov"), "a piece").unwrap();
+        // The newest change is always later than now. Writing for as long
+        // is not the same: on a busy computer a second goes by between two
+        // pieces, and then the folder was quiet.
+        let sync = core.shared.db.sync(SyncId(made.sync)).unwrap();
+        let began = tokio::time::Instant::now();
+        core.shared.changed_at(&sync, now_ms() + 3_600_000);
+        until_runs(&core, made.sync, 1).await;
+        let waited = began.elapsed();
+        assert!(
+            waited >= Duration::from_secs(3),
+            "it was given time to become quiet: {waited:?}"
+        );
+        assert!(dir.path().join("b/film.mov").exists());
     });
 }
 
