@@ -409,9 +409,9 @@ class OpenTextTest : CoreFixture() {
         on {
             val vaults = VaultsModel(core, places)
             vaults.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
-            val made = CompletableDeferred<Long>()
-            vaults.create(phone, "", made::complete)
-            val inside = made.await()
+            vaults.create(phone, "")
+            until("the vault is made") { vaults.state.value.made != null }
+            val inside = vaults.state.value.made?.vault?.locationId ?: error("no folder inside")
             places.reload()
             core.newFile(inside, "", "secret.txt", "first".toByteArray())
             val text = open("secret.txt", inside)
