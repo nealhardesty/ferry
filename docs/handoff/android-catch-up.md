@@ -40,40 +40,44 @@ file's menu, files over 1 MB in pages, Notes Beside It (§22.10), SVG with its s
 
 ## C. Syncs and vaults
 
+In [syncs-catch-up.md](syncs-catch-up.md).
+
 | What iPhone and iPad have | State |
 |---|---|
-| The preview of changes: counts and bytes for each folder, a reason and the size for each file, filters, Show More, progress and the result in place | Open |
-| Don't Sync This: which sync when several hold it, remove the copies or keep them, what is special said first, then Undo. Not Synced: whether copies were kept, and removing them later; "still not synced" | Open |
-| A sync that waits for a vault: Unlock and Sync on its row, in its menu and on its screen, with the vault's name | Open |
-| Every option before the first run | Open |
-| A folder moved between seen and hidden from other apps; a hidden folder for a sync that exists | Open |
-| Syncs put in order; on a row whether it runs in the background, when next, when again, conflicts; overdue since when; counts beside Trash and Not Synced | Open |
-| A run by folder while it goes, its attempts, its conflicts | Open |
-| "Mirror to this phone…" on a folder elsewhere; "Turn On and Sync" | Open |
-| Ctrl R in a folder runs every sync that is on, not the first | Open |
-| Choosing a schedule keeps others the sync has. Android can make one only, so nothing is lost today | Open |
-| Limits of size, deletions and days: any value | Open |
-| New Vault: how strong the password is, the cipher, lock after, the top of a location, what to keep in mind at the end | Open |
-| A vault's own screen: state, Lock and Unlock, Open, Rename, Remove, its identifier. Add Existing Vault. A vault in Ferry already offers Open | Open |
-| Vault errors: which server, Sign In, a kept password that no longer fits | Open |
+| The preview of changes: counts and bytes for each folder, a reason and the size for each file, filters, Show More, progress and the result in place | Done 2027-01-02 |
+| Don't Sync This: which sync when several hold it, remove the copies or keep them, what is special said first, then Undo. Not Synced: whether copies were kept, and removing them later; "still not synced" | Done 2027-01-02 |
+| A sync that waits for a vault: Unlock and Sync on its row, in its menu and on its screen, with the vault's name | Done 2027-01-02 |
+| Every option before the first run | Done 2027-01-02 |
+| A folder moved between seen and hidden from other apps; a hidden folder for a sync that exists | Done 2027-01-02 |
+| Syncs put in order; on a row whether it runs in the background, when next, when again, conflicts; overdue since when; counts beside Trash and Not Synced | Done 2027-01-02 |
+| A run by folder while it goes, its attempts, its conflicts | Done 2027-01-02 |
+| "Mirror to this phone…" on a folder elsewhere; "Turn On and Sync" | Done 2027-01-02 |
+| Ctrl R in a folder runs every sync that is on, not the first | Done 2027-01-02 |
+| Choosing a schedule keeps others the sync has. Android can make one only, so nothing is lost today | Done 2027-01-02 |
+| Limits of size, deletions and days: any value | Done 2027-01-02 |
+| New Vault: how strong the password is, the cipher, lock after, the top of a location, what to keep in mind at the end | Done 2027-01-02 |
+| A vault's own screen: state, Lock and Unlock, Open, Rename, Remove, its identifier. Add Existing Vault. A vault in Ferry already offers Open | Done 2027-01-02 |
+| Vault errors: which server, Sign In, a kept password that no longer fits | Done 2027-01-02 |
 
 ## D. Servers, Git, and the app itself
 
+In [app-catch-up.md](app-catch-up.md).
+
 | What iPhone and iPad have | State |
 |---|---|
-| Open Tailscale from what waits for it | Open |
-| S3: the prefix, and the bucket in the host's name or not | Open |
-| A question before a password goes over plain HTTP; SMB with no share yet can be tested | Open |
-| The Google client ID from a QR code | Open. Google's own scanner needs Play services; look first |
-| Git: Markdown in pull requests, the base branch from a list, Discard for a staged file, whose name and email stand in the settings, Help, Sign In Again beside a list that failed; the device's name of Settings in a new branch | Open |
-| Automation: lock or unlock one vault, open a folder, save files to a favorite, a sentence for the state. Never more than SPEC §5.3 and §21 allow | Open |
-| A right click opens the menu of a file, an icon, a tree row | Open |
-| Keys: Paste, Refresh, Transfers; Browse, Syncs, Recents on a phone with a keyboard | Open |
-| Tree as the default view | Open |
-| The notice of a locked vault has Unlock; a first run and a changed sync are explained; a repository's notice says conflict or error | Open |
-| About: build and commit, a test build, and that the vault code is not audited | Open |
-| Diagnostics: the last start. Notifications: its page of Help. The PIN's dots shake | Open |
-| The strip of a running sync at every depth of a folder, and a list of several with Stop | Open |
+| Open Tailscale from what waits for it | Done 2027-01-02 |
+| S3: the prefix, and the bucket in the host's name or not | Done 2027-01-02 |
+| A question before a password goes over plain HTTP; SMB with no share yet can be tested | Done 2027-01-02 |
+| The Google client ID from a QR code | Done without a scanner: the phone's own camera reads the code and opens the link (SPEC §8.5) |
+| Git: Markdown in pull requests, the base branch from a list, Discard for a staged file, whose name and email stand in the settings, Help, Sign In Again beside a list that failed; the device's name of Settings in a new branch | Done 2027-01-02 |
+| Automation: lock or unlock one vault, open a folder, save files to a favorite, a sentence for the state. Never more than SPEC §5.3 and §21 allow | Done 2027-01-02 |
+| A right click opens the menu of a file, an icon, a tree row | Done 2027-01-02 |
+| Keys: Paste, Refresh, Transfers; Browse, Syncs, Recents on a phone with a keyboard | Done 2027-01-02 |
+| Tree as the default view | Done 2027-01-02 |
+| The notice of a locked vault has Unlock; a first run and a changed sync are explained; a repository's notice says conflict or error | Done 2027-01-02 |
+| About: build and commit, a test build, and that the vault code is not audited | Done 2027-01-02 |
+| Diagnostics: the last start. Notifications: its page of Help. The PIN's dots shake | Done 2027-01-02 |
+| The strip of a running sync at every depth of a folder, and a list of several with Stop | Done 2027-01-02 |
 | Several windows | Open, last: each needs its own stacks, keys and memory |
 
 ## Not owed

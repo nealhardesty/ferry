@@ -809,6 +809,8 @@ Every store sits behind one storage interface in the core (ARCHITECTURE §6). Th
   - After launch, a location still called "Documents" or an ID is put right the same way: by itself if the system names it, otherwise by the one question, never over Welcome, a sheet or the lock.
   - **The diagnostic report says what the system answered**, by kind and never the answer: where the folder is in the system's own words (`Containers > Data > Application > <id> > <documents>`), every part below the top of a place as `<folder>` even when it is called what the system calls something, and for each question *nothing*, *as on disk*, *an ID*, *a path* or *another name (5 letters)*. It does so for each picked location and for the last four folders picked. ⚠ What a device answers is not yet known; one such report settles it.
 
+**On Android a folder can go from the storage other apps see to Ferry's own, and back.** It is copied, looked over until nothing in it changes, and only then is the location switched; the old folder has to be readable at that moment. Only a copy that the move made, and nobody touched since, is replaced or removed; where both changed, the newer one keeps the name and the other stands beside it. Two names that are one in the phone's storage, and names it refuses, are said before anything is copied. The folder's syncs cannot run or be turned on until the move is over, and a move that was cut off goes on when Ferry starts.
+
 ### 8.2 iCloud Drive
 
 iCloud Drive is a first-class location on iPhone and iPad (D-08). It cannot be offered on Android: Apple provides no iCloud Drive interface outside its own platforms and Windows. The unofficial routes drive the iCloud website's private interface with the Apple account password, and **Ferry does not use them**.
@@ -879,6 +881,10 @@ Ferry reaches SMB with its own client and **never through a share mounted by the
 | Folders | S3 has none. A folder exists while something is below it. Empty folders are not created and their absence means nothing. A folder marker left by another tool (a key ending in `/`) is shown as a folder |
 | Checksums | Optional and absent on many compatible services. Not relied on |
 | Trash | Costs a copy per file; can be switched off per sync (§6.8) |
+
+**In the form on Android (2027-01-02).** A folder inside the bucket can be where the location begins. The bucket goes in the host's name for Amazon, and not for an endpoint of one's own; a switch changes either.
+
+**A password over plain HTTP**, for S3 and WebDAV, is sent only after a question, and a test asks it too.
 
 ### 8.5 Google Drive
 
@@ -975,6 +981,8 @@ Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6
 - Ferry links no Tailscale library; all of this is arithmetic on addresses.
 
 **As built (phase 3, iOS app).** The app reads the device's interfaces itself (`getifaddrs`) and reports the addresses of those that are up and are VPN interfaces by name (`utun`, `ipsec`, `ppp`, `tun`, `tap`), each time the network changes and before every wake. A connection is marked by how it uses the tailnet: *Over Tailscale* when its only address is a tailnet host, *Tailscale when away* when it has an away address that is one, and, for the first kind while Tailscale is off, **Tailscale is off**, in Browse beside the connection and on the connection's screen. Nothing says "off" while the state is unknown. Which of two addresses is in use at this moment is not shown: the core does not report it. A sync that waits as `tailscale_off` (§16.3) shows a button, Open Tailscale, which opens `tailscale://`; if nothing answers, the words under it say to open Tailscale from the Home Screen. Ferry declares no query for that scheme and does not ask whether Tailscale is installed. That the scheme opens Tailscale has not been tried on a device. Only an SMB connection has an away address.
+
+**On Android (2027-01-02)** whatever waits for Tailscale has a button that opens it, or leads to where it can be got when it is not installed. A test in the form that fails while Tailscale is off says that this is what is missing.
 
 ### 8.9 Credentials
 
@@ -1854,6 +1862,8 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - Every other way into Settings is unchanged: a link, a quick action, a notification, a screen that sends the person to one of its pages.
 - The alerts button stays in Browse's top bar, where it was.
 
+**A strip says that syncs run, on Android at every depth of a folder**, and a tap on it lists them, each with Stop. A sync that runs when files change and was stopped may start again by itself, because what it had copied is a change too. So Turn Off stands beside it there for ten seconds, and on the pages of the sync and the run, until it has run to its end or somebody started it. That goes when the core holds a Stop (`docs/handoff/app-catch-up.md`).
+
 ### 16.2 Screens
 
 | Screen | Holds |
@@ -1976,6 +1986,7 @@ A sync shows one of these, **never a bare failure for something that is only wai
 | Needs approval | A guard stopped the run. The plan is ready to review |
 | Overdue | A scheduled run has been owed for longer than its margin (§5.7). Shown with Sync Now, and with what it waits for when that is known |
 | Failed | The run could not proceed: sign-in rejected, store full, or an internal error |
+| Its folder is being moved; its folder is not moved completely | Android only (§8.1). The sync is off until the move is over; the second offers Try Again |
 
 Every sync also carries a small label, "Syncs in background" or "Syncs when open", so the difference is never a surprise (§19.6).
 
@@ -2493,12 +2504,13 @@ Apple lists time of day, charger and Wi-Fi among the automation triggers that ca
 
 ### 21.2 Automation on Android
 
-Apps such as Tasker ask Ferry by name for one of four things: run one sync, run everything that is due, say how the syncs stand, lock every vault. They send a broadcast, or offer Ferry in their own list of plug-ins. The whole contract is in `docs/guides/automation-android.md`.
+Apps such as Tasker ask Ferry by name for something: run one sync or everything that is due, say how the syncs stand, lock a vault or all of them, ask the person to unlock one, show a favorite folder, or save files of this phone to a favorite folder. They send a broadcast, or offer Ferry in their own list of plug-ins. The whole contract is in `docs/guides/automation-android.md`.
 
-- **A switch and a key.** Ferry ignores every request until the user switches on Let Other Apps Start Syncs, and then takes only those with the key it made for them. Android does not tell a receiver who sent a broadcast, so the switch alone would let in every app. A request without the right key gets no answer; Settings shows when the last one came and whether it was taken. New Key ends the one before.
-- **Nobody is there.** A run started this way is unattended: every guard and every condition holds, and one that needs approval waits for the user.
+- **A switch and a key.** Ferry ignores every request until the user switches on **Let Other Apps Use Ferry**, and then takes only those with the key it made for them. Android does not tell a receiver who sent a broadcast, so the switch alone would let in every app. A request without the right key gets no answer; Settings shows when the last one came and whether it was taken. New Key ends the one before.
+- **Leave given in 0.13 or earlier does not carry over.** It was for starting syncs and no more: the switch is off again, and the key is another.
+- **Nobody is there.** A run started this way is unattended: every guard and every condition holds, and one that needs approval waits for the user. A sync whose folder is being moved answers `waiting`, with `moving`.
+- **Never:** unlocking a vault, answering a question, changing a setting, learning a name, and deleting or replacing a file. A file whose name is taken waits for the person. Only files that every file manager can see are taken, and favorites inside a vault are not offered.
 - **Codes and numbers, never a name.** The answer goes only to the app the request names, and says nothing of what a file, a folder, a sync or a server is called.
-- **Not offered:** saving files to Ferry, switching sharing on or off, unlocking a vault, opening a folder.
 
 ### 21.3 Links
 
@@ -2515,6 +2527,8 @@ Apps such as Tasker ask Ferry by name for one of four things: run one sync, run 
 **As built (phase 3, iOS).** The first three links work; `ferry://import` is not built and does nothing. A path that climbs (`..`) is refused. `ferry://sync/<id>/run` opens the sync and shows a question, Sync Now or Cancel, that names it. The Live Activity's tap is `ferry://sync/<id>`. `ferry://google-client` (after 0.4.0) opens Add Location at Google Drive with the ID shown, masked; nothing is kept or signed in until the button there is pressed, and a link whose `id` is not shaped like a client ID does nothing. A property list opened in Ferry from another app goes the same way.
 
 On Android `ferry://google-client` works the same way (2026-12-29); the client file or the ID shared to Ferry does too. The other three links work as well (2027-01-01). `ferry://sync/<id>/run` asks in the same way. `ferry://open` to a location that is not there says so; into a locked vault it opens the folder only, which says how to unlock it; and a file Ferry cannot show itself is shown in its folder, not handed to another app. The icon's own shortcuts are Syncs, Recents and Transfers.
+
+**On Android no other app can send Ferry to a screen except by a link.** Its notifications, the icon's shortcuts and requests whose key was checked use an entry that other apps cannot start.
 
 ### 21.4 Notifications
 
@@ -3371,3 +3385,5 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-02 | A `WebView` in Compose needs `MATCH_PARENT`, or the page is told that it is 0 high (`100vh`) and what is as high as the window is gone | An SVG's preview was empty |
 | 2027-01-02 | Of three ways to show 5 MB of text on Android, Sora Editor opened it in 0.16 s with 26 MB, `EditText` in 6.8 s with 120 MB, and a Compose text field not within 90 s. One line of 5 MB ended Sora, out of memory | Release build, emulator, 192 MB of heap |
 | 2027-01-02 | Sora's `isEditable` is false while it lays out its lines, and its Undo joins a replacement of nothing with the deletion before it | `EditorView.kt`, `FoldedText.kt` |
+| 2027-01-02 | **Android reads `targetPackage` in `shortcuts.xml` as it is written.** With a `@string` there the icon's shortcut is listed and opens nothing. All three did nothing in every release through 0.13.0, and the walk had not seen it, because it started the screens itself | The device's log; `ShortcutsTest` |
+| 2027-01-02 | Android's file watcher hears what Ferry's own run writes, up to two seconds after its last file | `ChangeWatcher`; a sync that was stopped ran again |

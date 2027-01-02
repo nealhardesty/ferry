@@ -282,7 +282,7 @@ private fun ConflictRule.words(): Int =
     }
 
 @Composable
-private fun Toggle(
+internal fun Toggle(
     @StringRes title: Int,
     @StringRes detail: Int,
     icon: Int,
