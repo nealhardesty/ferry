@@ -165,7 +165,7 @@ def new_vault() -> None:
     see("This folder is empty")
 
 
-def unlock_and_sync() -> None:
+def locked_vault() -> None:
     new_sync("Letters", "WalkVault")
     tap("Start Syncing")
     see("Up to date", part=True)
@@ -174,11 +174,15 @@ def unlock_and_sync() -> None:
     tap("Lock")
     see("Locked")
     shell(f"echo more >{TOP}/Letters/m.txt")
+
+
+def unlock_and_sync() -> None:
     walk.tab("Syncs")
-    tap("Letters")
+    see("Waiting for “WalkVault” to be unlocked", part=True)
+    tap("Letters and WalkVault")
     up()
     picture("13-waits")
-    tap("Unlock and Sync")
+    tap("Unlock “WalkVault” and Sync")
     walk.fill("Password", PASSWORD)
     tap("Unlock")
     see("Up to date", part=True)
@@ -189,7 +193,7 @@ def unlock_and_sync() -> None:
 
 def vault_screen() -> None:
     walk.tab("Settings")
-    reach("Security")
+    reach("App Lock and Vaults")
     reach("WalkVault")
     see("Lock Now")
     picture("15-vault")
@@ -201,7 +205,7 @@ def vault_screen() -> None:
 def existing_vault() -> None:
     """Out of Ferry and back in, found by its folder."""
     walk.tab("Syncs")
-    left, top, right, bottom = map(int, re.findall(r"\d+", see("Letters").get("bounds")))
+    left, top, right, bottom = map(int, re.findall(r"\d+", see("Letters and WalkVault").get("bounds")))
     shell(f"input swipe {(left + right) // 2} {(top + bottom) // 2} {(left + right) // 2} {(top + bottom) // 2} 900")
     tap("Remove Sync…")
     tap("Remove Sync")
@@ -230,7 +234,7 @@ def main() -> int:
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
-    steps = [options_first, preview, left_out, moved, new_vault, unlock_and_sync, vault_screen, existing_vault]
+    steps = [options_first, preview, left_out, moved, new_vault, locked_vault, unlock_and_sync, vault_screen, existing_vault]
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]
