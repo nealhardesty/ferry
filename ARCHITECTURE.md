@@ -116,7 +116,8 @@ flowchart BT
     serve[ferry-serve] --> store
     serve --> db
     mosh[ferry-mosh]
-    ffi[ferry-ffi] --> vault & engine & ops & git & serve & mosh
+    backup[ferry-backup]
+    ffi[ferry-ffi] --> vault & engine & ops & git & serve & mosh & backup
     cli[ferry-cli] --> ffi
     apps([iOS and Android apps]) -.-> ffi
 ```
@@ -131,6 +132,7 @@ flowchart BT
 | `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-store`, for its HTTPS client | 5 |
 | `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
 | `ferry-mosh` | A mosh client of Ferry's own, for a terminal that lives through sleep and changes of network. Knows nothing of SSH or files | (nothing in the workspace) | SSH |
+| `ferry-backup` | The file a configuration is backed up in (SPEC §13): its format, its limits, its encryption, the names of copies. Knows nothing of the database or of secret stores | (nothing in the workspace) | 4 |
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
 | `ferry-cli` | Command-line build over the same API | `ferry-ffi` | 1 |
 
@@ -1234,7 +1236,7 @@ One simulator runs the whole iOS suite in over an hour, a hosted runner in over 
 
 ## 14. Dependencies
 
-The chosen parts. Versions were checked on 2026-12-22 (git2 on 2026-12-28), and the rows for what is built were read against `core/Cargo.toml` on 2026-12-24. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`. So the rows for what is not built yet are choices and not dependencies: `rcgen` and `dav-server` (phase 6) and `age` (phase 4) are in no manifest today, and neither is `oxcrypt` (§13.3).
+The chosen parts. Versions were checked on 2026-12-22 (git2 on 2026-12-28), and the rows for what is built were read against `core/Cargo.toml` on 2026-12-24. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`. So the rows for what is not built yet are choices and not dependencies: `rcgen` and `dav-server` (phase 6) are in no manifest today, and neither is `oxcrypt` (§13.3).
 
 | Concern | Choice | Licence |
 |---|---|---|
@@ -1252,7 +1254,7 @@ The chosen parts. Versions were checked on 2026-12-22 (git2 on 2026-12-28), and 
 | Web server | `hyper` 1 with `hyper-util`, `http` and `http-body`, used directly: the loopback player (SPEC §9.5) speaks HTTP/1.1 through them. They are the versions `reqwest` already brings, so the core carries one HTTP stack. No router framework: `axum` was the first plan and was not taken, because the addresses of SPEC §12.2 are a handful of fixed prefixes | MIT; `http` MIT or Apache-2.0 |
 | TLS and certificates | `rustls` 0.23, `rcgen` 0.14 | Apache-2.0, MIT or ISC |
 | WebDAV server | `dav-server` 0.12 | Apache-2.0 |
-| Configuration export | `age` | MIT or Apache-2.0 |
+| Configuration backup | `age` 0.13 without its default features, in `ferry-backup` alone. It brings 45 crates, most of them for the languages of its error messages, which Ferry does not show. Taken all the same: SPEC §14.5 has the cryptography come from a maintained library, and this is the one for the format | MIT or Apache-2.0 |
 | Database | SQLite | Public domain |
 | iOS editor | Runestone 0.5.2, pinned exactly in `apple/project.yml`; it brings tree-sitter 0.20.9 | MIT |
 | iOS editor's grammars | TreeSitterLanguages 0.1.10, pinned exactly: Bash, C, C++, CSS, Go, HTML, Java, JavaScript, JSON, Markdown, Python, Rust, Swift, TOML, TypeScript, YAML. SQL and Ruby are left out for their size (25 MB and 14 MB of generated source) | MIT, each grammar checked; some highlighting queries come from nvim-treesitter, Apache-2.0 |

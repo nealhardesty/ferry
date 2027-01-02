@@ -1576,9 +1576,9 @@ An export is one JSON file with a format number. It holds connections, locations
 | Syncs | In full | Disabled until their folders are ready. The first run is a first run |
 | Web shares | In full | Disabled |
 | Repositories | Remote address and branch | Offered for cloning |
-| Secrets | Left out by default | Included only if the user sets a passphrase |
+| Secrets | The user's choice: in or out | With them, ready. Without, each is asked for on first use |
 
-When secrets are included the whole file is encrypted with the passphrase in the `age` format. Nothing is hand-built, and the file can be opened with the standard `age` tool.
+A passphrase is offered, and on to begin with. With one the whole file is encrypted in the `age` format. It can be skipped, with secrets in the file too (the owner, 2027-01-01); the switch then says that anyone who can open the file can use them. Nothing is hand-built, and the file can be opened with the standard `age` tool.
 
 ### 13.1 Phone to phone
 

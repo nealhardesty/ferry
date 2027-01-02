@@ -17,6 +17,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("ferry-store", &[]),
     ("ferry-db", &[]),
     ("ferry-mosh", &[]),
+    ("ferry-backup", &[]),
     ("ferry-vault", &["ferry-store"]),
     ("ferry-engine", &["ferry-store", "ferry-db"]),
     ("ferry-ops", &["ferry-store", "ferry-db"]),
@@ -33,6 +34,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "ferry-git",
             "ferry-serve",
             "ferry-mosh",
+            "ferry-backup",
         ],
     ),
     ("ferry-cli", &["ferry-ffi"]),
@@ -128,7 +130,7 @@ fn the_apps_link_exactly_one_crate() {
 #[test]
 fn the_storage_layer_knows_nothing_above_it() {
     let deps = actual();
-    for leaf in ["ferry-store", "ferry-db", "ferry-mosh"] {
+    for leaf in ["ferry-store", "ferry-db", "ferry-mosh", "ferry-backup"] {
         assert!(
             deps[leaf].is_empty(),
             "{leaf} must not depend on any other Ferry crate, but depends on {:?}",

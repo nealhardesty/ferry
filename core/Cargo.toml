@@ -112,6 +112,11 @@ hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"
 git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
 # What git2 is made of, named for one option git2 does not offer.
 libgit2-sys = { version = "0.19.0", default-features = false }
+# ferry-backup (SPEC §13, ARCHITECTURE §14): the age format, for a backup of
+# the configuration with a passphrase. Written by the author of `rage`, MIT or
+# Apache-2.0. Its default features read files of old betas and are off, and so
+# is everything for a command line, plugins and SSH keys.
+age = { version = "0.13.0", default-features = false }
 # ferry-mosh (docs/handoff/ssh-mosh.md): the cipher of RFC 7253 from
 # RustCrypto over the `aes` above, a parser for a terminal's control
 # sequences, and the widths of characters.
@@ -158,3 +163,15 @@ strip = "debuginfo"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# Deriving a key from a passphrase is slow on purpose. Without optimization
+# it takes ten times as long again, in every test that opens a vault or a
+# backup, and nobody steps through these.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
