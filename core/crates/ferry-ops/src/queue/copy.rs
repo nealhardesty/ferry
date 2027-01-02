@@ -29,7 +29,7 @@ use crate::error::{rel, stops_the_job};
 use crate::names::is_temporary;
 use crate::ops::Ops;
 use crate::transfer::{
-    Litter, Meter, check_written, delete_quietly, hashes_agree, is_late_clash, move_into_place,
+    Litter, Meter, check_written, delete_quietly, hashes_agree, is_late_clash, move_into_place, rename_to_free,
     restore_backup, same_bytes, sha256_of, sibling, source_body, sweep_folder, write_safely_noting,
 };
 use crate::types::FileStamp;
@@ -248,7 +248,10 @@ impl Carrier<'_> {
         if token.run(self.dst.try_stat(&target)).await?.is_some() {
             return Ok(false);
         }
-        match token.run(self.dst.rename(&root.path, &target)).await {
+        match token
+            .run(rename_to_free(&*self.dst, &root.path, &target))
+            .await
+        {
             Ok(_) => {
                 self.settled(&root.path, &target);
                 Ok(true)
@@ -538,7 +541,9 @@ impl Carrier<'_> {
                         Settled::Renamed(path) => target = path,
                         Settled::AlreadyThere(_) => return Ok(Outcome::AlreadyThere),
                     }
-                } else if self.resumed
+                } else if (self.resumed || late_clashes > 0)
+                    // What came between may be this very copy: the store
+                    // asked again by itself, and met its first request.
                     && self.already_copied(&source, &existing)
                     && self.is_the_copy(&source, &existing).await?
                 {

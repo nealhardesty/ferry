@@ -18,10 +18,10 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use ferry_db::{ClashPolicy, TransferState};
 use ferry_ops::{Job, ListMode, ListRequest, Ops};
-use ferry_store::backend::sim::{Fault, SimStore, When};
+use ferry_store::backend::sim::{Fault, Op, SimStore, When};
 use ferry_store::{
     Abilities, Ability, Body, ByteRange, ByteStream, Bytes, ChangeCursor, ChangePage, Entry,
-    EntryStream, ProbeReport, RelPath, Result, Store, Timestamp, Usage, WriteOptions, async_trait,
+    EntryStream, ProbeReport, Reason, RelPath, Result, Store, Timestamp, Usage, WriteOptions, async_trait,
 };
 
 /// The contents held anywhere in the two stores, under any name. Ferry's
@@ -50,6 +50,13 @@ enum Kind {
     /// The call did its work and then reported failure: the worst case,
     /// a reply lost on the way back.
     FailsAfter,
+    /// The same, and the store asked again by itself: it found nothing
+    /// under the old name any more, and says so. Of the renames and
+    /// deletes, the one of that number.
+    NotFoundAfter,
+    /// The same, where its second request met what the first had put
+    /// there. Of the writes, copies and renames, the one of that number.
+    AlreadyThereAfter,
     /// A transfer dies part-way: three bytes in. On a store without
     /// atomic writes that leaves three bytes in the file.
     DiesMidway,
@@ -63,6 +70,14 @@ fn fault(kind: Kind, nth: usize) -> Fault {
         Kind::Fails => Fault::transient(),
         Kind::Refused => Fault::fail(ferry_store::Error::permission("refused")),
         Kind::FailsAfter => Fault::transient().when(When::After),
+        Kind::NotFoundAfter => Fault::fail(ferry_store::Error::not_found("no such file"))
+            .on([Op::Rename, Op::Delete])
+            .when(When::After),
+        Kind::AlreadyThereAfter => Fault::fail(
+            ferry_store::Error::conflict("already there").with_reason(Reason::AlreadyExists),
+        )
+        .on([Op::Write, Op::Copy, Op::Rename])
+        .when(When::After),
         Kind::DiesMidway => Fault::transient().when(When::Mid(3)),
         Kind::GoesAway => Fault::transient(),
     };
@@ -199,6 +214,8 @@ async fn every_step(name: &str, start: Start, replaces: &[&str]) -> usize {
                     Kind::Fails,
                     Kind::Refused,
                     Kind::FailsAfter,
+                    Kind::NotFoundAfter,
+                    Kind::AlreadyThereAfter,
                     Kind::DiesMidway,
                     Kind::GoesAway,
                 ] {

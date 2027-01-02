@@ -341,6 +341,27 @@ pub(crate) async fn write_safely_noting(
     move_into_place(dst, &tmp, target, replacing.is_some(), true, id, litter).await
 }
 
+/// Renames to a name that was seen to be free. A call that fails may have
+/// done its work: where the old name is gone and the new one is there, it
+/// did, whatever was answered.
+pub(crate) async fn rename_to_free(
+    store: &dyn Store,
+    from: &RelPath,
+    to: &RelPath,
+) -> Result<Entry> {
+    let error = match store.rename(from, to).await {
+        Ok(entry) => return Ok(entry),
+        Err(error) => error,
+    };
+    if !error.is_another_disk()
+        && matches!(store.try_stat(from).await, Ok(None))
+        && let Ok(Some(there)) = store.try_stat(to).await
+    {
+        return Ok(there);
+    }
+    Err(error)
+}
+
 /// Gives a finished file its real name. With `replace`, the file already
 /// there is moved aside first and deleted only once the new one has its
 /// name; if the rename fails it is moved back.
@@ -368,7 +389,7 @@ pub(crate) async fn move_into_place(
         Err(error)
     };
     if !replace {
-        return match dst.rename(finished, target).await {
+        return match rename_to_free(&**dst, finished, target).await {
             Ok(entry) => Ok(entry),
             Err(error) => give_up(error).await,
         };
@@ -392,21 +413,21 @@ pub(crate) async fn move_into_place(
             aside = dst.rename(target, &backup).await;
         }
     }
-    match aside {
-        Ok(_) => {}
-        // Gone since we looked: nothing to keep.
-        Err(error) if error.is_not_found() => {
-            return match dst.rename(finished, target).await {
+    if let Err(error) = aside {
+        // "Not found" as well: a store that asks again by itself finds
+        // nothing under the old name when its first request went through,
+        // and the backup is then the only one there is of the old file.
+        let went = matches!(dst.try_stat(&backup).await, Ok(Some(_)))
+            && matches!(dst.try_stat(target).await, Ok(None));
+        if !went && error.is_not_found() {
+            // Gone since we looked: nothing to keep.
+            return match rename_to_free(&**dst, finished, target).await {
                 Ok(entry) => Ok(entry),
                 Err(error) => give_up(error).await,
             };
         }
-        Err(error) => {
-            let aside = matches!(dst.try_stat(&backup).await, Ok(Some(_)))
-                && matches!(dst.try_stat(target).await, Ok(None));
-            if !aside {
-                return give_up(error).await;
-            }
+        if !went {
+            return give_up(error).await;
         }
     }
     let placed = match dst.rename(finished, target).await {
