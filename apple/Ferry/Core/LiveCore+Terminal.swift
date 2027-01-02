@@ -19,6 +19,14 @@ extension LiveCore {
         }.value
     }
 
+    func sshFiles(connectionId: Int64) async throws -> SshFiles {
+        try await running().sshFiles(connectionId: connectionId)
+    }
+
+    func acceptSshFiles(connectionId: Int64) async throws -> SshFiles {
+        try await running().acceptSshFiles(connectionId: connectionId)
+    }
+
     func terminalSupport(connectionId: Int64) async throws -> TerminalSupport {
         try await running().terminalSupport(connectionId: connectionId)
     }

@@ -318,16 +318,24 @@ private struct FolderBody: View {
             }
             if let reason = model.staleBecause, model.phase == .loaded {
                 let unproven = SshCode.isHostKey(reason.code)
+                let connectionId = services.location(ref.locationId)?.connectionId
+                let changed = SshCode.isOtherWay(reason.code) && connectionId != nil
                 ListBanner(
-                    symbol: unproven ? "exclamationmark.shield" : "wifi.slash", text: reason.offlineReason,
-                    actionTitle: unproven ? "Compare…" : "Try Again",
+                    symbol: unproven ? "exclamationmark.shield" : changed ? "exclamationmark.triangle" : "wifi.slash",
+                    text: reason.offlineReason, detail: changed ? reason.advice : nil,
+                    actionTitle: unproven ? "Compare…" : changed ? nil : "Try Again",
                     action: { if unproven { comparesComputer = true } else { Task { await model.refresh() } } }
                 )
                 .comparesFingerprints(
-                    $comparesComputer, connectionId: services.location(ref.locationId)?.connectionId
+                    $comparesComputer, connectionId: connectionId
                 ) { Task { await model.refresh() } }
                 .padding(.horizontal, 12)
                 .accessibilityIdentifier("folder.offline")
+                if changed, let connectionId {
+                    OtherWayButton(connectionId: connectionId) { Task { await model.refresh() } }
+                        .buttonStyle(.bordered)
+                        .padding(.horizontal, 16)
+                }
             }
         }
         .padding(.bottom, isShortPane ? 0 : 4)

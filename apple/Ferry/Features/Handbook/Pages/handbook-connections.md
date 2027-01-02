@@ -71,6 +71,8 @@ For a Linux computer, a server, or a Mac with **Remote Login** switched on (Syst
 
 **A key instead of a password.** Choose **Key**, then **Make a New Key**. Choose **Copy the Line That Adds It**, paste it into a terminal on the computer and press Return there. From then on the key opens it. The private half stays in this device's Keychain and is never shown.
 
+**Its files.** Ferry uses SFTP when the computer offers it. Many small computers do not; Ferry then reads and writes the files with the computer's own commands, by itself. The connection's details say which it is. If a computer one day **no longer gives its files as before**, Ferry stops and asks: another way may show other folders under the same names. **Use the Other Way** goes on with it. Syncs on that connection then begin anew. They delete nothing, and show what they would do before they change anything.
+
 **The terminal.** Long-press the location and choose **Open Terminal**, or **Open Terminal Here** in a folder's menu. Going back leaves it running. With two panes, a folder and a terminal stand side by side.
 
 **What keeps running.** iOS stops an app's connections soon after you leave it. With mosh or `tmux` on the computer the terminal lives through that, and Ferry uses them by itself: mosh first, then `tmux`, then a plain shell. The small letters under the title say which it is.

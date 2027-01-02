@@ -69,7 +69,9 @@ extension FerryError {
         case SshCode.signInMethod: return "The computer does not take this way of signing in."
         case SshCode.signInMore: return "The computer asks for more than one thing to sign in."
         case SshCode.noShell: return "This computer allows files only, and no terminal."
-        case SshCode.noFiles: return "This computer allows a terminal only, and no files."
+        case SshCode.noFiles: return "This computer gives no way to its files."
+        case SshCode.filesAnotherWay: return "This computer no longer gives its files as before."
+        case SshCode.filesFailed: return "This computer's SFTP did not start."
         case SshCode.keyPassphrase: return "This key has a passphrase."
         case SshCode.keyWrongPassphrase: return "That passphrase does not open the key."
         case SshCode.keyUnreadable: return "That is not a key Ferry can use."
@@ -161,7 +163,13 @@ extension FerryError {
         case SshCode.signInMethod: return "Use a key instead of a password, or a password instead of a key."
         case SshCode.signInMore: return "Ferry cannot do that yet. An account that needs one thing only works."
         case SshCode.noShell: return "Its files can be used as before."
-        case SshCode.noFiles: return "Switch SFTP on in the SSH server of the computer to reach its files."
+        case SshCode.noFiles: return "SFTP, or a shell with the usual commands, is needed."
+        case SshCode.filesAnotherWay:
+            return
+                "Another way may show other folders. Syncs on it then begin anew: they delete nothing, and show what they would do before they change anything."
+        case SshCode.filesFailed:
+            return
+                "Ferry keeps trying. If it lasts, there may be another way, which may show other folders. Syncs on it then begin anew: they delete nothing, and show what they would do before they change anything."
         case SshCode.keyPassphrase: return "Type the passphrase to open it."
         case SshCode.keyWrongPassphrase: return "Check the keyboard and try again."
         case SshCode.keyUnreadable:

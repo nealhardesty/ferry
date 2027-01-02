@@ -11,6 +11,8 @@
         static let host = "mac-mini.local"
         /// The computer shows another key than the one that was accepted.
         static let changedHost = "rebuilt.local"
+        /// Its SFTP is gone, and its own commands work.
+        static let otherWayHost = "old-nas.local"
         /// Has tmux, with sessions in it. The others have none.
         static let tmuxHost = "studio.local"
         /// The passphrase of the sample keys that have one.
@@ -61,6 +63,31 @@
                 }
             }
             return PreviewTerminal.key
+        }
+
+        func sshFiles(connectionId: Int64) async throws -> SshFiles {
+            await setup.pause()
+            let ssh = try ssh(connectionId)
+            if ssh.host == PreviewTerminal.otherWayHost, ssh.files == .sftp {
+                throw PreviewSetup.error(.unsupported, SshCode.filesAnotherWay)
+            }
+            return ssh.files ?? .sftp
+        }
+
+        func acceptSshFiles(connectionId: Int64) async throws -> SshFiles {
+            await setup.pause()
+            var ssh = try ssh(connectionId)
+            guard ssh.host == PreviewTerminal.otherWayHost else { return ssh.files ?? .sftp }
+            ssh.files = .commands
+            let tops = setup.change { state -> [Int64] in
+                if let index = state.connections.firstIndex(where: { $0.id == connectionId }) {
+                    state.connections[index].settings = .ssh(ssh: ssh)
+                }
+                return state.locations.filter { $0.connectionId == connectionId }.map(\.id)
+            }
+            for id in tops { world.fail(ItemPlace(locationId: id, path: ""), with: nil) }
+            send(.definitionsChanged(what: .connections))
+            return .commands
         }
 
         func terminalSupport(connectionId: Int64) async throws -> TerminalSupport {

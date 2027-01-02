@@ -9,6 +9,8 @@ enum ProblemStep: Equatable, Sendable {
     /// A computer over SSH shows another fingerprint, or was never looked
     /// at: signing in again is not the answer (SPEC §8.12).
     case checkComputer(connectionId: Int64)
+    /// A computer over SSH gives its files in another way than before.
+    case otherWay(connectionId: Int64)
     /// The Settings app: iCloud, permissions.
     case openSettings
     case tryAgain
@@ -18,6 +20,7 @@ enum ProblemStep: Equatable, Sendable {
         case .unlock(_, let name): String(localized: "Unlock “\(name)”…")
         case .signIn: String(localized: "Sign In…")
         case .checkComputer: String(localized: "Compare Fingerprints…")
+        case .otherWay: String(localized: "Use the Other Way")
         case .openSettings: String(localized: "Open Settings")
         case .tryAgain: String(localized: "Try Again")
         }
@@ -43,6 +46,7 @@ enum ProblemStep: Equatable, Sendable {
     /// |---|---|
     /// | Locked, and the vault is known and locked | Unlock |
     /// | The sign-in was refused, and the connection is known | Sign In |
+    /// | A computer's files come in another way now | Use the Other Way |
     /// | iCloud Drive is off | Open Settings |
     /// | Could work a second time, and the screen can repeat it | Try Again |
     static func step(for error: FerryError?, in scene: Scene) -> ProblemStep? {
@@ -52,6 +56,9 @@ enum ProblemStep: Equatable, Sendable {
         }
         if SshCode.isHostKey(error.code), let connectionId = scene.connectionId {
             return .checkComputer(connectionId: connectionId)
+        }
+        if SshCode.isOtherWay(error.code), let connectionId = scene.connectionId {
+            return .otherWay(connectionId: connectionId)
         }
         if error.kind() == .auth, let connectionId = scene.connectionId { return .signIn(connectionId: connectionId) }
         if error.code == CloudCode.unavailable { return .openSettings }
@@ -144,6 +151,15 @@ private struct ProblemAlert: ViewModifier {
             if let retry = problem.retry { Task { await retry.run() } }
         case .openSettings:
             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        case .otherWay(let connectionId):
+            guard let setup else { return }
+            Task {
+                if let next = await OtherWay.take(connectionId, in: setup) {
+                    self.problem = next
+                } else if let retry = problem.retry {
+                    await retry.run()
+                }
+            }
         case .unlock, .checkComputer:
             doing = Doing(step: step, retry: problem.retry)
         case .signIn(let connectionId):
@@ -177,7 +193,7 @@ private struct ProblemAlert: ViewModifier {
             ConnectionEditSheet(
                 connectionId: connectionId, checksComputer: true,
                 onSaved: { if let retry = doing.retry { Task { await retry.run() } } })
-        case .openSettings, .tryAgain:
+        case .openSettings, .tryAgain, .otherWay:
             EmptyView()
         }
     }
