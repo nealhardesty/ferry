@@ -186,9 +186,21 @@ def players() -> int:
     return len([x for x in shell("dumpsys audio").splitlines() if f"u/pid:{number}/" in x and "state:started" in x])
 
 
+def play_button(pane: int, at: tuple[int, ...]) -> tuple[int, int]:
+    """Of a player that is open in the pane. A busy emulator may not describe it: then the middle, where the picture has it."""
+    end = time.time() + 30
+    while time.time() < end:
+        if found := within(pane, "Play"):
+            return middle(found[0])
+        time.sleep(1)
+    picture(f"player-{pane}")
+    return 540, (231 + at[1]) // 2 if pane == 0 else (at[3] + 160 + 2211) // 2
+
+
 def both_play() -> None:
+    at = line()[0]
     enter(0, "song.wav")
-    x, y = middle(there(0, "Play"))
+    x, y = play_button(0, at)
     if players():
         raise Stopped("it makes a sound before it is asked to")
     shell(f"input tap {x} {y}")
@@ -210,8 +222,9 @@ def both_play() -> None:
 def before_playing() -> None:
     x, y = middle(there(1, "tune.wav"))
     TUNE[:] = [x, y, box(there(0, "Left"))[3]]
+    at = line()[0]
     shell(f"input tap {x} {y}")
-    PLAY[:] = middle(there(1, "Play"))
+    PLAY[:] = play_button(1, at)
     shell("input keyevent BACK")
     there(1, "tune.wav")
 

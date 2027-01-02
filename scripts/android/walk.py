@@ -184,6 +184,7 @@ def reach(text: str) -> None:
 
 def typed(text: str) -> None:
     """Types into the field that has the focus, and reads it back: a busy emulator doubles or loses keys."""
+    came = []
     for _ in range(4):
         shell(f"input text {text}")
         time.sleep(0.5)
@@ -191,8 +192,9 @@ def typed(text: str) -> None:
         # A field with nothing in it has its label for a text, and a password has bullets.
         if field.get("text") in (text, "\u2022" * len(text)):
             return
+        came.append(field.get("text"))
         shell("input keyevent MOVE_END" + " DEL" * 40)
-    raise Stopped(f"the emulator does not type “{text}” as it is")
+    raise Stopped(f"the emulator does not type “{text}” as it is, but {came}")
 
 
 def fill(label: str, text: str, clear: int = 0) -> None:
