@@ -683,6 +683,11 @@ def viewers() -> None:
     # then the place in it reads the same as its length.
     for name, sign, times in (("a.png", "a.png", 1), ("b.wav", "00:20", 2), ("c.pdf", "Page 1", 1)):
         tap(name)
+        if name == "b.wav":
+            # Nothing makes a sound unasked, and a player that stands still is not always described: its button is in the middle.
+            time.sleep(4)
+            wide, high = map(int, re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1])
+            shell(f"input tap {wide // 2} {high * 535 // 1000}")
         # A PDF has it in its menu, and its page is told by the page: the number at the foot goes after a moment.
         see("Contents" if name == "c.pdf" else "Open in Another App")
         wait(f"{name} on the screen", lambda s=sign, t=times: [n for n in nodes() if words(n) == s][t - 1 :])
