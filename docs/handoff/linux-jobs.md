@@ -45,9 +45,9 @@ do; the Mac looks into it. The linker ran out of memory once: `CARGO_BUILD_JOBS=
 On the branch **`ssh-shell-files`** (not `daemon`, not `master`), pushed on 2027-01-02 at `a1b16d54`. Its `docs/handoff/ssh-shell-files.md` says what
 there is. The owner has called this the most important work now. A worktree of its own again.
 
-**Known, and being mended on the Mac:** when a computer stops offering SFTP, Ferry goes over to the commands by itself, and the same path may then be
-another folder; a move between two Btrfs subvolumes is not seen as one between two disks; a private file can be read by others of that computer
-while it is being sent. So use made-up files only, and do not report these three again.
+**Mended since, take `e34f1825`:** the way to the files is kept with the connection and never changes in silence between SFTP and the other two; Btrfs
+subvolumes count as different disks; a private file cannot be read by others while it is sent. What was tried on `a1b16d54` counts, except what touches these.
+**If this machine can make a Btrfs disk without root or in a container with no extra rights, try a move between two subvolumes:** it was tried with a stand-in only.
 
 | | Job | It passes when | Result |
 |---|---|---|---|
@@ -56,6 +56,21 @@ while it is being sent. So use made-up files only, and do not report these three
 | L-14 | The same with other login shells for the account, in containers: `bash`, `zsh`, `fish`, `tcsh`, with start-up files that print a greeting | As L-13, no path or name changed | |
 | L-15 | The server on a slow line: `tc netem` with 80 ms and 1% loss, **inside the container's own network and never the computer's**; if that needs `--privileged`, leave it out (`--cap-add NET_ADMIN` is enough). 1,000 small files and one of 200 MB, each of the ways | The times, written down; nothing lost; no error that goes away by itself | |
 | L-16 | The line cut 30 times in the middle of a sync that uses commands (`docker pause`, and `docker kill` with a new start), in each mode | Nothing lost, no half file under a real name, and the next run finishes | |
+
+## The daemon again, with what was found mended
+
+Points 2 to 5 and 7 under "Found", and the tests that depended on speed, are mended on **`daemon`** at `49f71236`. Thank you: each of them was right.
+On the Mac and in a Linux container (arm64): 1993 tests passed, none failed. `make test-scenarios` can stop on a temporary file that a finished run
+left behind. That fault is older and is being looked for on the Mac; nothing was lost by it.
+
+| | Job | It passes when | Result |
+|---|---|---|---|
+| L-20 | The whole core tests on `49f71236`, `--no-fail-fast`, once under load | No failure, also of the tests that failed under load before | |
+| L-21 | L-4 again on `/mnt/c`: the file that Windows holds open, and the names Windows cannot use | The file is copied by itself after it is free (the first try after 5 minutes); `con.txt`, `dot.`, `space ` are left out and reported, and nothing is written under them | |
+| L-22 | L-7 again, 50 kills, `when = ["change"]` only | After each start the run goes on by itself once its wait of 5 minutes is over (shorten the trial by killing in a few folders side by side) | |
+| L-11 | The screen (the row above): `docs/handoff/daemon.md` on this commit says how to try it | As above | |
+
+**These go before L-14, L-15 and L-19** if there is not time for all. L-5 stays undone unless there is a virtual machine for it.
 
 ## Terminals that go on in `tmux`
 
