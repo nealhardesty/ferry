@@ -5,6 +5,7 @@ import SwiftUI
 /// was not chosen on this device yet (SPEC §13).
 struct ChooseFolderButton: View {
     @Environment(SetupSession.self) private var setup: SetupSession?
+    @Environment(\.dynamicTypeSize) private var typeSize
     let locationId: Int64
     var identifier = "folder.choose"
     /// What goes on once the folder is there.
@@ -25,7 +26,9 @@ struct ChooseFolderButton: View {
                     isWorking = false
                 }
             } label: {
+                // Not broken in two beside a long name.
                 Label("Choose Folder…", systemImage: "folder.badge.questionmark")
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
             }
             .disabled(isWorking)
             .accessibilityLabel(Text("Choose the folder \(location.name)"))

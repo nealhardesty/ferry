@@ -154,7 +154,11 @@ final class SystemFolderAsking: NSObject, FolderAsking, UIDocumentPickerDelegate
                 isDirectory: true)
         }
 
-        func pick(startingAt start: URL?) async -> URL? { choice(start) }
+        func pick(startingAt start: URL?) async -> URL? {
+            guard let scripted = ScriptedPicks.answer(for: .folder) else { return choice(start) }
+            try? FileManager.default.createDirectory(at: scripted, withIntermediateDirectories: true)
+            return scripted
+        }
 
         /// The sample backup of the stand-in core.
         func pickFile(startingAt start: URL?) async -> URL? {

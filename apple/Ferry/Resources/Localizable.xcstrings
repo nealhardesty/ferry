@@ -1347,6 +1347,7 @@
       }
     },
     "In Ferry" : {},
+    "In Ferry's own folder, and found again by itself." : {},
     "In Ferry. Visible in the Files app." : {},
     "In Locations" : {},
     "In Progress" : {},
@@ -1471,7 +1472,6 @@
     "Last synced %@" : {},
     "Later" : {},
     "Learn More in Help" : {},
-    "Remove from List" : {},
     "Leave the endpoint empty for Amazon. For Backblaze B2, Cloudflare R2, Wasabi or MinIO, enter the address the service gives you. Most services want the bucket in the path, which is the default." : {},
     "Leave the user name and token empty for a repository anyone can read." : {},
     "Left" : {},

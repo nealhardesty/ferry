@@ -4,7 +4,7 @@ import XCTest
 /// stand-in core, and one whole round over the real one.
 final class BackupFlowTests: FlowTestCase {
     private func preview(_ arguments: [String]) -> XCUIApplication {
-        launch(["-FerryPreviewCore", "YES"] + arguments)
+        launch(["-FerryPreviewCore", "YES", "-FerryPicks", "folder"] + arguments)
     }
 
     /// Both switches begin on; passwords without a passphrase get one line

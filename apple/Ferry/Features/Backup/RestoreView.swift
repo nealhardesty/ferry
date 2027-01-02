@@ -86,7 +86,9 @@ struct RestoreView: View {
                     ProblemRow(problem: problem).accessibilityIdentifier("restore.problem")
                 }
             } footer: {
-                Text("The one that was set when the backup was made.")
+                if model.problem == nil {
+                    Text("The one that was set when the backup was made.")
+                }
             }
             Section {
                 Button("Open") { Task { await model.openWithPassphrase() } }
@@ -163,7 +165,6 @@ struct RestoreView: View {
                 .background(.bar)
             }
         }
-        .accessibilityIdentifier("restore.contents")
     }
 
     @ViewBuilder private var settings: some View {
@@ -293,7 +294,9 @@ private struct RestoreItemRow: View {
         var lines: [String] = []
         if item.newName != nil { lines.append(String(localized: "Another one here is called \(item.name).")) }
         if item.standing == .different { lines.append(String(localized: "Replaces the one that is here.")) }
-        if item.mustBePicked {
+        if item.mustBePicked, RestoredFolder.isOwn(was: item.detail) {
+            lines.append(String(localized: "In Ferry's own folder, and found again by itself."))
+        } else if item.mustBePicked {
             lines.append(String(localized: "You choose its folder afterwards."))
         } else if let detail = item.detail, !detail.isEmpty {
             lines.append(detail)

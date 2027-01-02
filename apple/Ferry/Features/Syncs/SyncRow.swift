@@ -42,7 +42,8 @@ struct SyncRow: View {
             if stacked { SyncRowButton(sync: sync, status: status) }
         }
         .padding(.vertical, 4)
-        .opacity(status == .off ? 0.6 : 1)
+        // One that waits for its folder has something to press: not dimmed.
+        .opacity(status == .off && syncs.unpickedFolder(of: sync) == nil ? 0.6 : 1)
     }
 }
 

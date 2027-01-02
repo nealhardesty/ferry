@@ -117,6 +117,11 @@ enum RestoredFolder {
         return nil
     }
 
+    /// Whether a folder was inside Ferry's own storage.
+    static func isOwn(was: String?) -> Bool {
+        path(was: was, documents: "/", iCloud: "/") != nil
+    }
+
     private static func inside(_ folder: String, _ below: Substring) -> String? {
         let parts = below.split(separator: "/")
         // A path that climbs is not a path inside the folder.

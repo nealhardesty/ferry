@@ -208,6 +208,8 @@ struct BackupView: View {
                     }
                 }
                 .disabled(!model.canMake)
+                .foregroundStyle(model.canMake ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .listItemTint(model.canMake ? nil : .gray)
                 .accessibilityIdentifier("backup.now")
             }
             Button {
@@ -216,6 +218,8 @@ struct BackupView: View {
                 Label("Share a Copy…", systemImage: "square.and.arrow.up")
             }
             .disabled(!model.canMake)
+            .foregroundStyle(model.canMake ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .listItemTint(model.canMake ? nil : .gray)
             .accessibilityIdentifier("backup.share")
             if let last = model.status?.lastMs {
                 LabeledContent("Last backup") {
