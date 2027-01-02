@@ -8,8 +8,8 @@ mod common;
 
 use common::{Setup, World, p, put, text, trash_files, user_files};
 use ferry_db::{RunResult, SyncMode};
-use ferry_store::Ability;
 use ferry_store::backend::sim::{Op, SimStore};
+use ferry_store::{Abilities, Ability};
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -230,4 +230,30 @@ async fn spec_6_23_only_a_remote_location_has_a_listing_kept() {
     let kept = w.db.load_scan(w.target_locations[0]).unwrap();
     assert!(kept.iter().any(|row| row.path == "docs/7.txt"));
     assert!(w.db.scan_state(w.target_locations[0]).unwrap().is_some());
+}
+
+/// On a store that takes one spelling of a name for another, a program
+/// removes `docs` and calls it `Docs`, and that is what the feed says. The
+/// run after it knows that the folder is gone: it does not say "done" with
+/// the folder still on the other side.
+#[tokio::test]
+async fn spec_6_23_a_folder_removed_by_another_spelling_is_gone() {
+    let loose = Abilities::all().without(Ability::CaseSensitive);
+    let w = Setup::new(SyncMode::TwoWay)
+        .hub(loose)
+        .target(loose)
+        .remote()
+        .build();
+    put(&w.hub, "docs/a.txt", "a");
+    for n in 0..8 {
+        put(&w.hub, &format!("{n}.txt"), &format!("file {n}"));
+    }
+    w.first_run().await;
+    assert!(done(&w.run_yes().await));
+    assert!(done(&w.run_yes().await));
+    w.hub.remove(&p("Docs"));
+    let report = w.run_yes().await;
+    assert_eq!(report.run.result, Some(RunResult::Done));
+    assert_eq!(text(w.target(), "docs/a.txt"), None, "{report:?}");
+    assert_eq!(user_files(&w.hub), user_files(w.target()));
 }

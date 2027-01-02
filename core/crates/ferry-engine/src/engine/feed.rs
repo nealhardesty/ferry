@@ -18,6 +18,7 @@
 //!   and after fifty uses, so an error cannot outlive those.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry as MapEntry;
 use std::sync::Arc;
 
 use ferry_db::{Location, LocationKind, ScanRow};
@@ -29,6 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Engine;
 use crate::filter::is_internal_path;
+use crate::plan::key_of;
 
 /// How a listing was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +140,9 @@ struct Listing {
     by_id: HashMap<String, String>,
     removed: Vec<String>,
     put: Vec<String>,
+    /// Paths a change named that the listing did not have. Each is looked
+    /// at once every change is applied ([`Listing::check`]).
+    strangers: Vec<RelPath>,
 }
 
 /// Why a feed could not be used. For the log and the tests; the answer
@@ -174,6 +179,7 @@ impl Listing {
             by_id,
             removed: Vec::new(),
             put: Vec::new(),
+            strangers: Vec::new(),
         })
     }
 
@@ -329,6 +335,9 @@ impl Listing {
                     self.put.retain(|known| *known != at);
                     self.drop_path(&at);
                 }
+                if !self.by_path.contains_key(&path) {
+                    self.strangers.push(entry.path.clone());
+                }
                 self.drop_path(&path);
                 self.removed.retain(|gone| *gone != path);
                 if let Some(id) = &entry.store_id {
@@ -341,7 +350,16 @@ impl Listing {
             }
             Change::Removed { path, store_id } => {
                 let Some(old) = self.by_path.get(path.as_str()) else {
+                    if store_id
+                        .as_ref()
+                        .is_some_and(|id| self.by_id.contains_key(id.as_str()))
+                    {
+                        // An item the listing has under another name.
+                        return Err(Refusal::DoesNotFit);
+                    }
                     // Created and removed since the listing: never seen.
+                    // Or the listing has it, spelled another way.
+                    self.strangers.push(path);
                     return Ok(());
                 };
                 if old.kind != EntryKind::File {
@@ -382,6 +400,51 @@ impl Listing {
             // A kind of change this build does not know.
             _ => Err(Refusal::DoesNotFit),
         }
+    }
+
+    /// Whether the listing can be believed now that every change is in it.
+    ///
+    /// * A store that does not tell `Docs` from `docs` may name an item
+    ///   by either. What a change called by a name the listing does not
+    ///   have, and the listing has under another spelling, is the same
+    ///   item: the change went past it.
+    /// * Where the listing holds something below a path that was removed,
+    ///   a folder went that it did not list.
+    fn check(&self, case_sensitive: bool) -> Result<(), Refusal> {
+        if self.strangers.is_empty() {
+            return Ok(());
+        }
+        let mut known: HashMap<String, &str> = HashMap::new();
+        for entry in self.by_path.values() {
+            let mut at = Some(entry.path.clone());
+            while let Some(path) = at.filter(|path| !path.is_root()) {
+                let key = key_of(&path, case_sensitive);
+                let listed = self
+                    .by_path
+                    .get_key_value(path.as_str())
+                    .map_or("", |(listed, _)| listed.as_str());
+                match known.entry(key) {
+                    MapEntry::Vacant(free) => {
+                        free.insert(listed);
+                    }
+                    // Two spellings of one name: neither is the other's.
+                    MapEntry::Occupied(mut taken) if *taken.get() != listed => {
+                        taken.insert("");
+                    }
+                    MapEntry::Occupied(_) => break,
+                }
+                at = path.parent();
+            }
+        }
+        for path in &self.strangers {
+            if known
+                .get(key_of(path, case_sensitive).as_str())
+                .is_some_and(|listed| *listed != path.as_str())
+            {
+                return Err(Refusal::DoesNotFit);
+            }
+        }
+        Ok(())
     }
 
     fn rows(&self, paths: &[String]) -> Option<Vec<ScanRow>> {
@@ -488,6 +551,9 @@ impl Engine {
             if stuck {
                 break;
             }
+        }
+        if let Err(refusal) = listing.check(store.abilities().has(Ability::CaseSensitive)) {
+            return Ok(Err(refusal));
         }
         let Some(put) = listing.rows(&listing.put) else {
             return Ok(Err(Refusal::DoesNotFit));
@@ -786,7 +852,19 @@ mod tests {
     /// worked does not matter: the feed and the listing must agree
     /// either way.
     async fn meddle(sim: &SimStore, rng: &mut Rng, calm: bool) {
+        // Another program may spell a name as it likes, where the store
+        // does not care.
+        let loose = !sim.abilities().has(Ability::CaseSensitive);
+        let spelled = |rng: &mut Rng, path: &str| {
+            let path = if loose && rng.below(4) == 0 {
+                path.to_uppercase()
+            } else {
+                path.to_owned()
+            };
+            RelPath::new(path).unwrap()
+        };
         let path = some_path(rng);
+        let path = spelled(rng, path.as_str());
         let kind = if calm { rng.below(60) } else { rng.below(100) };
         match kind {
             0..=29 => {
@@ -803,6 +881,7 @@ mod tests {
             }
             45..=54 => {
                 let to = some_path(rng);
+                let to = spelled(rng, to.as_str());
                 if sim.get(&path).is_some() && sim.get(&to).is_none() {
                     let _ = sim.rename(&path, &to).await;
                 }
@@ -815,14 +894,13 @@ mod tests {
             }
             60..=69 => {
                 let folder = FOLDERS[1 + rng.below(4) as usize];
-                sim.remove(&RelPath::new(folder).unwrap());
+                sim.remove(&spelled(rng, folder));
             }
             70..=84 => {
                 let from = FOLDERS[1 + rng.below(4) as usize];
                 let to = ["c", "a/moved", "b/moved", "d"][rng.below(4) as usize];
-                let _ = sim
-                    .rename(&RelPath::new(from).unwrap(), &RelPath::new(to).unwrap())
-                    .await;
+                let (from, to) = (spelled(rng, from), spelled(rng, to));
+                let _ = sim.rename(&from, &to).await;
             }
             85..=92 => {
                 let _ = sim.mkdir(
@@ -840,8 +918,9 @@ mod tests {
     /// SPEC §6.23: whenever the feed is accepted, the listing it gives
     /// is the listing a full walk gives, entry for entry; and so is what
     /// is kept for next time. Seeds alternate between a store with
-    /// stable IDs and one without, and between calm rounds (files only)
-    /// and wild ones (folders moved, removed, replaced).
+    /// stable IDs and one without, every fifth store takes one spelling of
+    /// a name for another, and rounds are calm (files only) or wild
+    /// (folders moved, removed, replaced).
     #[tokio::test]
     async fn spec_6_23_a_listing_from_the_feed_is_the_listing_from_a_walk() {
         let cancel = CancelToken::new();
@@ -849,12 +928,14 @@ mod tests {
         let mut refused = 0u32;
         for seed in 1..=300u64 {
             let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-            let ids = seed % 2 == 0;
-            let abilities = if ids {
-                Abilities::all()
-            } else {
-                Abilities::all().without(Ability::StableIds)
-            };
+            let mut abilities = Abilities::all();
+            if seed % 2 != 0 {
+                abilities = abilities.without(Ability::StableIds);
+            }
+            let loose = seed % 5 == 0;
+            if loose {
+                abilities = abilities.without(Ability::CaseSensitive);
+            }
             let sim = SimStore::with_abilities(abilities);
             sim.set_feed_page(1 + rng.below(7) as usize);
             let store: Arc<dyn Store> = Arc::new(sim.clone());
@@ -903,6 +984,47 @@ mod tests {
         // Not vacuous either way.
         assert!(accepted > 1000, "accepted {accepted}, refused {refused}");
         assert!(refused > 100, "accepted {accepted}, refused {refused}");
+    }
+
+    /// A change may call an item by another spelling than the listing. To
+    /// take it for something never seen would leave the listing wrong until
+    /// the next walk.
+    #[test]
+    fn spec_6_23_a_name_spelled_another_way_means_list_in_full() {
+        let known = [
+            folder("docs", "f1"),
+            file("docs/a", "1", 1),
+            file("b", "2", 2),
+        ];
+        let after = |change: Change, case_sensitive: bool| {
+            let mut kept = listing(&known);
+            kept.apply(change)?;
+            kept.check(case_sensitive)
+        };
+        for change in [
+            removed("Docs", None),
+            removed("DOCS/A", None),
+            removed("B", None),
+            Change::Upserted(file("B", "9", 3)),
+        ] {
+            assert_eq!(after(change.clone(), false), Err(Refusal::DoesNotFit));
+            assert_eq!(after(change, true), Ok(()));
+        }
+        // Its identity says which it is, whatever the store says of names.
+        for case_sensitive in [false, true] {
+            let change = removed("Docs", Some("f1"));
+            assert_eq!(after(change, case_sensitive), Err(Refusal::DoesNotFit));
+            let change = Change::Upserted(file("c", "9", 3));
+            assert_eq!(after(change, case_sensitive), Ok(()));
+            assert_eq!(after(removed("c", None), case_sensitive), Ok(()));
+        }
+        // A folder went that was never listed, and the files in it were.
+        let bare = [file("d/a", "1", 1), file("d/x/b", "2", 2)];
+        for gone in ["d", "d/x"] {
+            let mut kept = listing(&bare);
+            kept.apply(removed(gone, None)).unwrap();
+            assert_eq!(kept.check(true), Err(Refusal::DoesNotFit));
+        }
     }
 
     #[tokio::test]

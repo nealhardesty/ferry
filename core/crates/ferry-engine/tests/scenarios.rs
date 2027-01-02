@@ -2808,6 +2808,18 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         "a file that reached the trash while the store went away was listed nowhere: it could \
          not be put back, and never expired (SPEC §6.8)",
     ),
+    (
+        1_798_887_087,
+        Cut::Outage { side: 0, calls: 12 },
+        "a store that ignores case, read by its change feed: `docs` was removed as `Docs`, and \
+         the kept listing held on to it, so that the run was finished with the folder still on \
+         the other side (SPEC §6.23)",
+    ),
+    (
+        1_799_001_240,
+        Cut::Outage { side: 0, calls: 12 },
+        "the same, by another history",
+    ),
 ];
 
 /// The seeds in [`ONCE_FAILED`] still hold.
