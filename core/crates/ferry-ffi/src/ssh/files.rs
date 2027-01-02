@@ -24,6 +24,7 @@ pub(crate) fn carry_over(saved: &ferry_db::Connection, draft: &mut ConnectionDra
     }
 }
 
+#[cfg(feature = "ssh")]
 fn saved_ssh(connection: &ferry_db::Connection) -> Option<SshSettings> {
     match backends::settings_of(connection) {
         Ok(ConnectionSettings::Ssh { ssh }) => Some(ssh),
