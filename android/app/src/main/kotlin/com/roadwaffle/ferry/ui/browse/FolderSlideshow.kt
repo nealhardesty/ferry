@@ -34,11 +34,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -183,23 +185,25 @@ internal fun FolderSlideshow(
     val back = stringResource(R.string.slideshow_previous)
     val title = stringResource(R.string.view_slideshow)
     val position = stringResource(R.string.viewer_position, here + 1, files.size)
+    val keys: (KeyEvent) -> Boolean =
+        keys@{
+            if (it.isCtrlPressed || it.isAltPressed) return@keys false
+            val work: () -> Unit =
+                when (it.key) {
+                    Key.DirectionRight -> ({ go(1) })
+                    Key.DirectionLeft -> ({ go(-1) })
+                    Key.Spacebar -> ({ if (slides.playing) slides.playing = false else play() })
+                    Key.Escape -> if (slides.full || slides.playing) slides::stop else return@keys false
+                    else -> return@keys false
+                }
+            if (it.type == KeyEventType.KeyDown) work()
+            true
+        }
     Column(
         modifier
             .then(if (slides.playing) Modifier.keepScreenOn() else Modifier)
             .then(if (slides.full) Modifier.background(Color.Black) else Modifier)
-            .onKeyEvent {
-                if (it.isCtrlPressed || it.isAltPressed) return@onKeyEvent false
-                val work: () -> Unit =
-                    when (it.key) {
-                        Key.DirectionRight -> ({ go(1) })
-                        Key.DirectionLeft -> ({ go(-1) })
-                        Key.Spacebar -> ({ if (slides.playing) slides.playing = false else play() })
-                        Key.Escape -> if (slides.full || slides.playing) slides::stop else return@onKeyEvent false
-                        else -> return@onKeyEvent false
-                    }
-                if (it.type == KeyEventType.KeyDown) work()
-                true
-            },
+            .onKeyEvent(keys),
     ) {
         if (!slides.full && items.size > files.size) {
             Text(
@@ -214,6 +218,8 @@ internal fun FolderSlideshow(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                // Before the controls of a film, which take the keyboard when they come up.
+                .onPreviewKeyEvent(keys)
                 .focusRequester(focus)
                 .focusable()
                 .tapped(slides.full) { slides.full = false }

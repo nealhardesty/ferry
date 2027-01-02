@@ -264,7 +264,17 @@ def slideshow_plays() -> None:
 
 def slideshow_keys() -> None:
     at = lambda: next((words(n) for n in nodes() if re.fullmatch(r"\d of 5", words(n))), "")
-    before = wait("a slide", at)
+    # At the film, whose own controls would take the keys.
+    for _ in range(5):
+        if wait("a slide", at) == "3 of 5":
+            break
+        tap("Next")
+        time.sleep(1)
+    tap("Full Screen")
+    gone("Full Screen")
+    shell("input keyevent BACK")
+    before = "3 of 5"
+    see(before)
     keys(22)
     wait("the next by the arrow", lambda: at() not in ("", before))
     keys(21)
