@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.askable
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
@@ -52,6 +53,7 @@ internal fun AutomationScreen(
     val pages = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
+    val places by ferry.places.state.collectAsStateWithLifecycle()
     val last by ferry.automation.last.collectAsStateWithLifecycle()
     var allowed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf<String?>(null) }
@@ -124,20 +126,31 @@ internal fun AutomationScreen(
                 SectionTitle(R.string.automation_numbers)
                 if (syncs.loaded && syncs.syncs.isEmpty()) Note(stringResource(R.string.automation_no_syncs))
             }
-            items(syncs.syncs, key = { it.sync.id }) { sync ->
-                val number = sync.sync.id
+
+            fun numbers(
+                of: String,
+                icon: Int,
+                named: List<Pair<Long, String>>,
+            ) = items(named, key = { "$of-${it.first}" }) { (number, name) ->
+                val what = "$of-$number"
                 Row(
-                    title = sync.sync.settings.name,
-                    icon = R.drawable.ic_sync,
+                    title = name,
+                    icon = icon,
                     detail =
-                        if (copied == "$number") {
+                        if (copied == what) {
                             stringResource(R.string.automation_copied)
                         } else {
                             stringResource(R.string.automation_number, number)
                         },
-                    onClick = { copy("$number", secret = false) { "$number" } },
+                    onClick = { copy(what, secret = false) { "$number" } },
                 )
             }
+            numbers("sync", R.drawable.ic_sync, syncs.syncs.map { it.sync.id to it.sync.settings.name })
+            if (places.vaults.isNotEmpty()) item { SectionTitle(R.string.automation_vault_numbers) }
+            numbers("vault", R.drawable.ic_lock, places.vaults.map { it.vault.id to it.vault.name })
+            val folders = places.askable
+            if (folders.isNotEmpty()) item { SectionTitle(R.string.automation_favorite_numbers) }
+            numbers("favorite", R.drawable.ic_star, folders.map { it.id to it.name })
         }
     }
     if (renews) {

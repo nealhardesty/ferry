@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -86,16 +87,19 @@ class AutomationActivity : ComponentActivity() {
     }
 
     private fun give(
-        action: String,
-        sync: Long?,
-        words: String,
+        chosen: Chosen,
         key: String,
     ) {
         val kept = Bundle()
-        kept.putString(Plugin.ACTION, action)
+        kept.putString(Plugin.ACTION, chosen.action)
         kept.putString("key", key)
-        sync?.let { kept.putLong("sync", it) }
-        setResult(RESULT_OK, Intent().putExtra(Plugin.BUNDLE, kept).putExtra(Plugin.BLURB, words))
+        chosen.number?.let { (name, number) -> kept.putLong(name, number) }
+        chosen.path?.let {
+            kept.putString("path", it)
+            // Tasker and those that follow it put a variable's value in its place.
+            kept.putString(Plugin.VARIABLES, "path")
+        }
+        setResult(RESULT_OK, Intent().putExtra(Plugin.BUNDLE, kept).putExtra(Plugin.BLURB, chosen.words))
         finish()
     }
 
@@ -114,6 +118,15 @@ class AutomationActivity : ComponentActivity() {
     }
 }
 
+/** What a person chose for another app to ask later. [words] are what that app shows of it: a number, never a name. */
+internal class Chosen(
+    val action: String,
+    val words: String,
+    /** Which sync, vault or favorite, under the name a request gives it. */
+    val number: Pair<String, Long>? = null,
+    val path: String? = null,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Choose(
@@ -121,23 +134,21 @@ private fun Choose(
     /** The app that asks. */
     app: String,
     onClose: () -> Unit,
-    onChoose: (action: String, sync: Long?, words: String, key: String) -> Unit,
+    onChoose: (Chosen, key: String) -> Unit,
 ) {
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var allowed by remember { mutableStateOf<Boolean?>(null) }
     var problem by remember { mutableStateOf<Problem?>(null) }
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    var savesTo by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(Unit) { quietly { allowed = ferry.automation.isAllowed() } }
 
     fun attempt(work: suspend () -> Unit) {
         scope.launch { runCatching { work() }.onFailure { problem = it.problem() } }
     }
 
-    fun choose(
-        action: String,
-        sync: Long?,
-        words: String,
-    ) = attempt { onChoose(action, sync, words, ferry.automation.key()) }
+    fun choose(chosen: Chosen) = attempt { onChoose(chosen, ferry.automation.key()) }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(stringResource(R.string.automation_choose)) },
@@ -169,20 +180,29 @@ private fun Choose(
                         ),
                     lines = 3,
                     onClick = {
-                        choose(Ask.SYNC_DUE, null, due)
+                        choose(Chosen(Ask.SYNC_DUE, due))
                     },
                 )
                 val locks = stringResource(R.string.automation_lock)
-                Row(locks, R.drawable.ic_lock, onClick = { choose(Ask.LOCK_VAULTS, null, locks) })
+                Row(locks, R.drawable.ic_lock, onClick = { choose(Chosen(Ask.LOCK_VAULTS, locks)) })
                 if (syncs.syncs.isNotEmpty()) SectionTitle(R.string.automation_one)
             }
             items(syncs.syncs, key = { it.sync.id }) { sync ->
                 val number = sync.sync.id
                 // Its name stays here: what the other app keeps says only the number.
                 val words = stringResource(R.string.automation_blurb_sync, number)
-                Row(sync.sync.settings.name, R.drawable.ic_sync, onClick = { choose(Ask.SYNC, number, words) })
+                Row(sync.sync.settings.name, R.drawable.ic_sync, onClick = {
+                    choose(Chosen(Ask.SYNC, words, "sync" to number))
+                })
             }
+            vaultsAndFolders(places, ::choose) { savesTo = it }
         }
     }
     ProblemDialog(problem, { problem = null })
+    savesTo?.let { favorite ->
+        val words = stringResource(R.string.automation_blurb_save, favorite)
+        WhichFile({ savesTo = null }) { path ->
+            choose(Chosen(Ask.SAVE, words, "favorite" to favorite, path))
+        }
+    }
 }

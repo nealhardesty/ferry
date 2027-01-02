@@ -73,7 +73,7 @@ class Notices(
                 when (event) {
                     is Event.NoticesWaiting -> quietly { deliver() }
                     is Event.SyncRunFinished -> quietly { finished(event.syncId, event.runId, event.result) }
-                    is Event.SyncsChanged, is Event.RepoChanged -> quietly { withdrawSettled() }
+                    is Event.SyncsChanged, is Event.RepoChanged, is Event.VaultUnlocked -> quietly { withdrawSettled() }
                     else -> Unit
                 }
             }
@@ -90,10 +90,12 @@ class Notices(
                         val sync = notice.syncId
                         val refused = notice.connectionId?.takeIf { notice.kind == NoticeKind.NEEDS_SIGN_IN }
                         val repository = notice.repoId
+                        val vault = notice.vaultId?.takeIf { notice.kind == NoticeKind.LOCKED_VAULT }
                         val to =
                             when {
                                 repository != null -> Destination.Repository(repository)
                                 refused != null -> Destination.Connection(refused)
+                                vault != null -> Destination.Vault(vault)
                                 sync == null -> Destination.Syncs
                                 notice.kind == NoticeKind.NEEDS_APPROVAL -> Destination.Review(sync)
                                 notice.kind == NoticeKind.CONFLICT -> Destination.Conflicts(sync)
@@ -147,6 +149,8 @@ class Notices(
         if (shown.isEmpty()) return
         val standings = core.syncStandings().associateBy { it.syncId }
         val repositories = core.repos().associateBy { it.id }
+        // Zero for a notice that named no vault: that one goes when its sync has run.
+        val locked = core.vaults().filter { !it.unlocked }.map { it.vault.id } + 0L
         for (notification in shown) {
             val extras = notification.notification.extras
             val standing = standings[extras.getLong(SYNC)]
@@ -155,6 +159,7 @@ class Notices(
                     NoticeKind.NEEDS_APPROVAL.name -> standing?.state != StandingState.NEEDS_APPROVAL
                     NoticeKind.OVERDUE.name -> standing?.overdue != true
                     NoticeKind.CONFLICT.name -> core.openConflictCount(extras.getLong(SYNC)) == 0uL
+                    NoticeKind.LOCKED_VAULT.name -> extras.getLong(VAULT) !in locked
                     NoticeKind.REPO_ATTENTION.name -> repositories[extras.getLong(REPOSITORY)]?.attention == null
                     else -> standing == null && extras.getLong(SYNC) != 0L
                 }
@@ -186,6 +191,7 @@ class Notices(
                     Bundle().apply {
                         putLong(SYNC, syncId ?: 0L)
                         putLong(REPOSITORY, repositoryId ?: 0L)
+                        putLong(VAULT, (to as? Destination.Vault)?.id ?: 0L)
                         putString(KIND, kind.name)
                     },
                 )
@@ -208,7 +214,15 @@ class Notices(
                 builder.addAction(0, context.getString(R.string.conflicts_look), open)
             }
 
-            else -> {}
+            NoticeKind.LOCKED_VAULT -> {
+                if (to is Destination.Vault) builder.addAction(0, context.getString(R.string.vault_unlock), open)
+            }
+
+            NoticeKind.RUN_FAILED, NoticeKind.NEEDS_SIGN_IN, NoticeKind.REPO_ATTENTION -> {
+                builder.addAction(0, context.getString(R.string.key_open), open)
+            }
+
+            NoticeKind.RUN_FINISHED -> {}
         }
         manager.notify(tag, ID, builder.build())
     }
@@ -232,6 +246,7 @@ class Notices(
         private const val MOST_CALLS = 5
         private const val SYNC = "sync"
         private const val REPOSITORY = "repository"
+        private const val VAULT = "vault"
         private const val KIND = "kind"
 
         /** Whether the person said yes to Android's question, which there is since Android 13. */

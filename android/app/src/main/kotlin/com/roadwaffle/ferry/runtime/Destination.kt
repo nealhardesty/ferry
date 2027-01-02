@@ -42,6 +42,18 @@ sealed interface Destination {
         val id: Long,
     ) : Destination
 
+    /** The screen that asks for a vault's password, or the vault itself when it is open. */
+    data class Vault(
+        val id: Long,
+        /** Another app asked for it: nothing is asked of the person before they touch something here. */
+        val byApp: Boolean = false,
+    ) : Destination
+
+    /** A favorite folder, which may have been removed or moved since. */
+    data class Favorite(
+        val id: Long,
+    ) : Destination
+
     data class Repository(
         val id: Long,
         val page: RepositoryPage = RepositoryPage.HOME,
@@ -57,10 +69,11 @@ sealed interface Destination {
         private const val GO = "go"
         private const val ID = "id"
 
-        fun intent(
+        /** What starts Ferry there. */
+        fun opening(
             context: Context,
             to: Destination,
-        ): PendingIntent {
+        ): Intent {
             val (word, id) =
                 when (to) {
                     Syncs -> "syncs" to 0L
@@ -72,21 +85,27 @@ sealed interface Destination {
                     is Sync -> "sync" to to.id
                     is Review -> "review" to to.id
                     is Conflicts -> "conflicts" to to.id
+                    is Vault -> (if (to.byApp) "vault-asked" else "vault") to to.id
+                    is Favorite -> "favorite" to to.id
                     is Repository -> "repository" to to.id
                 }
-            val open =
-                Intent(context, MainActivity::class.java)
-                    .setAction("$word.$id") // extras alone do not make two intents different
-                    .putExtra(GO, word)
-                    .putExtra(ID, id)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            return PendingIntent.getActivity(
+            return Intent(context, MainActivity::class.java)
+                .setAction("$word.$id") // extras alone do not make two intents different
+                .putExtra(GO, word)
+                .putExtra(ID, id)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+
+        fun intent(
+            context: Context,
+            to: Destination,
+        ): PendingIntent =
+            PendingIntent.getActivity(
                 context,
                 0,
-                open,
+                opening(context, to),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        }
 
         fun of(intent: Intent?): Destination? {
             val id = intent?.getLongExtra(ID, 0L) ?: return null
@@ -98,6 +117,9 @@ sealed interface Destination {
                 "sync" -> Sync(id)
                 "review" -> Review(id)
                 "conflicts" -> Conflicts(id)
+                "vault" -> Vault(id)
+                "vault-asked" -> Vault(id, byApp = true)
+                "favorite" -> Favorite(id)
                 "repository" -> Repository(id)
                 else -> null
             }

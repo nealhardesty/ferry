@@ -63,14 +63,16 @@ fun NoticeRecord.text(context: Context): NoticeText {
             )
         }
 
-        // Android has no repositories yet; the core can say it all the same.
         NoticeKind.REPO_ATTENTION -> {
             NoticeText(
                 context.getString(
                     R.string.notice_repository,
                     repoName ?: context.getString(R.string.notice_a_repository),
                 ),
-                context.getString(R.string.notice_repository_body),
+                detail?.takeIf { it.isNotEmpty() }?.let { code ->
+                    val problem = failure(code)
+                    context.getString(problem.headline) + " " + context.getString(problem.advice)
+                } ?: context.getString(R.string.notice_repository_body),
             )
         }
 
@@ -93,6 +95,8 @@ fun approvalWords(guards: String?): Int {
         "no_space" in codes -> R.string.notice_guard_space
         "first_run_conflicts" in codes -> R.string.notice_guard_conflicts
         "unrelated_folders" in codes -> R.string.notice_guard_unrelated
+        "first_run" in codes -> R.string.notice_guard_first
+        "needs_preview" in codes -> R.string.notice_guard_changed
         else -> R.string.notice_guard_other
     }
 }

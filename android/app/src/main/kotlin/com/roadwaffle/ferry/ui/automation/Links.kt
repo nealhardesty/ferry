@@ -55,13 +55,16 @@ private suspend fun isFile(
 private const val PATIENCE_MS = 2500L
 
 @Composable
-internal fun LinkGone(onDismiss: () -> Unit) =
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.ok)) } },
-        title = {
-            AwayFromFold()
-            Text(stringResource(R.string.link_gone_title))
-        },
-        text = { Text(stringResource(R.string.link_gone_body)) },
-    )
+internal fun LinkGone(
+    /** Otherwise another app asked for a vault or a favorite. */
+    byLink: Boolean,
+    onDismiss: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = onDismiss,
+    confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.ok)) } },
+    title = {
+        AwayFromFold()
+        Text(stringResource(if (byLink) R.string.link_gone_title else R.string.asked_gone_title))
+    },
+    text = { Text(stringResource(if (byLink) R.string.link_gone_body else R.string.asked_gone_body)) },
+)

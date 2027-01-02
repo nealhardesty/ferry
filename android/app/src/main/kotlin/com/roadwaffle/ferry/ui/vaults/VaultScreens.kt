@@ -149,6 +149,8 @@ fun UnlockVaultScreen(
     location: Long,
     folder: String,
     onBack: () -> Unit,
+    /** Whether the finger is asked for at once. */
+    asksFinger: Boolean = true,
     onOpen: (Long) -> Unit,
 ) {
     val model = viewModel { VaultsModel(ferry.core, ferry.places) }
@@ -170,7 +172,7 @@ fun UnlockVaultScreen(
             }
         }
     }
-    LaunchedEffect(finger) { if (finger) withFinger() }
+    LaunchedEffect(finger) { if (finger && asksFinger) withFinger() }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(stringResource(R.string.vault_unlock_title, name), maxLines = 1) },

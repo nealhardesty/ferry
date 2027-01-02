@@ -19,7 +19,7 @@ Syncs, vaults, git, two panes and Google Drive work the same on both. A vault or
 ## What is not there
 
 - iCloud Drive is an Apple service. Android cannot reach it. Put what both phones need on a server, or in Google Drive.
-- Shortcuts are Apple's too. On Android, apps such as Tasker can start a sync: see **Automation** in Settings.
+- Shortcuts are Apple's too. On Android, apps such as Tasker can start a sync, lock a vault or save a file to a favorite folder: see **Automation** in Settings.
 
 ## Not available yet
 

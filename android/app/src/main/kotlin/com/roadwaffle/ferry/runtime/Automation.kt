@@ -2,10 +2,12 @@ package com.roadwaffle.ferry.runtime
 
 import android.content.Context
 import android.content.Intent
+import android.os.Environment
 import androidx.core.content.edit
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.roadwaffle.ferry.words.SyncStatus
+import com.roadwaffle.ferry.words.sentence
 import com.roadwaffle.ferry.words.waitingCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,10 +17,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.DueReport
+import uniffi.ferry_ffi.FavouritePlace
 import uniffi.ferry_ffi.FerryException
 import uniffi.ferry_ffi.RunCounts
 import uniffi.ferry_ffi.RunResult
 import uniffi.ferry_ffi.SecretStore
+import uniffi.ferry_ffi.VaultStatus
+import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -37,23 +42,54 @@ internal sealed interface Ask {
 
     data object LockVaults : Ask
 
+    data class LockVault(
+        val id: Long,
+    ) : Ask
+
+    /** Brings up Ferry's own screen for it, and never more: the person unlocks it. */
+    data class UnlockVault(
+        val id: Long,
+    ) : Ask
+
+    /** Shows a favorite folder, by its number. */
+    data class OpenFolder(
+        val favorite: Long,
+    ) : Ask
+
+    /** Copies files of the phone into a favorite folder. A name that is taken is asked about, as always. */
+    data class Save(
+        val favorite: Long,
+        val paths: List<String>,
+    ) : Ask
+
     companion object {
         const val PREFIX = "com.roadwaffle.ferry.action."
         const val SYNC = PREFIX + "SYNC"
         const val SYNC_DUE = PREFIX + "SYNC_DUE"
         const val STATUS = PREFIX + "STATUS"
         const val LOCK_VAULTS = PREFIX + "LOCK_VAULTS"
+        const val LOCK_VAULT = PREFIX + "LOCK_VAULT"
+        const val UNLOCK_VAULT = PREFIX + "UNLOCK_VAULT"
+        const val OPEN_FOLDER = PREFIX + "OPEN_FOLDER"
+        const val SAVE = PREFIX + "SAVE"
 
-        /** `null` for what Ferry does not know, and for a sync without a number. */
+        /** `null` for what Ferry does not know, and for a request that does not say which. */
         fun of(
             action: String?,
             sync: Long?,
+            vault: Long? = null,
+            favorite: Long? = null,
+            paths: List<String> = emptyList(),
         ): Ask? =
             when (action) {
                 SYNC -> sync?.let(::Sync)
                 SYNC_DUE -> EverythingDue
                 STATUS -> Status(sync)
                 LOCK_VAULTS -> LockVaults
+                LOCK_VAULT -> vault?.let(::LockVault)
+                UNLOCK_VAULT -> vault?.let(::UnlockVault)
+                OPEN_FOLDER -> favorite?.let(::OpenFolder)
+                SAVE -> favorite?.let { Save(it, paths) }
                 else -> null
             }
     }
@@ -75,6 +111,10 @@ internal data class Answer(
     val numbers: Map<String, Int> = emptyMap(),
     /** When the sync last ended, in milliseconds since 1970. */
     val lastRun: Long? = null,
+    /** When its schedule next asks for a run. */
+    val nextRun: Long? = null,
+    /** It says how a sync stands, and not how something that was asked for ended. */
+    val isStanding: Boolean = false,
 ) {
     companion object {
         const val RAN = "ran"
@@ -82,6 +122,13 @@ internal data class Answer(
         const val WAITING = "waiting"
         const val NEEDS_APPROVAL = "needs_approval"
         const val FAILED = "failed"
+
+        /** The screen is up, or a notification leads to it. What the person does there is not told. */
+        const val SHOWN = "shown"
+        const val TOLD = "told"
+
+        /** Files are in Ferry's list of transfers. */
+        const val TAKEN = "taken"
 
         fun failed(error: Exception) = Answer(FAILED, (error as? FerryException)?.detail()?.code ?: "internal")
 
@@ -144,7 +191,9 @@ internal data class Answer(
 
         private fun ULong.small() = coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
 
-        fun ofStatus(status: SyncStatus): Answer =
+        fun ofStatus(status: SyncStatus): Answer = codeOf(status).copy(isStanding = true)
+
+        private fun codeOf(status: SyncStatus): Answer =
             when (status) {
                 SyncStatus.Off -> Answer("off")
                 SyncStatus.Syncing -> Answer("syncing")
@@ -170,8 +219,8 @@ internal data class LastAsk(
 /**
  * What other apps may ask, and whether they may (SPEC §21.2). Any app on the phone can send Ferry a request, so
  * one is heeded only while the person lets other apps start syncs, and only with the key Ferry made when they
- * did. Nothing here deletes, answers a question or opens anything. A run started this way is one with nobody
- * there: every guard and every condition holds.
+ * did. Nothing here deletes, answers a question or unlocks anything: a vault's screen is only brought up. A run
+ * started this way is one with nobody there: every guard and every condition holds.
  */
 internal class Automation(
     private val core: CoreInterface,
@@ -179,6 +228,12 @@ internal class Automation(
     private val secrets: SecretStore,
     /** Starts a run that outlives the broadcast; whether it did, which it does not while the last one is at work. */
     private val begin: suspend (Long?, ReplyTo) -> Boolean,
+    private val places: Places,
+    /** Brings Ferry up there or says that it is wanted; the answer's word, or a code for why neither went. */
+    private val show: (Destination) -> Answer = { Answer(Answer.TOLD) },
+    private val save: suspend (List<File>, FavouritePlace) -> Unit = { _, _ -> },
+    /** Where files other apps name may be. */
+    private val roots: () -> List<File> = { emptyList() },
     private val remember: (LastAsk) -> Unit = {},
     last: LastAsk? = null,
 ) {
@@ -210,6 +265,7 @@ internal class Automation(
         ask: Ask?,
         given: String?,
         reply: ReplyTo,
+        show: (Destination) -> Answer = this.show,
     ): Answer? {
         if (!isAllowed()) return null
         val mine = secrets.get(KEY)
@@ -223,9 +279,15 @@ internal class Automation(
                 Ask.EverythingDue -> run(null, reply)
                 is Ask.Status -> status(ask.id)
                 Ask.LockVaults -> Answer(Answer.RAN, null, mapOf("vaults" to core.lockAllVaults().toInt()))
+                is Ask.LockVault -> lock(ask.id)
+                is Ask.UnlockVault -> unlock(ask.id, show)
+                is Ask.OpenFolder -> show(Destination.Favorite(favorite(ask.favorite).id))
+                is Ask.Save -> save(ask)
             }
         } catch (_: FerryException.NotFound) {
             Answer(Answer.FAILED, "sync.unknown")
+        } catch (unwanted: Unwanted) {
+            Answer(Answer.FAILED, unwanted.code)
         } catch (error: FerryException) {
             Answer.failed(error)
         }
@@ -245,6 +307,38 @@ internal class Automation(
         return if (begin(sync, reply)) null else Answer(Answer.WAITING, "running")
     }
 
+    private suspend fun lock(vault: Long): Answer {
+        known(vault)
+        return if (core.lockVault(vault)) Answer(Answer.RAN, null, mapOf("vaults" to 1)) else Answer(Answer.NOTHING)
+    }
+
+    private suspend fun unlock(
+        vault: Long,
+        show: (Destination) -> Answer,
+    ): Answer = if (known(vault).unlocked) Answer(Answer.NOTHING) else show(Destination.Vault(vault, byApp = true))
+
+    private suspend fun known(vault: Long): VaultStatus {
+        // Woken for this alone, Ferry has yet to read its places, and the notification gives the vault's name.
+        places.state.first { it.loaded }
+        return core.vaults().firstOrNull { it.vault.id == vault } ?: throw Unwanted("vault.unknown")
+    }
+
+    private suspend fun favorite(id: Long): FavouritePlace =
+        places.state
+            .first { it.loaded }
+            .askable
+            .firstOrNull { it.id == id } ?: throw Unwanted("favorite.unknown")
+
+    private suspend fun save(ask: Ask.Save): Answer {
+        val to = favorite(ask.favorite)
+        val now = places.state.value
+        if (to.locationId in now.away) throw Unwanted("favorite.away")
+        if (!now.storageAllowed) throw Unwanted("files.not_allowed")
+        val files = askedFiles(ask.paths, roots() + now.volumes.map { it.root })
+        save(files, to)
+        return Answer(Answer.TAKEN, null, mapOf("files" to files.size))
+    }
+
     private suspend fun status(sync: Long?): Answer {
         val now = syncs.state.first { it.loaded }
         if (sync == null) {
@@ -253,7 +347,10 @@ internal class Automation(
             return Answer(Answer.RAN, null, numbers)
         }
         val one = core.sync(sync)
-        return Answer.ofStatus(now.status(one)).copy(lastRun = one.lastRun?.endedMs)
+        return Answer.ofStatus(now.status(one)).copy(
+            lastRun = one.lastRun?.endedMs,
+            nextRun = now.standings[sync]?.nextRunMs?.takeIf { it > System.currentTimeMillis() },
+        )
     }
 
     private fun note(taken: Boolean) {
@@ -275,6 +372,8 @@ internal class Automation(
             core: CoreInterface,
             syncs: Syncs,
             secrets: SecretStore,
+            places: Places,
+            transfers: Transfers,
         ): Automation {
             val kept = context.getSharedPreferences("automation", Context.MODE_PRIVATE)
             return Automation(
@@ -293,6 +392,13 @@ internal class Automation(
                         }
                     }
                 },
+                places = places,
+                show = { AskedNotice.tell(context, it, places.state.value) },
+                save = { files, to ->
+                    transfers.bringIn(files, to.locationId, to.path)
+                    CarryWorker.begin(context)
+                },
+                roots = { listOf(Environment.getExternalStorageDirectory()) },
                 remember = {
                     kept.edit {
                         putLong("at", it.at)
@@ -316,6 +422,8 @@ internal class Automation(
             sync?.let { intent.putExtra("sync", it) }
             answer.reason?.let { intent.putExtra("reason", it) }
             answer.lastRun?.let { intent.putExtra("last_run", it) }
+            answer.nextRun?.let { intent.putExtra("next_run", it) }
+            answer.sentence(context)?.let { intent.putExtra("summary", it) }
             answer.numbers.forEach { (name, number) -> intent.putExtra(name, number) }
             context.sendBroadcast(intent)
         }

@@ -60,7 +60,9 @@ import com.roadwaffle.ferry.runtime.FoundServer
 import com.roadwaffle.ferry.runtime.holds
 import com.roadwaffle.ferry.ui.automation.AutomationScreen
 import com.roadwaffle.ferry.ui.automation.LinkGone
+import com.roadwaffle.ferry.ui.automation.openFavorite
 import com.roadwaffle.ferry.ui.automation.openLinked
+import com.roadwaffle.ferry.ui.automation.openVault
 import com.roadwaffle.ferry.ui.browse.ArchiveScreen
 import com.roadwaffle.ferry.ui.browse.BrowseHome
 import com.roadwaffle.ferry.ui.browse.FolderScreen
@@ -92,6 +94,8 @@ import com.roadwaffle.ferry.ui.places.LocationRoute
 import com.roadwaffle.ferry.ui.places.LocationScreen
 import com.roadwaffle.ferry.ui.places.PlacesRoute
 import com.roadwaffle.ferry.ui.places.PlacesScreen
+import com.roadwaffle.ferry.ui.settings.AboutRoute
+import com.roadwaffle.ferry.ui.settings.AboutScreen
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.AppearanceScreen
 import com.roadwaffle.ferry.ui.settings.FilesScreen
@@ -261,6 +265,8 @@ internal fun viewing(
     val path: String,
     /** A folder of it that is synced as soon as it is open. */
     val thenSync: String? = null,
+    /** Another app asked for this screen: a finger is then asked for only once the person wants it. */
+    val byApp: Boolean = false,
 )
 
 @Serializable data class SearchRoute(
@@ -382,8 +388,8 @@ private fun Main(
         }
     }
     val scope = rememberCoroutineScope()
-    var gone by remember { mutableStateOf(false) }
-    if (gone) LinkGone { gone = false }
+    var gone by remember { mutableStateOf<Destination?>(null) }
+    gone?.let { LinkGone(byLink = it is Destination.Folder) { gone = null } }
     if (!shell.plan.wide) {
         OnKey(Key.BROWSE) { open(Tab.BROWSE) }
         OnKey(Key.SYNCS) { open(Tab.SYNCS) }
@@ -398,13 +404,27 @@ private fun Main(
         if (to is Destination.Recents) return@LaunchedEffect open(Tab.RECENTS)
         if (to is Destination.Folder) {
             // It may have to look first, and this effect ends as soon as the destination is taken.
-            scope.launch { gone = !shell.openLinked(ferry, to) }
+            scope.launch { if (!shell.openLinked(ferry, to)) gone = to }
+            return@LaunchedEffect
+        }
+        if (to is Destination.Favorite || to is Destination.Vault) {
+            scope.launch {
+                val there =
+                    if (to is Destination.Vault) {
+                        shell.openVault(ferry, to)
+                    } else {
+                        shell.openFavorite(ferry, to as Destination.Favorite)
+                    }
+                if (!there) gone = to
+            }
             return@LaunchedEffect
         }
         open(Tab.SYNCS)
         val nav = shell.place.controller
         when (to) {
-            Destination.Syncs, Destination.Recents, is Destination.Repository, is Destination.Folder -> {}
+            Destination.Syncs, Destination.Recents, is Destination.Repository, is Destination.Folder,
+            is Destination.Favorite, is Destination.Vault,
+            -> {}
 
             is Destination.AskToRun -> {
                 Destination.asksToRun.value = to.id
@@ -447,18 +467,7 @@ private fun Main(
     val shown = current ?: if (shell.two) shell.tabOf(entry) else null
     val tabs: (@Composable () -> Unit)? =
         if (shown == null) {
-            // Deep in a folder there is no bar. What could not be copied is said there all the same.
-            val copies by ferry.transfers.state.collectAsStateWithLifecycle()
-            val seen by ferry.transfers.seen.collectAsStateWithLifecycle()
-            if (copies.active.isEmpty() && copies.failedSince(seen).isNotEmpty() && entry.isFolder()) {
-                {
-                    Box(Modifier.navigationBarsPadding()) {
-                        TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
-                    }
-                }
-            } else {
-                null
-            }
+            null
         } else {
             {
                 Column {
@@ -484,7 +493,21 @@ private fun Main(
                 }
             }
         }
-    Layout(ferry, shell, tabs) { navigator -> screens(ferry, navigator) }
+    // Deep in a folder there is no bar. What could not be copied and what is syncing are said there all the same.
+    val strips: (@Composable () -> Unit)? =
+        if (shown == null && entry.isFolder()) ({ FolderStrips(ferry, shell) }) else null
+    Layout(ferry, shell, tabs, strips) { navigator -> screens(ferry, navigator) }
+}
+
+/** At the foot of a folder on a phone. Each takes room only while it has something to say. */
+@Composable
+private fun FolderStrips(
+    ferry: Ferry,
+    shell: Shell,
+) {
+    val copies by ferry.transfers.state.collectAsStateWithLifecycle()
+    if (copies.active.isEmpty()) TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
+    StatusStrip(ferry, StripStyle.FOLDER)
 }
 
 /** Which tab a screen that is deeper belongs to. */
@@ -590,6 +613,7 @@ private fun NavGraphBuilder.screens(
     repositories(ferry, nav, back)
     help(nav, back)
     composable<AutomationRoute> { AutomationScreen(ferry, back) }
+    composable<AboutRoute> { AboutScreen(back) { nav.navigate(AcknowledgementsRoute) } }
     composable<AcknowledgementsRoute> {
         AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }
     }
@@ -748,7 +772,7 @@ private fun NavGraphBuilder.screens(
         val places by ferry.places.state.collectAsStateWithLifecycle()
         val vault =
             places.vaults.firstOrNull { places.holds(it.vault, route.locationId, route.path) }
-        UnlockVaultScreen(ferry, vault, route.locationId, route.path, back) { inside ->
+        UnlockVaultScreen(ferry, vault, route.locationId, route.path, back, asksFinger = !route.byApp) { inside ->
             nav.popBackStack()
             val then = route.thenSync
             if (then == null) {

@@ -11,14 +11,16 @@ what only you know: *when I come home*, *when the camera's card is in*, *when I 
 
 | It can | It cannot |
 |---|---|
-| Run one sync, by its number | Delete, move, rename or open a file |
+| Run one sync, by its number | Delete, move, rename or replace a file |
 | Run everything that is due | Answer a question, or approve a run that waits for you |
 | Ask how the syncs are, in codes | Learn a name: of a file, a folder, a sync or a server |
-| Lock every vault | Unlock a vault, or change a setting |
+| Lock one vault, or all of them | Unlock a vault, or type its password |
+| Copy files of the phone into one of your favorite folders | Change a setting |
+| Ask you to open a favorite folder, or to unlock a vault | Do either itself |
 
 A sync started this way is a sync with nobody there. Every safety check holds: one that would delete a lot
 stops and waits for you, and so does one that waits for Wi-Fi or for power. It works while Ferry is
-closed and while App Lock is on, since nothing is shown.
+closed and while App Lock is on. What needs a screen comes up behind App Lock.
 
 ## Day one
 
@@ -36,7 +38,7 @@ another app asks for “Sync Everything Due”*.
 
 Any app on a phone can send a request to any other. So Ferry makes a key when you switch this on,
 and heeds only requests that include it. Settings › Automation › **Key** copies it. Treat it like a
-password: whoever has it can start your syncs and lock your vaults, and nothing more. **New Key**
+password: whoever has it can do what the table above allows, and nothing more. **New Key**
 makes another, and whatever used the one before is refused from then on. The key stays on this phone.
 
 A request without the right key gets no answer. Settings › Automation shows when the last request
@@ -53,6 +55,10 @@ named.
 | `com.roadwaffle.ferry.action.SYNC_DUE` | Runs every sync that is due, and those set to run when an app asks | |
 | `com.roadwaffle.ferry.action.STATUS` | Changes nothing; answers how one sync is, or all | `sync`, if only one |
 | `com.roadwaffle.ferry.action.LOCK_VAULTS` | Locks every vault | |
+| `com.roadwaffle.ferry.action.LOCK_VAULT` | Locks one vault | `vault`: its number, from Settings › Automation |
+| `com.roadwaffle.ferry.action.UNLOCK_VAULT` | Asks you to unlock one | `vault` |
+| `com.roadwaffle.ferry.action.OPEN_FOLDER` | Asks you to open a favorite folder | `favorite`: its number, from Settings › Automation |
+| `com.roadwaffle.ferry.action.SAVE` | Copies files of the phone into a favorite folder | `favorite`, and `path`: the file's full path as text, or `paths`: up to 100 of them, as a list or an array of texts |
 
 Every request needs `key`. Two more are for an answer:
 
@@ -69,6 +75,21 @@ adb shell am broadcast -p com.roadwaffle.ferry -a com.roadwaffle.ferry.action.SY
   --el sync 1 --es key "$KEY"
 ```
 
+### Asking you to open or unlock
+
+Android lets no app bring another to the front with a broadcast, so Ferry shows a notification, and
+a tap on it leads there. An app that is on the screen itself can start an **activity** with the same
+action and the same extras instead (Tasker: *Send Intent*, target *Activity*). Then Ferry opens at
+once. For a vault that is Ferry's own question for its password. No request can hold a password, and
+none opens a vault: what you do there is not told to the app that asked.
+
+### Saving files
+
+The file must be in the storage that every file manager shows, such as `/sdcard/Download/list.txt`,
+and Ferry must be allowed to use it. Ferry reads it and never changes or removes it. If the folder
+has a file of that name, Ferry asks you, as it does for any copy, and nothing is replaced before you
+answer. Only favorites that are folders can be chosen, and none inside a vault.
+
 ## The answer
 
 A broadcast with the action `com.roadwaffle.ferry.action.RESULT`, sent to the package in `reply_to`
@@ -83,8 +104,11 @@ may still delay it or never deliver it to an app that is stopped: do not build o
 | `sync` | long | The number of the sync, when one was asked for |
 | `files`, `conflicts`, `problems` | int | After `SYNC`: files copied, renamed or put in the trash; conflicts; files that could not be synced |
 | `ran`, `waiting`, `needs_approval`, `failed` | int | After `SYNC_DUE`: how many syncs went which way |
-| `vaults` | int | After `LOCK_VAULTS`: how many were open |
+| `vaults` | int | After `LOCK_VAULTS` or `LOCK_VAULT`: how many were open |
+| `files` | int | After `SAVE`: how many Ferry copies |
 | `last_run` | long | After `STATUS` of one sync: when it last ended, in milliseconds since 1970 |
+| `next_run` | long | After `STATUS` of one sync: when its schedule next asks for a run |
+| `summary` | text | The same as a sentence in the phone's language, to show or to speak. It names nothing |
 
 | `outcome` of a run | Means |
 |---|---|
@@ -92,6 +116,9 @@ may still delay it or never deliver it to an app that is stopped: do not build o
 | `nothing_to_do` | The folders were the same already, or nothing was due |
 | `waiting` | Not now: `reason` says for what. `running` means it is at work already |
 | `needs_approval` | A safety check stopped it. Open Ferry to look; no app can answer for you |
+| `shown` | After `UNLOCK_VAULT` or `OPEN_FOLDER`, sent as an activity: Ferry is on the screen |
+| `told` | After the same, sent as a broadcast: a notification leads there |
+| `taken` | After `SAVE`: the files are in Ferry's list of transfers. How the copy ends is not told |
 | `failed` | `reason` says why: `sync.unknown` for a number there is no sync for, `sync.sync_disabled` for one that is switched off, or what went wrong |
 
 `STATUS` of one sync answers with `up_to_date`, `syncing`, `due`, `overdue`, `waiting`,
@@ -99,7 +126,12 @@ may still delay it or never deliver it to an app that is stopped: do not build o
 `outcome` is `ran`, and there is one number for each of these words that fits a sync, and `syncs`
 for how many there are.
 
-An unknown action is `failed` with `request.unknown`. New codes can be added; treat one you do not
+`reason` of a request that failed can also be `vault.unknown` or `favorite.unknown` for a number there
+is nothing for, `favorite.away` for a card that is out, `files.not_found` for a file that is not
+there or not where others may see it, `files.none`, `files.too_many`, `files.not_allowed` when Ferry
+may not use the phone's files, and `notifications_off` when there was no way to tell you.
+
+An unknown action, or one without the number it needs, is `failed` with `request.unknown`. New codes can be added; treat one you do not
 know as *look in Ferry*.
 
 ## Links

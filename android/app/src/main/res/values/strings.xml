@@ -241,7 +241,6 @@
     <string name="connection_no_locations">No location is on this connection.</string>
     <string name="form_missing_address">Enter the server’s address.</string>
     <string name="form_missing_user">Enter a user name.</string>
-    <string name="form_missing_share">Name the share.</string>
     <string name="form_missing_bucket">Enter the bucket’s name.</string>
     <string name="form_missing_key">Enter the access key.</string>
     <string name="form_bad_port">The port is a number from 1 to 65535.</string>

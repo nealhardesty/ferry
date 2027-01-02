@@ -67,7 +67,7 @@ class Ferry(
     val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)
     private val secrets = KeystoreSecretStore(folders.secrets, KeystoreKey())
     val drive = DriveSignIns(core, secrets, scope, context.packageName)
-    internal val automation = Automation.on(context, core, syncs, secrets)
+    internal val automation = Automation.on(context, core, syncs, secrets, places, transfers)
 
     /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
     suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)

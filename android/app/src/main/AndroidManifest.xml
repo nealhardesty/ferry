@@ -32,6 +32,8 @@
 
     <!-- The phone's voices, and the apps that do something with selected words: Android hides both unless asked. -->
     <queries>
+        <!-- To open it where a server waits for it. -->
+        <package android:name="com.tailscale.ipn" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
@@ -134,8 +136,25 @@
                 <action android:name="com.roadwaffle.ferry.action.SYNC_DUE" />
                 <action android:name="com.roadwaffle.ferry.action.STATUS" />
                 <action android:name="com.roadwaffle.ferry.action.LOCK_VAULTS" />
+                <action android:name="com.roadwaffle.ferry.action.LOCK_VAULT" />
+                <action android:name="com.roadwaffle.ferry.action.UNLOCK_VAULT" />
+                <action android:name="com.roadwaffle.ferry.action.OPEN_FOLDER" />
+                <action android:name="com.roadwaffle.ferry.action.SAVE" />
             </intent-filter>
         </receiver>
+        <!-- The two that show a screen, for an app that is on the screen itself. The same switch and the same key. -->
+        <activity
+            android:name=".runtime.AutomationDoor"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.roadwaffle.ferry.action.UNLOCK_VAULT" />
+                <action android:name="com.roadwaffle.ferry.action.OPEN_FOLDER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <receiver
             android:name=".runtime.PluginReceiver"
             android:exported="true"

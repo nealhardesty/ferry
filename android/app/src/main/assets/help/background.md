@@ -33,7 +33,7 @@ Two things stop it until you open Ferry again.
 
 ## Starting it from another app
 
-Apps such as Tasker, MacroDroid and Automate can start your syncs: when you come home, or when you tap a tag. Switch on **Let Other Apps Start Syncs** in Settings, under **Automation**, and then choose Ferry among the plug-ins of that app. Every check of Ferry's still holds: a run that needs your answer waits for you.
+Apps such as Tasker, MacroDroid and Automate can start your syncs: when you come home, or when you tap a tag. Switch on **Let Other Apps Start Syncs** in Settings, under **Automation**, and then choose Ferry among the plug-ins of that app. They can also lock a vault, and save files of this phone to one of your favorite folders. They can ask you to open a folder or to unlock a vault: a notification leads there, and only you can do it. Every check of Ferry's still holds: a run that needs your answer waits for you.
 
 ## While it runs
 

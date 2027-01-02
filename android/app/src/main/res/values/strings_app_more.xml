@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Servers, Git and the app itself, where Android caught up with iPhone and iPad (2027-01-01). -->
+<resources>
+    <!-- Notifications (SPEC §21.4) -->
+    <string name="notice_guard_first">Its first run is ready to review. A first run never deletes.</string>
+    <string name="notice_guard_changed">The sync was changed, so it shows its changes first.</string>
+
+    <!-- What is syncing now (SPEC §16.1) -->
+    <string name="syncing_now">Syncing Now</string>
+    <string name="syncing_none">Nothing is syncing now</string>
+    <string name="syncing_all">Show All Syncs</string>
+    <string name="syncing_stop">Stop %1$s</string>
+
+    <!-- What other apps may ask (SPEC §21.2) -->
+    <string name="automation_lock_one">Lock a Vault</string>
+    <string name="automation_unlock">Unlock a Vault</string>
+    <string name="automation_unlock_body">Ferry shows a notification that leads to its own question for the password. No other app can open a vault.</string>
+    <string name="automation_open">Open a Folder</string>
+    <string name="automation_open_body">Ferry shows a notification that leads there.</string>
+    <string name="automation_save">Save Files to a Folder</string>
+    <string name="automation_save_body">Files of this phone, copied into one of your favorites. A name that is taken is asked about, and nothing is replaced by itself.</string>
+    <string name="automation_no_favorites">Folders are chosen from your favorites. There is none yet: add one from a folder’s menu.</string>
+    <string name="automation_path_title">Which file?</string>
+    <string name="automation_path">File</string>
+    <string name="automation_path_body">Its full path, such as /sdcard/Download/list.txt. In Tasker it can be a variable.</string>
+    <string name="automation_path_use">Save This File</string>
+    <string name="automation_blurb_lock">Lock Vault, number %1$d</string>
+    <string name="automation_blurb_unlock">Unlock Vault, number %1$d</string>
+    <string name="automation_blurb_open">Open Folder, number %1$d</string>
+    <string name="automation_blurb_save">Save to Folder, number %1$d</string>
+    <string name="automation_vault_numbers">Numbers of Your Vaults</string>
+    <string name="automation_favorite_numbers">Numbers of Your Favorite Folders</string>
+
+    <string name="asked_channel">Another app asks for you</string>
+    <string name="asked_vault">Unlock “%1$s”?</string>
+    <string name="asked_vault_body">Another app asked for it. Only you can unlock it, in Ferry.</string>
+    <string name="asked_folder">Open a folder in Ferry?</string>
+    <string name="asked_folder_body">Another app asked for it.</string>
+    <string name="asked_question">Ferry has a question</string>
+    <string name="asked_question_body">A copy that another app began waits for your answer. Nothing was replaced.</string>
+    <string name="asked_gone_title">This is not in Ferry any more</string>
+    <string name="asked_gone_body">The vault or the favorite folder was removed.</string>
+
+    <!-- The same answers as a sentence -->
+    <plurals name="summary_syncs">
+        <item quantity="one">%1$d sync</item>
+        <item quantity="other">%1$d syncs</item>
+    </plurals>
+    <string name="summary_part">%1$d %2$s</string>
+    <string name="summary_waiting">Waiting</string>
+    <string name="summary_overdue">Overdue, %1$s</string>
+    <string name="summary_last">Last run: %1$s.</string>
+    <string name="summary_next">Next run: %1$s.</string>
+    <string name="summary_none_due">Nothing was due.</string>
+    <plurals name="summary_ran">
+        <item quantity="one">%1$d sync ran</item>
+        <item quantity="other">%1$d syncs ran</item>
+    </plurals>
+    <plurals name="summary_waited">
+        <item quantity="one">%1$d had to wait</item>
+        <item quantity="other">%1$d had to wait</item>
+    </plurals>
+    <plurals name="summary_approval">
+        <item quantity="one">%1$d needs approval</item>
+        <item quantity="other">%1$d need approval</item>
+    </plurals>
+    <plurals name="summary_failed">
+        <item quantity="one">%1$d could not run</item>
+        <item quantity="other">%1$d could not run</item>
+    </plurals>
+    <plurals name="summary_files">
+        <item quantity="one">Synced %1$d file.</item>
+        <item quantity="other">Synced %1$d files.</item>
+    </plurals>
+    <plurals name="summary_conflicts">
+        <item quantity="one">%1$d conflict to resolve.</item>
+        <item quantity="other">%1$d conflicts to resolve.</item>
+    </plurals>
+    <string name="summary_problems">Some files could not be synced.</string>
+    <string name="summary_nothing">There was nothing to do.</string>
+    <string name="summary_running">It is at work already.</string>
+    <string name="summary_not_now">Not now: %1$s.</string>
+    <string name="summary_stopped">It stopped before changing anything. Open Ferry to review the changes.</string>
+    <string name="summary_not_done">It could not be done (%1$s).</string>
+    <string name="summary_no_vault">No vault was open.</string>
+    <plurals name="summary_locked">
+        <item quantity="one">Locked %1$d vault.</item>
+        <item quantity="other">Locked %1$d vaults.</item>
+    </plurals>
+    <string name="summary_shown">Ferry is on the screen.</string>
+    <string name="summary_told">Ferry shows a notification. Tap it to go on.</string>
+    <plurals name="summary_taken">
+        <item quantity="one">Ferry is saving %1$d file.</item>
+        <item quantity="other">Ferry is saving %1$d files.</item>
+    </plurals>
+
+    <!-- Tailscale (SPEC §8.8) -->
+    <string name="tailscale">Tailscale</string>
+    <string name="tailscale_on">Tailscale is connected</string>
+    <string name="tailscale_open">Open Tailscale</string>
+    <string name="tailscale_get">Get Tailscale</string>
+    <string name="tailscale_none">Tailscale did not open. If it is not installed, get it from the store you use, then connect it.</string>
+    <string name="tailscale_only">This server is reached through Tailscale, from any network.</string>
+    <string name="tailscale_only_off">This server is reached only through Tailscale, so nothing of it can be opened or synced until Tailscale is connected.</string>
+    <string name="tailscale_away">The home address is tried first. When it does not answer, Ferry uses the away address, over Tailscale.</string>
+    <string name="tailscale_away_off">The home address still works on your own network; away from it, this server cannot be reached until Tailscale is connected.</string>
+
+    <!-- A connection's form -->
+    <string name="form_prefix">Prefix</string>
+    <string name="form_prefix_body">Only what starts with this folder of the bucket is used. Leave it empty for all of it.</string>
+    <string name="form_bucket_in_host">Bucket name in the host name</string>
+    <string name="form_bucket_in_host_body">Amazon wants it there. Most other services want the bucket in the path.</string>
+    <string name="form_endpoint_body">Leave it empty for Amazon. For Backblaze B2, Cloudflare R2, Wasabi or MinIO, enter the address the service gives you.</string>
+    <string name="form_bad_endpoint">The endpoint is an address that starts with https://.</string>
+    <string name="form_choose_share">Choose a share above to finish.</string>
+    <string name="form_find_share">Type the share’s name above, or test to see the shares the server offers.</string>
+    <string name="form_http_title">This password would travel unencrypted</string>
+    <string name="form_http_body">The address starts with http://, so anyone on the network between here and the server can read the name and password. Use https:// if the server offers it.</string>
+    <string name="form_http_go">Go On Anyway</string>
+
+    <!-- Git -->
+    <string name="git_used_now">Used now: %1$s</string>
+
+    <!-- About, Diagnostics -->
+    <string name="about_title">About Ferry</string>
+    <string name="about_line">Files that sync by themselves.</string>
+    <string name="about_version_note">Version, build number and commit. Quote all three when reporting a problem.</string>
+    <string name="about_test">This is a test build.</string>
+    <string name="about_vaults">Ferry’s Cryptomator support is written from the published format and has not been audited. Keep a second copy of anything you cannot afford to lose.</string>
+    <string name="start_title">Last start</string>
+    <string name="start_created">Created</string>
+    <string name="start_upgraded">Upgraded from %1$d to %2$d</string>
+    <string name="start_opened">Opened</string>
+    <string name="start_interrupted">Interrupted work found</string>
+</resources>

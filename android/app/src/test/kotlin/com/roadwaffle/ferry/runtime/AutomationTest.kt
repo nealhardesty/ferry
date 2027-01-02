@@ -14,6 +14,8 @@ import uniffi.ferry_ffi.DeviceEnvironment
 import uniffi.ferry_ffi.DueRequest
 import uniffi.ferry_ffi.NetworkKind
 import uniffi.ferry_ffi.SyncTrigger
+import uniffi.ferry_ffi.VaultCipher
+import uniffi.ferry_ffi.VaultCreateRequest
 import uniffi.ferry_ffi.WakeKind
 import java.io.File
 
@@ -23,11 +25,26 @@ class AutomationTest : CoreFixture() {
     private var busy = false
     private val nobody = ReplyTo(null, null)
 
+    private val shown = mutableListOf<Destination>()
+    private val saved = mutableListOf<Pair<List<File>, String>>()
+
     private fun automation() =
-        Automation(core, syncs, MemorySecrets(), begin = { sync, _ ->
-            if (!busy) begun += sync
-            !busy
-        })
+        Automation(
+            core,
+            syncs,
+            MemorySecrets(),
+            begin = { sync, _ ->
+                if (!busy) begun += sync
+                !busy
+            },
+            places = places,
+            show = {
+                shown += it
+                Answer(Answer.TOLD)
+            },
+            save = { files, to -> saved += files to to.path },
+            roots = { listOf(storage.root) },
+        )
 
     private suspend fun synced(files: Int): Long {
         val photos = File(storage.root, "Photos").apply { mkdirs() }
@@ -140,8 +157,104 @@ class AutomationTest : CoreFixture() {
             assertTrue(File(storage.root, "Ferry/Photos/new.txt").exists())
         }
 
+    private suspend fun favorite(
+        location: Long,
+        path: String,
+    ): Long {
+        core.addFavourite(location, path)
+        return places.state
+            .first { state -> state.favourites.any { it.locationId == location && it.path == path } }
+            .favourites
+            .first { it.locationId == location && it.path == path }
+            .id
+    }
+
+    @Test
+    fun `files go to a favorite folder, and only such as every file manager shows`() =
+        runBlocking<Unit> {
+            File(storage.root, "Sent").mkdirs()
+            val list = File(storage.root, "list.txt").apply { writeText("a") }
+            val to = favorite(places.phone().id, "Sent")
+            val one = automation()
+            val save = { paths: List<String> -> Ask.Save(to, paths) }
+            assertNull(one.take(save(listOf(list.path)), one.key(), nobody))
+            one.allow(true)
+            val key = one.key()
+
+            suspend fun refused(
+                why: String,
+                ask: Ask,
+            ) = assertEquals(Answer(Answer.FAILED, why), one.take(ask, key, nobody))
+            val secret = File(temporary.newFolder("own"), "secret").apply { writeText("s") }
+            val link = File(storage.root, "link")
+            java.nio.file.Files
+                .createSymbolicLink(link.toPath(), secret.toPath())
+            val climbing = "${storage.root.path}/Sent/../../own/secret"
+            for (wrong in listOf(
+                secret.path,
+                link.path,
+                climbing,
+                "list.txt",
+                "${storage.root.path}/Sent",
+                "/nothing",
+            )) {
+                refused("files.not_found", save(listOf(list.path, wrong)))
+            }
+            refused("files.none", save(emptyList()))
+            refused("files.too_many", save(List(MOST_FILES + 1) { "$it" }))
+            refused("favorite.unknown", Ask.Save(to + 9, listOf(list.path)))
+            assertTrue(saved.isEmpty())
+            assertEquals(
+                Answer(Answer.TAKEN, null, mapOf("files" to 1)),
+                one.take(save(listOf(list.path)), key, nobody),
+            )
+            assertEquals(listOf(listOf(list) to "Sent"), saved)
+            assertEquals("a", list.readText())
+        }
+
+    @Test
+    fun `a vault is locked by its number, and never unlocked`() =
+        runBlocking<Unit> {
+            File(storage.root, "Safe").mkdirs()
+            val made =
+                core.createVault(
+                    VaultCreateRequest(
+                        places.phone().id,
+                        "Safe",
+                        "a made-up one",
+                        VaultCipher.AES_GCM,
+                        false,
+                        false,
+                        null,
+                    ),
+                )
+            val inside = made.vault.locationId
+            // The core keeps no favorite inside a vault, and if one were there, no app could use it.
+            assertTrue(runCatching { core.addFavourite(checkNotNull(inside), "Letters") }.isFailure)
+            val one = automation()
+            one.allow(true)
+            val key = one.key()
+            val id = made.vault.id
+            assertEquals(Answer(Answer.NOTHING), one.take(Ask.UnlockVault(id), key, nobody))
+            assertEquals(Answer(Answer.RAN, null, mapOf("vaults" to 1)), one.take(Ask.LockVault(id), key, nobody))
+            assertEquals(Answer(Answer.NOTHING), one.take(Ask.LockVault(id), key, nobody))
+            assertEquals(Answer(Answer.TOLD), one.take(Ask.UnlockVault(id), key, nobody))
+            assertEquals(listOf<Destination>(Destination.Vault(id, byApp = true)), shown)
+            assertFalse(core.vaults().single().unlocked)
+            assertEquals(Answer(Answer.FAILED, "vault.unknown"), one.take(Ask.LockVault(id + 5), key, nobody))
+            // What is in a vault is no business of another app, not even as a number.
+            places.reload()
+            assertTrue(
+                places.state.value.askable
+                    .isEmpty(),
+            )
+        }
+
     @Test
     fun `only what is written down can be asked`() {
+        assertEquals(Ask.LockVault(2), Ask.of(Ask.LOCK_VAULT, null, vault = 2))
+        assertNull(Ask.of(Ask.UNLOCK_VAULT, 2))
+        assertNull(Ask.of(Ask.SAVE, null, paths = listOf("/a")))
         assertEquals(Ask.Sync(3), Ask.of(Ask.SYNC, 3))
         assertNull(Ask.of(Ask.SYNC, null))
         assertEquals(Ask.Status(null), Ask.of(Ask.STATUS, null))

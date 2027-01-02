@@ -9,12 +9,12 @@ Ferry notifies you when a sync that ran by itself needs you. A sync you started 
 | Ferry tells you | Its button |
 |---|---|
 | A scheduled sync is overdue | **Sync Now** runs it without opening Ferry |
-| A sync needs approval. Nothing was changed | **Review Changes** |
+| A sync needs approval: its first run is ready to review, the sync was changed, or it would delete a lot. Nothing was changed | **Review Changes** |
 | A sync has conflicts to resolve | **Look at Them** |
-| A sync could not run, or finished with problems | |
-| A server or an account needs you to sign in again | |
-| A sync is waiting for a locked vault | |
-| A git repository could not sync | |
+| A sync could not run, or finished with problems | **Open** |
+| A server or an account needs you to sign in again | **Open** |
+| A sync is waiting for a locked vault | **Unlock** |
+| A git repository needs attention: both sides changed the same files, or it could not sync | **Open** |
 
 Tap a notification, and Ferry opens where you can do something about it.
 
