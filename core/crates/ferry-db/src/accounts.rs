@@ -615,6 +615,25 @@ mod tests {
             ("NAS", ConnectionState::Unreachable, 70)
         );
 
+        // What is there at that moment is what the change is given.
+        let same = db
+            .change_connection(c.id, 80, |now| {
+                assert_eq!(now.name, "NAS");
+                None
+            })
+            .unwrap();
+        assert_eq!(same, c, "nothing was written");
+        let changed = db
+            .change_connection(c.id, 90, |now| {
+                let mut spec = now.spec.clone();
+                spec.settings["files"] = "sftp".into();
+                Some(spec)
+            })
+            .unwrap();
+        assert_eq!(changed.settings["files"], "sftp");
+        assert_eq!((changed.name.as_str(), changed.updated_at), ("NAS", 90));
+        assert_eq!(db.connection(c.id).unwrap(), changed);
+
         db.create_connection(&ConnectionSpec::new(ConnectionKind::S3, "archive"), 6)
             .unwrap();
         let names: Vec<_> = db
