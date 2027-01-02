@@ -517,6 +517,7 @@ fn a_lock_of_a_fetch_that_was_cut_off_goes() {
 /// deletes it in between: `a` is so long that there is time for that.
 #[test]
 fn a_file_that_changes_under_a_look_is_looked_at_again() {
+    type Look = fn(&Repo) -> crate::error::Result<bool>;
     let acts: [fn(&Path); 2] = [
         |file| fs::write(file, "").unwrap(),
         |file| fs::remove_file(file).unwrap(),
@@ -526,7 +527,7 @@ fn a_file_that_changes_under_a_look_is_looked_at_again() {
         let root = dir.path();
         let long = fs::File::create(root.join("a")).unwrap();
         long.set_len(100_000_000).unwrap();
-        let looks: [fn(&Repo) -> Result<bool, crate::Error>; 4] = [
+        let looks: [Look; 4] = [
             |repo| Ok(repo.raw_status()?.iter().any(|(path, _)| path == "b")),
             |repo| Ok(repo.changes()?.iter().any(|change| change.path == "b")),
             |repo| Ok(repo.marks("")?.iter().any(|(name, _)| name == "b")),
