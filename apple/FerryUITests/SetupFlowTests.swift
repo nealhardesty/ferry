@@ -208,12 +208,14 @@ final class SetupFlowTests: FlowTestCase {
         // whole sheet away (2026-12-28). A short drag, held at its end,
         // only scrolls.
         let window = app.windows.firstMatch
-        let password = element(app, "connection.smb.password")
-        for _ in 0..<5 where placed(password) == nil {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(
-                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
-                withVelocity: .default, thenHoldForDuration: 0.3)
+        func scrollUp(to wanted: XCUIElement) {
+            for _ in 0..<5 where placed(wanted) == nil {
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(
+                    forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                    withVelocity: .default, thenHoldForDuration: 0.3)
+            }
         }
+        scrollUp(to: element(app, "connection.smb.password"))
         let field = reach(app, "connection.smb.password")
         tapStill(field)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "right-password")
@@ -225,6 +227,8 @@ final class SetupFlowTests: FlowTestCase {
         reach(app, "connection.smb.shares").tap()
         button(app, "One Share").tap()
         reach(app, "connection.smb.share.home").tap()
+        // Above the shares, and sometimes out of sight by now.
+        scrollUp(to: element(app, "connection.report.ok"))
         _ = reach(app, "connection.report.ok")
         keep(app, "Test passed")
         let save = wait(app, "connection.form.save")
