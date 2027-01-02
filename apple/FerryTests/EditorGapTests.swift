@@ -214,14 +214,10 @@ struct EditorDraftTests {
         #expect(again.draftIsFromOlderFile)
     }
 
-    /// The connection now leads to another server, where a file of the same
+    /// The location now leads to another folder, where a file of the same
     /// name has the same size and time.
-    private func leadElsewhere(_ core: PreviewCore, _ location: Int64) {
-        core.setup.change { state in
-            for index in state.locations.indices where state.locations[index].id == location {
-                state.locations[index].placeNumber += 1
-            }
-        }
+    private func leadElsewhere(_ core: PreviewCore, _ location: Int64) async throws {
+        _ = try await core.updateLocationBookmark(id: location, bookmark: nil, path: "/another")
     }
 
     private func content(_ core: PreviewCore) -> Data? {
@@ -236,7 +232,7 @@ struct EditorDraftTests {
         let model = try await open(core, 1, "Shopping.txt", drafts: drafts)
         let there = content(core)
         model.text += "Wicks\n"
-        leadElsewhere(core, 1)
+        try await leadElsewhere(core, 1)
         #expect(await model.save() == false)
         #expect(model.saveState == .changedUnderneath)
         #expect(content(core) == there)
@@ -254,7 +250,7 @@ struct EditorDraftTests {
         let first = try await open(core, 1, "Shopping.txt", drafts: drafts)
         first.text += "Wicks\n"
         first.keepDraftNow()
-        leadElsewhere(core, 1)
+        try await leadElsewhere(core, 1)
 
         // As the real core opens a file of a server: as a working copy, of
         // the file that is there now.

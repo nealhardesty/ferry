@@ -231,11 +231,7 @@ struct ShareInboxTests {
         var draft = try ShareInbox.begin(in: container)
         try draft.add(data: Data("mine".utf8), named: "Mine.txt")
         _ = try ShareInbox.seal(draft, destination: offered.destination, in: container)
-        core.setup.change { state in
-            for index in state.locations.indices where state.locations[index].id == first.id {
-                state.locations[index].placeNumber += 1
-            }
-        }
+        _ = try await core.updateLocationBookmark(id: first.id, bookmark: nil, path: "/another")
 
         #expect(await ShareInboxFiler.fileDecided(core: core, container: container) == 0)
         await model.collect(locations: try await core.locations())
