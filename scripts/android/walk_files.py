@@ -257,7 +257,7 @@ def pages() -> None:
     see("<b>raw</b>", part=True)
     picture("04-markdown")
     tap("Source")
-    see("# Harbor notes")
+    see("# Harbor notes", part=True)  # the editor is one long text
     walk.go_back()
     walk.adb("logcat", "-c")
     tap("b.html")

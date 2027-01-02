@@ -496,12 +496,14 @@ def files_in_browse() -> None:
         return [text for _, text in sorted(rows) if text in ("one.txt", "two.txt")]
 
     press(top_button("More"))
+    see("Select")  # open, before a swipe that would close a menu still opening
     reach("Name")  # by name already: it turns round, behind the menu
     shell("input swipe 800 1900 800 900 400")  # the menu is longer than the screen
     see("Folders First")
     go_back()
     wait("the names the other way round", lambda: order() == ["two.txt", "one.txt"])
     press(top_button("More"))
+    see("Select")  # open, before a swipe that would close a menu still opening
     reach("Name")
     go_back()
     wait("the names in order", lambda: order() == ["one.txt", "two.txt"])
