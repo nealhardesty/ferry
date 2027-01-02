@@ -162,6 +162,9 @@ pub enum Reason {
     /// device reports that Tailscale is not connected (SPEC §8.8). Said
     /// at once, without trying: the answer would be a timeout.
     TailscaleOff,
+    /// `Unreachable`: a device folder that came from a backup and has to
+    /// be picked on this device first (SPEC §13).
+    FolderNotPicked,
     /// `Unsupported`: the top of a connection to all of a server's shares
     /// holds shares and nothing else (SPEC §8.11). A share cannot be made,
     /// renamed or deleted there, and a file cannot be put there: folders
@@ -213,6 +216,7 @@ impl Reason {
             Self::Injected => "injected",
             Self::UntrustedCertificate => "untrusted_certificate",
             Self::TailscaleOff => "tailscale_off",
+            Self::FolderNotPicked => "folder_not_picked",
             Self::ShareLevel => "share_level",
             Self::SharesNotListed => "shares_not_listed",
             Self::HostKeyUnknown => "host_key_unknown",
@@ -710,6 +714,7 @@ mod tests {
             Reason::UntrustedCertificate,
             Reason::Damaged,
             Reason::TailscaleOff,
+            Reason::FolderNotPicked,
             Reason::Name(NameViolation::ForbiddenCharacter),
             Reason::Name(NameViolation::ControlCharacter),
             Reason::Name(NameViolation::TrailingDot),
