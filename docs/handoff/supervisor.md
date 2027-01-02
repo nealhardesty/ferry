@@ -11,7 +11,7 @@ releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `
 | TestFlight | **0.13.0 (907)**, VALID, uploaded 2027-01-01, built from `6a18d7ac`. Before it 0.12.0 (789), from `408d4d1` |
 | Never upload | `Ferry-0.11.0-701.ipa`: an older state |
 | `master` | 0.13.0 (907) as shipped, merged with the PC's 0.13.0 for Android. Nothing under `core/` or `apple/` differs from `6a18d7ac` |
-| Android | **0.13.0**, `apk-v0.13.0`: made on the PC, see `two-machines.md`. It has no screens for SSH yet |
+| Android | **0.13.0 (911)** is published, `apk-v0.13.0` from `1bba519`; **0.12.0 (798)**, `apk-v0.12.0` from `12eae24`, is before it. 0.9.0 to 0.12.0 kept the name of a vault's folder on the phone, which 0.13.0 mends and removes. It has no screens for SSH yet |
 | The daemon | Branch `daemon`, not on `master`: steps 1 and 2 done, step 3 built and its last checks owed, step 4 (the screen) not begun |
 | CI | On `157f555` the second iOS group failed in `restless` and `forgotten`, the two tests below. No whole green run of both iOS groups since |
 
