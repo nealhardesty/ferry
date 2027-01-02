@@ -28,6 +28,7 @@ TABLET = ("2560x1600", 320)  # 1280 by 800
 HOME = "/sdcard/Ferry"
 DIVIDER = "Divider between the panes"
 TUNE = [0, 0, 0]  # where tune.wav is, and the foot of the first pane's title
+PLAY = [0, 0]  # the button of its player
 
 
 def size(to: tuple[str, int]) -> None:
@@ -187,9 +188,15 @@ def players() -> int:
 
 def both_play() -> None:
     enter(0, "song.wav")
+    x, y = middle(there(0, "Play"))
+    if players():
+        raise Stopped("it makes a sound before it is asked to")
+    shell(f"input tap {x} {y}")
     wait("one sound to play", lambda: players() == 1)
-    # By where it was: a screen that plays is not described.
+    # By where they were: a screen that plays is not described.
     shell(f"input tap {TUNE[0]} {TUNE[1]}")
+    time.sleep(4)
+    shell(f"input tap {PLAY[0]} {PLAY[1]}")
     wait("both to play at once", lambda: players() == 2)
     picture("04-two-sounds")
     shell("input keyevent BACK")
@@ -203,6 +210,10 @@ def both_play() -> None:
 def before_playing() -> None:
     x, y = middle(there(1, "tune.wav"))
     TUNE[:] = [x, y, box(there(0, "Left"))[3]]
+    shell(f"input tap {x} {y}")
+    PLAY[:] = middle(there(1, "Play"))
+    shell("input keyevent BACK")
+    there(1, "tune.wav")
 
 
 def copy_and_move() -> None:
