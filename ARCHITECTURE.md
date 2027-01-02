@@ -1123,7 +1123,7 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 | Workflow | Runs on | Jobs |
 |---|---|---|
 | `ci.yml` | Every pull request and every push to the main branch | Repository on Linux: `make lint` without the Rust parts. Core on Linux: `make core-lint core-test core-deny core-audit core-doc`. Android on Linux: `make android-build android-test android-lint`. iOS on the `xcode-27` runner image with Xcode 27.3 selected: `make ios-build ios-test ios-lint`, then `make ios-build DEVICE=generic` |
-| `release.yml` | A pushed tag starting with `v` | `make check`; then `make android-release android-verify`, the attestation step and `make github-release`; and `make ios-release` |
+| `release.yml` | A pushed tag starting with `v` | `make check`; then `make android-release android-verify`, the attestation step and `make github-release`; `make ios-release`; and, once `RELEASE_CLI` is set (§12.5), `make cli-package` on a Mac and on Linux |
 | `nightly.yml` | Every night | `make core-audit`; `make test-scenarios` with a fresh seed; `make stores-up test-stores`. A failure opens an issue with the seed |
 | `testflight-refresh.yml` | Every 60 days | Rebuilds the latest tag with a new build number and runs `make ios-release` |
 
@@ -1149,7 +1149,7 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 
 ### 12.5 Packages of the command-line tool
 
-What they are is SPEC §28.15. `mk/package.mk` and `scripts/cli/` make and try them; **no workflow does yet**, and no target publishes.
+What they are is SPEC §28.15. `mk/package.mk` and `scripts/cli/` make and try them, and no target publishes. **The jobs of `release.yml` are written, switched off and have never run** (below).
 
 | Target | Does |
 |---|---|
@@ -1162,7 +1162,7 @@ What they are is SPEC §28.15. `mk/package.mk` and `scripts/cli/` make and try t
 - **Mac:** both processors on one Mac, for macOS 13. It needs `rustup target add x86_64-apple-darwin`.
 - **No path of the computer it was built on** is in a program; the check looks for it.
 
-To publish, a release needs two jobs that run `make cli-package ONLY=…`, one on a Mac and one on Linux, then `make cli-package-sums` with all four, and the files of `dist/cli` among the release's. The formula goes into a repository `homebrew-ferry`. The Mac's certificate would be one more secret (§12.4).
+**In a release:** `cli-mac` and `cli-linux` run `make cli-package ONLY=…` and attest what they made; `github-release` gets all four, runs `make cli-package-sums`, and `scripts/release.sh github` adds the files of `dist/cli` to the release's, all or none, after checking them against their checksums and the version. Both jobs run only when the repository's variable `RELEASE_CLI` is `true`; it is not set, so a tag publishes no package. With the first release that has them, the words "not available yet" leave `README.md` and `docs/guides/command-line.md`, and the formula goes into a repository `homebrew-ferry`, by hand. The Mac's certificate would be one more secret (§12.4).
 
 ---
 

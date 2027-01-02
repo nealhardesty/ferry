@@ -63,6 +63,18 @@ cmd_github() {
     for f in "dist/ferry-$version.apk" "dist/ferry-$version.apk.sha256"; do
         [ -f "$f" ] && assets+=("$f")
     done
+    # The command-line tool: all of it or nothing, as the install script and
+    # the formula name every package. The checksums are written last.
+    if [ -f dist/cli/ferry-checksums.txt ]; then
+        for f in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
+            f="dist/cli/ferry-$f.tar.gz"
+            [ -f "$f" ] || die "$f is missing. make cli-package makes it."
+            assets+=("$f")
+        done
+        (cd dist/cli && shasum -a 256 -c ferry-checksums.txt) || die "the packages are not those of their checksums. Run make cli-package-sums."
+        grep -q "version \"$version\"" dist/cli/ferry.rb || die "dist/cli is not of version $version. Run make cli-package."
+        assets+=(dist/cli/ferry-checksums.txt dist/cli/install.sh dist/cli/ferry.rb)
+    fi
     if [ "${#assets[@]}" -eq 0 ]; then
         note "No release assets in dist/: this release carries source and notes only."
     fi

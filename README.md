@@ -113,7 +113,7 @@ There is no finished release yet. What exists are builds for testing.
 |---|---|---|---|
 | iPhone and iPad (iOS 27 or later) | TestFlight | Version 0.2.0 | Test builds are on TestFlight for internal testers, who are members of the developer team. There is no public link |
 | Android 12 or later | A signed APK on [GitHub Releases](https://github.com/nealhardesty/ferry/releases) | Version 0.6.0 | A first test build, `apk-v0.6.0`. It syncs only while it is open, and has been run in an emulator only, not on a real phone |
-| Mac and Linux | The `ferry` command-line tool, built from source | Version 0.1.0 | `make cli-build`, then `core/target/debug/ferry help`. `make cli-install` installs it |
+| Mac (macOS 13 or later), Linux, and Windows through WSL2 | The [`ferry` command](docs/guides/command-line.md): syncs by itself, with a screen in the terminal to set it up | No release yet | The downloads are not available yet. Until they are, build it from source: `make cli-install` |
 
 The Android APK is signed with one release key. This is its certificate's SHA-256 fingerprint, so anyone can check a download:
 

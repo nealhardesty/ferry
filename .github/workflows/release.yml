@@ -129,11 +129,75 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
 
+  # The packages of the command-line tool (ARCHITECTURE §12.5). Not available
+  # yet: both jobs are off until the repository's variable RELEASE_CLI is
+  # "true", so a tag publishes none of them before somebody decides it.
+  cli-mac:
+    name: Packages for Mac
+    needs: [plan, check]
+    if: vars.RELEASE_CLI == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The build number is the commit count (SPEC §24.2).
+          fetch-depth: 0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,git-cliff
+      - run: make setup-core
+      # The other processor of the two that the packages are for.
+      - run: rustup target add x86_64-apple-darwin
+      - run: make cli-package ONLY="macos-arm64 macos-x86_64"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/cli/*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-mac-dist
+          path: dist/cli/*.tar.gz
+          if-no-files-found: error
+
+  cli-linux:
+    name: Packages for Linux
+    needs: [plan, check]
+    if: vars.RELEASE_CLI == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The build number is the commit count (SPEC §24.2).
+          fetch-depth: 0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,git-cliff
+      - run: make setup-core
+      - run: make cli-package ONLY="linux-arm64 linux-x86_64"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/cli/*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-linux-dist
+          path: dist/cli/*.tar.gz
+          if-no-files-found: error
+
   github-release:
     name: GitHub Release
-    needs: [check, android]
-    # Runs when the checks passed and the APK job passed or did not exist yet.
-    if: always() && needs.check.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped')
+    needs: [check, android, cli-mac, cli-linux]
+    # Runs when the checks passed and each of the other jobs passed or was
+    # not to run.
+    if: always() && needs.check.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -149,6 +213,15 @@ jobs:
         with:
           name: android-dist
           path: dist/
+      - if: needs.cli-mac.result == 'success' && needs.cli-linux.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*-dist
+          path: dist/cli/
+          merge-multiple: true
+      # The checksums, the install script and the Homebrew formula.
+      - if: needs.cli-mac.result == 'success' && needs.cli-linux.result == 'success'
+        run: make cli-package-sums
       - run: make github-release
         env:
           GH_TOKEN: ${{ github.token }}
