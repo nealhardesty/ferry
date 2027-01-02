@@ -1,7 +1,7 @@
-# Handoff: the daemon (steps 1 to 3 of ROADMAP §4.4)
+# Handoff: the daemon and its screen (steps 1 to 4 of ROADMAP §4.4)
 
-What it does is SPEC §28.2 to §28.4, §28.6 and §28.8, how it is built ARCHITECTURE §15.1 to §15.5 and
-§15.8. This is what
+What it does is SPEC §28.2 to §28.4, §28.6 and §28.8 to §28.10, how it is built ARCHITECTURE §15.1 to
+§15.5, §15.8 and §15.9. This is what
 somebody who goes on with it needs besides.
 
 ## What exists
@@ -24,12 +24,29 @@ somebody who goes on with it needs besides.
 | What differs by system: the watcher, power, Wi-Fi, Tailscale | `ferry-daemon/src/system.rs` |
 | Reported paths, pauses, `why`, in the core | `ferry-ffi/src/by_itself.rs`, `ferry-engine/src/engine/one_path.rs` |
 | `ferry status`, `why`, `pause`, `resume` | `ferry-cli/src/cmd/{status,why,pause,resume}.rs` |
+| The screen: behaviour, forms, drawing | `ferry-tui/src/{app,form,view}.rs`; `link.rs` talks to the daemon |
+| What the screen needs of the program around it | `ferry-cli/src/screen.rs` |
+| Lines typed into the setup file, for the forms | `ferry config set`: `ferry-cli/src/cmd/config.rs`, `ferry-config/src/{typed,write}.rs` |
 
 ## Running and testing it
 
+On Linux and in WSL2 it needs a C compiler, `pkg-config` and Rust by `rustup` (`rust-toolchain.toml`
+says which); in WSL2 keep the checkout in the Linux home folder, not under `/mnt/c`. Then, from the
+top of the checkout, without touching a setup of your own:
+
+```
+cargo build --manifest-path core/Cargo.toml -p ferry-cli     # core/target/debug/ferry
+mkdir -p /tmp/f/home && cd /tmp/f/home
+export HOME=/tmp/f/home FERRY_DATA_DIR=/tmp/f/data FERRY_SECRETS=file
+<checkout>/core/target/debug/ferry                           # the screen; it offers to start the daemon
+<checkout>/core/target/debug/ferry daemon stop               # afterwards
+```
+
+The commands for every day, and the tests:
+
 ```
 ferry daemon start | status | log --follow | stop
-make daemon-test       # the four crates: units, every command both ways, the daemon as processes
+make daemon-test       # the five crates: units, every command both ways, the daemon as processes
 ```
 
 - `tests/through_daemon.rs` runs `cli.rs` and `repo.rs` a second time with a daemon. A test that
@@ -47,13 +64,22 @@ A second user cannot be had in a test. By hand, in a Linux container on 2027-01-
 and the socket opened to everybody, another user's connection and root's were both closed without a
 word and noted in the log; root could not start a daemon (status 6).
 
-## For the screen (step 4)
+## The screen (step 4)
 
-`ferry_wire::connect(socket, version)`, then `Connection::watch()` and `Watching::next()`: each
-answer is the whole `State`. `SyncState` has the standing, the last and next run, the progress of a
-run, and `needs`: what needs a person, in words, with the command for it. It also has `paused`, and
-`folders`: what to say about a folder that is not watched. Connections, vaults,
-repositories and history are not in it yet, and `browse` is not built: both belong to step 4.
+To try it without touching anything of yours: `mkdir -p /tmp/f/home; HOME=/tmp/f/home
+FERRY_DATA_DIR=/tmp/f/data FERRY_SECRETS=file ferry`, and `ferry daemon stop` with the same
+variables afterwards.
+
+- `ferry-tui/tests/pictures.rs` presses keys and compares whole screens at 80×24 and 200×60 with the
+  files in `tests/pictures/`. After a wanted change, `FERRY_PICTURES=write` writes them anew: look at
+  the difference before it is committed.
+- `ferry-cli/tests/screen.rs` opens the built program in a real terminal, made by the system's `script`,
+  and compares the forms with what the setup file means.
+- A new action is one line in `App::own_actions`; a new setting is one field in `form.rs`.
+- The SSH form has room for how the terminal connects (automatic, mosh, tmux, plain), once the setup
+  file has a key for it: one field with `.only(&["ssh"])` among the options of `connection_fields()`.
+- The place for taking a setup over from elsewhere (`ferry config import`) is the first page,
+  `view.rs`, and the Settings tab. Neither has it yet.
 
 ## Unfinished, on purpose
 
@@ -65,7 +91,7 @@ repositories and history are not in it yet, and `browse` is not built: both belo
   file's `unlock = "stored"` keeps the password and does not set the second, and a vault opened by hand
   locks when the last command ends and no sync runs (both step 6). Otherwise a sync with a vault waits,
   and `ferry status` says which command to give.
-- **Step 3 has not run on Linux yet**: neither its tests nor the cost of an idle daemon there.
+- **Nothing of it has run in WSL2 yet**, and the screen not on Linux either.
 - `/mnt/c` in WSL2 is known by its kind of drive (`9p`), which is tested from a list of mounts and not
   yet in WSL2. The same goes for network drives: none was mounted in a test.
 - The Wi-Fi name cannot be read on a Mac by a program without the permission for it. A sync with
@@ -125,3 +151,12 @@ of which are the wait for quiet. The disk was taken out by force: one failed run
 a minute of its return one run, and nothing was deleted. To a local WebDAV server the test asks for
 under ten seconds. Real sleep, a real network drive and a full Linux watch limit were not tried; tests
 use stand-ins for them.
+
+Again on the merge with 0.13.0, the same folders: on the Mac 0.01 s of processor time in two minutes,
+19 MB resident. In a Linux container (arm64, a development build without debug information): 0.05 s in
+two minutes, 46 MB resident. **A release build there: 27 MB**, 17 of them the program itself, with 10
+threads; two arenas for glibc's allocator instead of its usual number save nothing. A
+new file was in the other folder after 5.5 s. The first run of 400 files
+used to be followed by one more that found nothing to do: more than 400 names told at once were taken
+as "anything may have changed". It is 20,000 now. To build it there with 7 GB of memory, two jobs and
+`CARGO_PROFILE_DEV_DEBUG=0` are needed, or the linker is killed.

@@ -2971,20 +2971,21 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry account list\|add\|remove` | Signed-in accounts |
 | `ferry location add\|list\|show\|probe\|usage\|rename\|remove` | Locations: a device folder, or a folder on a connection |
 | `ferry vault create\|add\|list\|info\|detect\|unlock\|lock\|set\|remove\|notices` | Cryptomator vaults: create one in a location, add one that exists, and manage them |
-| `ferry ls`, `stat`, `cat`, `put`, `get`, `cp`, `mkdir`, `mv`, `rm` | Files in any location, a vault's inside included |
+| `ferry` | Opens the screen (§28.9). With no terminal: help, and status 2 |
+| `ferry ls`, `stat`, `cat`, `put`, `get`, `cp`, `mkdir`, `mv`, `rm` | Files in any location, a vault's inside included. `ls` and `mkdir` also take a folder that is no location: `~/folder`, `/folder`, `CONNECTION:folder` |
 | `ferry import` | Files and folders from this machine into a folder, as one transfer (§9.1); `--clash skip\|replace\|keep-both` |
 | `ferry save` | Standard input saved as a file of any size, with nothing written to this machine's disk (§9.3). With `--since`, `--size` or `--tag` it is refused (7) if the file has changed since it was read, or with `--keep-both` saved beside it |
 | `ferry errors` | The stable error codes with words for each, or the words for one (ARCHITECTURE §5.1.1) |
 | `ferry play-url` | Serves one file on 127.0.0.1 for a media player, until interrupted |
 | `ferry settings list\|get\|set\|reset` | Settings |
-| `ferry sync add\|list\|show\|set\|plan\|run\|approve\|status\|history\|conflicts\|resolve\|trash\|exclude\|include\|reset\|remove\|due` | Syncs: make one between locations (a vault's name is a location), see its plan with the reason for each item, run it, approve a run a guard stopped, and look at what it did |
+| `ferry sync add\|list\|show\|set\|plan\|run\|stop\|approve\|status\|history\|conflicts\|resolve\|trash\|exclude\|include\|reset\|remove\|due` | Syncs: make one between locations (a vault's name is a location), see its plan with the reason for each item, run it, approve a run a guard stopped, and look at what it did |
 | `ferry due list\|run\|notices` | `list`: the status of every sync (§5.8) and what a background sync would run. `run` does what the app does when the system wakes it (§15.4): runs what is due, longest overdue first, until `--deadline <seconds>`, and prints what ran, what waits and why, and when to look again. `notices` prints, once, what the app would have notified about (§21.4). The device's state is stated with `--network wifi\|cellular\|wired\|other\|offline`, `--wifi <name>`, `--battery`, `--low-power` and `--tailscale <address>`; with none, the device is on power and on Wi-Fi. `--opened`, `--automation` and `--background` choose the kind of wake, and `--sync <sync>` names one sync |
 | `ferry diff` | Two text files, or with `--conflict <number>` a conflict's two versions, line by line (§6.22). Status 0 when they are the same, 24 when they differ or were not compared |
 | `ferry completions bash\|zsh\|fish` | A completion script |
 | `ferry status` | What needs somebody, each with its command, what waits, and whether the daemon runs (§28.8). `--short`, `--watch`, `--all` |
 | `ferry why <file>` | By which sync a file is synced and what was last done with it, or which rule leaves it out (§28.9) |
 | `ferry pause [<sync>] [for <time>]`, `ferry resume [<sync>]` | Hold all syncs, or one, and let them go on (§28.6) |
-| `ferry config path\|show\|check\|apply\|restore` | The setup file (§28.4): where it is, what it says, what is wrong with it, and using it |
+| `ferry config path\|show\|check\|set\|apply\|restore` | The setup file (§28.4): where it is, what it says, what is wrong with it, and using it. `set <connection\|location\|sync> <name> <key>=<value> …` writes lines into an entry or makes a new one, and uses it; `<key>=` takes a line out. `--check` only shows the lines and what is wrong with them, and `--new` refuses a name that is taken. The other folders that a sync gets by it are made if they are not there; a first folder that is not there is not, and the sync waits. An entry that only waits is taken out of the file by `ferry sync remove` and its like |
 | `ferry secrets list\|ask` | Where passwords and keys are kept, which are missing, and giving them (§28.5) |
 | `ferry connection trust <connection>` | For a computer over SSH: says the fingerprint of its key, and accepts it with `--host-key` (§28.11) |
 | `ferry daemon run\|start\|stop\|restart\|status\|log` | The process that carries out the others, when one runs (§28.3) |
@@ -3384,7 +3385,7 @@ Decided by the owner on 2027-01-01 (D-21). On a Mac, on Linux and in Windows thr
 
 There is no desktop app with windows. Previews, media, a PDF reader and a file manager are left to what the computer already has.
 
-**Built so far:** the lock and the daemon that carries out commands (§28.2 and §28.3, without `install`), the setup file with `ferry config` and `ferry secrets` (§28.4, as far as it says), and syncs that run by themselves, with `ferry pause`, `ferry status` and `ferry why` (§28.6, §28.8 and the end of §28.9). `ferry` alone in a terminal still prints help. Repositories do not run by themselves yet (§28.7). A vault opens by itself for a run only after `ferry vault unlock <vault> --keep --unattended`: `unlock = "stored"` in the setup file does not do that yet, and with `"ask"` a vault does not stay unlocked between commands as §28.5 says (ROADMAP §4.4, step 6). Nothing else in this section is built. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
+**Built so far:** the lock and the daemon that carries out commands (§28.2 and §28.3, without `install`), the setup file with `ferry config` and `ferry secrets` (§28.4, as far as it says), and syncs that run by themselves, with `ferry pause`, `ferry status` and `ferry why` (§28.6, §28.8 and the end of §28.9), and the screen (§28.9, §28.10), which says at its end what it lacks. Repositories do not run by themselves yet (§28.7). A vault opens by itself for a run only after `ferry vault unlock <vault> --keep --unattended`: `unlock = "stored"` in the setup file does not do that yet, and with `"ask"` a vault does not stay unlocked between commands as §28.5 says (ROADMAP §4.4, step 6). Nothing else in this section is built. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
 
 ### 28.1 What it is for
 
@@ -3455,7 +3456,7 @@ It never runs as root. Asked to, it refuses, and says why: files would belong to
 
 **A new version.** A command that finds a daemon of another version does nothing, says so, and on a terminal offers to restart it and then goes on. Without a terminal, or with `--json`, the status is 12 and the code `cli.daemon.other-version`. Runs under way end as with `stop`. `ferry daemon stop`, `restart` and `status` work with a daemon of any version.
 
-**What it costs when idle** is a target to measure, not a promise: under 40 MB of memory, and no work at all between events beyond one look at the clock a minute.
+**What it costs when idle** is a target to measure, not a promise: under 40 MB of memory, and no work at all between events beyond one look at the clock a minute. Measured on 2027-01-01 with one sync of 400 files: 27 MB for a release build on Linux (arm64), and a few hundredths of a second of processor time in two minutes.
 
 ### 28.4 The setup file
 
@@ -3624,7 +3625,7 @@ Calm, and readable at 80 by 24. It is a view of the daemon: closing it stops not
 
 **Rules for it:**
 
-- **Each action says its command.** The list of commands and the foot of every form show what would be typed in a shell, and `y` copies it. Whoever sets up one sync on the screen can script the next ten.
+- **Each action says its command.** The list of commands and the foot of every form show what would be typed in a shell, and Ctrl-Y copies it (letters are typed there). It reaches the clipboard of the person's own terminal, over SSH too, where that allows it (OSC 52). Whoever sets up one sync on the screen can script the next ten.
 - **A form is one page**, with the defaults filled in, checked while it is typed in, and with the exact lines that it will put in the setup file shown on request. Adding a connection tries it at once.
 - **A folder is chosen by looking**, on this computer, in any connection, in any unlocked vault; a new one can be made there. That is the one place where files are browsed.
 - **Preview is the centre of trust.** It lists what would be copied, replaced and deleted, in which folder, largest first, and Approve is on that page.
@@ -3636,6 +3637,10 @@ Calm, and readable at 80 by 24. It is a view of the daemon: closing it stops not
 **When it opens**, the line under the tabs says what happened since it was last looked at: "Since yesterday 18:04: 31 runs, 412 files, 1 needs you".
 
 **`ferry why <file>`**, and Why? on the screen, answer the question every sync program leaves open: is this file synced, by which sync, what was last done with it and when; or, if not, which rule in which line of which file leaves it out. The file is given as a path of this computer or as `<location>:<path>`, and need not be there any more.
+
+**What is in the setup file and waits** is on the screen too, before the others, with the reason, and can be edited, tried again or removed.
+
+**What the screen does not do yet.** It installs no service (step 5), takes over no setup from another computer but by using a `ferry.toml` that is there, and edits no `when` of a repository, because none runs by itself (step 6). A connection cannot get another name, here or by a command. In Activity, a run is stopped from its sync. The places of this computer, the connections and the vaults are at the top of every choice of a folder; hidden folders are listed with the others.
 
 ### 28.10 The first five minutes
 
