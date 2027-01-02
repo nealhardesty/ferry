@@ -281,7 +281,7 @@ pub(crate) fn utc_offset_minutes() -> Option<i32> {
 /// A folder to look into ([`App::folder`]).
 pub(crate) enum Folder {
     /// In a location.
-    In(Target),
+    In(Box<Target>),
     /// In none: of the connection with this number, or of this computer.
     Outside(Option<i64>, String),
 }
@@ -951,7 +951,9 @@ impl App {
                 }
             }
         }
-        self.target(text).await.map(Folder::In)
+        self.target(text)
+            .await
+            .map(|target| Folder::In(Box::new(target)))
     }
 
     /// Makes a folder and its parents, wherever it is. Nothing happens when
@@ -959,8 +961,8 @@ impl App {
     pub(crate) async fn make_folder(&self, text: &str) -> Result<(), Failure> {
         let core = self.core().await?;
         match self.folder(text).await? {
-            Folder::In(Target { path, .. }) | Folder::Outside(Some(_), path) if path.is_empty() => {
-            }
+            Folder::In(target) if target.path.is_empty() => {}
+            Folder::Outside(Some(_), path) if path.is_empty() => {}
             Folder::In(target) => {
                 core.create_folder(target.location.id, target.path).await?;
             }

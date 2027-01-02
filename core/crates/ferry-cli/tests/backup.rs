@@ -2,7 +2,7 @@
 //! and a computer (SPEC §13, SPEC §28.4): what stands in `ferry.toml` comes
 //! too, nothing starts by itself, and no secret is where nobody asked for it.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 mod common;
 mod git;

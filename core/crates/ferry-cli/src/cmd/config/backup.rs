@@ -407,12 +407,14 @@ fn brought(done: &Brought) -> String {
 
 /// What was chosen: keys of the backup's items, and entries of the carried
 /// file.
+type Chosen = (Vec<String>, Vec<Extra>);
+
 fn chosen(
     args: &Args,
     contents: &BackupContents,
     carried: &Carried,
     extras: &[Extra],
-) -> Result<Option<(Vec<String>, Vec<Extra>)>, Failure> {
+) -> Result<Option<Chosen>, Failure> {
     if args.has("yes") {
         let items = contents.items.iter().filter(|item| item.suggested);
         let extras = extras.iter().filter(|extra| extra.suggested);

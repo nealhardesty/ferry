@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::app::{App, Folder, Target};
+use crate::app::{App, Folder};
 use crate::args::Args;
 use crate::fail::Failure;
 use crate::{Command, action};
@@ -25,10 +25,14 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let folder = app.folder(&args.next("<location>:<path>")?).await?;
     args.done()?;
     let core = app.core().await?;
+    let whole = match &folder {
+        Folder::In(target) => target.path.is_empty(),
+        Folder::Outside(connection, path) => connection.is_some() && path.is_empty(),
+    };
+    if whole {
+        return Err(Failure::usage("which folder? <location>:<path>"));
+    }
     match folder {
-        Folder::In(Target { path, .. }) | Folder::Outside(Some(_), path) if path.is_empty() => {
-            return Err(Failure::usage("which folder? <location>:<path>"));
-        }
         Folder::In(target) => {
             let made = core.create_folder(target.location.id, target.path).await?;
             app.out.result(&made, |_| String::new());
