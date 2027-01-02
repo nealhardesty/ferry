@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui
 
 import com.roadwaffle.ferry.ui.common.sway
+import com.roadwaffle.ferry.ui.transfers.arrived
 import com.roadwaffle.ferry.ui.wide.Key
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -70,6 +71,15 @@ class TouchesTest {
         assertEquals(emptyList<Long>(), TransferNews.of(running, running).begun.map { it.id })
         assertEquals(listOf(1L), TransferNews.of(running, done).ended.map { it.id })
         assertEquals(emptyList<Long>(), TransferNews.of(done, done).ended.map { it.id })
+    }
+
+    @Test
+    fun `what failed is not counted among what arrived`() {
+        val three = job(1, TransferState.FAILED).copy(filesDone = 3u)
+        assertEquals(1uL, three.arrived(2u))
+        assertEquals("a folder's own failure counts no file", 0uL, three.arrived(9u))
+        assertEquals("Ferry was closed since", null, three.arrived(null))
+        assertEquals(3uL, job(1, TransferState.DONE).copy(filesDone = 3u).arrived(null))
     }
 
     @Test

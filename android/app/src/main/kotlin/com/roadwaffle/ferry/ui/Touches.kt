@@ -193,13 +193,13 @@ internal fun Endings(ferry: Ferry) {
                 begins[job.id] =
                     launch {
                         delay(SHORT_MS)
-                        say(job.title(context))
+                        say(job.title(context, ferry.places.state.value))
                     }
             }
             news?.ended?.forEach { job ->
                 begins.remove(job.id)?.cancel()
                 feel(Felt.of(job.state))
-                say(job.ending(context))
+                say(job.ending(context, ferry.places.state.value))
             }
         }
     }

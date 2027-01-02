@@ -63,6 +63,7 @@ import com.roadwaffle.ferry.ui.SettingsRoute
 import com.roadwaffle.ferry.ui.TransfersRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.EmptyState
+import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import androidx.compose.ui.layout.Layout as Measured
 import androidx.navigation.compose.composable as screen
 
@@ -154,6 +155,7 @@ fun Layout(
                     ) { Stack(it, BrowseRoute, screens) }
                     if (immersed) return@Column
                     if (plan.sidebar == SidebarPlace.CLOSED) {
+                        TransferStrip(ferry, Modifier.navigationBarsPadding()) { shell.task.navigate(TransfersRoute) }
                         StatusStrip(ferry, StripStyle.PILL, Modifier.navigationBarsPadding())
                     } else if (plan.sidebar == SidebarPlace.NONE) {
                         tabs?.invoke()
@@ -285,7 +287,8 @@ private fun Beginning(
                 if (shell.isBeginning(area) || !places.loaded || !syncs.loaded) return@LaunchedEffect
                 val first = !begun
                 begun = true
-                if (!now.on<BrowseRoute>() || (!plan.wide && !(first && shell.two))) return@LaunchedEffect
+                // A phone opens where it was left too, with Browse behind it, and goes nowhere by itself after that.
+                if (!now.on<BrowseRoute>() || (!plan.wide && !first)) return@LaunchedEffect
                 if (Destination.pending.value != null) return@LaunchedEffect
                 val there = syncs.syncs.map { it.sync.id }.toSet()
                 val to =

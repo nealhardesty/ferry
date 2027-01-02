@@ -10,7 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import uniffi.ferry_ffi.FerryException
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 
 /** Pages that were taken out of a PDF go through the core, and never over a file (SPEC §22.10). */
 class TakenPagesTest : CoreFixture() {
@@ -23,10 +25,50 @@ class TakenPagesTest : CoreFixture() {
             val folder = File(storage.root, "Books").apply { mkdirs() }
             val book = File(folder, "Book.pdf").apply { writeBytes(MadePdf.pages(3).table()) }
             PdfFile.open(book, null)!!.use { file ->
-                taken.save(file, listOf(2, 0), places.phone().id, "Books", "Book p3.pdf")
+                taken.save(file, listOf(2, 0), places.phone().id, "Books", "Book p3.pdf", isPrivate = false)
             }
             PdfFile.open(File(folder, "Book p3.pdf"), null)!!.use { assertEquals(2, it.count) }
             assertTrue(cache.list().orEmpty().isEmpty())
+        }
+
+    @Test
+    fun `those of a vault are never a file on the way, neither saved nor printed`() =
+        runBlocking {
+            val taken = TakenPages(core, cache, scope)
+            val book = File(storage.root, "Book.pdf").apply { writeBytes(MadePdf.pages(3).table()) }
+            val printed = ByteArrayOutputStream()
+            PdfFile.open(book, null)!!.use { file ->
+                taken.save(file, listOf(2, 0), places.phone().id, "", "Book p3.pdf", isPrivate = true)
+                val made = taken.make(file, listOf(1), isPrivate = true)
+                made.writeTo(printed)
+                made.close()
+                try {
+                    made.writeTo(printed)
+                    fail("it was kept")
+                } catch (_: IOException) {
+                    // It is gone with the keys.
+                }
+            }
+            assertFalse("the folder for such files was not even made", cache.exists())
+            PdfFile.open(File(storage.root, "Book p3.pdf"), null)!!.use { assertEquals(2, it.count) }
+            val paper = File(storage.root, "paper.pdf").apply { writeBytes(printed.toByteArray()) }
+            PdfFile.open(paper, null)!!.use { assertEquals(1, it.count) }
+        }
+
+    @Test
+    fun `in a vault too a name that is taken is refused`() =
+        runBlocking {
+            val taken = TakenPages(core, cache, scope)
+            val there = File(storage.root, "a.pdf").apply { writeText("mine") }
+            val book = File(storage.root, "Book.pdf").apply { writeBytes(MadePdf.pages(1).table()) }
+            PdfFile.open(book, null)!!.use { file ->
+                try {
+                    taken.save(file, listOf(0), places.phone().id, "", "a.pdf", isPrivate = true)
+                    fail("it was written over")
+                } catch (_: FerryException.Conflict) {
+                    assertArrayEquals("mine".toByteArray(), there.readBytes())
+                }
+            }
         }
 
     @Test
@@ -37,7 +79,7 @@ class TakenPagesTest : CoreFixture() {
             val book = File(storage.root, "Book.pdf").apply { writeBytes(MadePdf.pages(1).table()) }
             PdfFile.open(book, null)!!.use { file ->
                 try {
-                    taken.save(file, listOf(0), places.phone().id, "", "a.pdf")
+                    taken.save(file, listOf(0), places.phone().id, "", "a.pdf", isPrivate = false)
                     fail("it was written over")
                 } catch (refused: FerryException.Conflict) {
                     assertEquals("files.exists", refused.detail().code)

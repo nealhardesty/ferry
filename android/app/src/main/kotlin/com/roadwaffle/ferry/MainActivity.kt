@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
         if (shared.isEmpty()) return
         runtime.scope.launch {
             val file = (shared.singleOrNull() as? Shared.Stream)?.uri
-            if (!DriveClientInbox.takeFile(applicationContext, file)) Inbox.pending.value = shared
+            if (!DriveClientInbox.takeFile(applicationContext, file)) Inbox.receive(applicationContext, shared)
         }
     }
 
@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
         (runtime.state.value as? CoreState.Ready)?.ferry?.vaults?.returned()
         // Locked, the lock's own screen opens it once that is there.
         lock?.returned()
+        Inbox.putOff.value = false
         if (lock?.state?.value?.open != false) Curtain.open()
         lifecycleScope.launch {
             val ferry = ferry()

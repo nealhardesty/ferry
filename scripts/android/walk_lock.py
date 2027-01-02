@@ -168,10 +168,10 @@ def starts_locked() -> None:
     walk.launch()
     dismissed()
     see("Ferry is locked")
-    hidden("Browse")
+    hidden("secret-name.txt")
     tap("Unlock")
     screen_lock()
-    see("Browse")
+    see("secret-name.txt")  # where it was left
 
 
 def later() -> None:
@@ -253,7 +253,7 @@ def waits() -> None:
     time.sleep(60)
     see("That is not the PIN.", part=True) if shown("That is not the PIN.") else see("Enter your PIN.")
     enter(PIN)
-    see("Browse")
+    see("secret-name.txt")
 
 
 def pin_changes() -> None:

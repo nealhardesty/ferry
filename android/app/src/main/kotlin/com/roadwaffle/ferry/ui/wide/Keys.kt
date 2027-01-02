@@ -23,6 +23,7 @@ enum class Key(
     RECENTS(KeyEvent.KEYCODE_3, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON, R.string.nav_recents),
     SEARCH(KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON, R.string.search),
     NEW_FOLDER(KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, R.string.folder_new),
+    PASTE(KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON, R.string.paste),
     SYNC(KeyEvent.KEYCODE_R, KeyEvent.META_CTRL_ON, R.string.sync_now),
     TRANSFERS(KeyEvent.KEYCODE_T, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, R.string.shortcut_transfers),
     REFRESH(KeyEvent.KEYCODE_R, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON, R.string.refresh),

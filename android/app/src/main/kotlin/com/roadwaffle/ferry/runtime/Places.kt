@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Environment
 import android.telephony.TelephonyManager
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.words.parentPath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -149,6 +150,13 @@ data class PlacesState(
         return above.isNotEmpty() && above.none { it.kind == LocationKind.VAULT || it.vaultId != null }
     }
 
+    /** Whether a folder of this place can be opened: it is there, its card is in, and no vault around it is locked. */
+    fun canOpen(id: Long): Boolean {
+        val around = generateSequence(location(id)) { it.parentLocationId?.let(::location) }.take(all.size + 1).toList()
+        return around.isNotEmpty() && id !in away &&
+            vaults.none { vault -> !vault.unlocked && around.any { it.id == vault.vault.locationId } }
+    }
+
     /** How a location is named everywhere: "NAS", "NAS › Photos/2026". */
     fun name(
         id: Long,
@@ -159,6 +167,26 @@ data class PlacesState(
         val parent = known.firstOrNull { it.id == location.parentLocationId }?.name ?: removed
         val folder = location.folder
         return if (folder.isEmpty()) parent else "$parent › $folder"
+    }
+
+    /** A folder with the place it is in: "NAS › Photos/2026". */
+    fun describe(
+        id: Long,
+        path: String,
+    ): String = if (path.isEmpty()) name(id) else "${name(id)} › $path"
+
+    /** Where a folder is, for the line under its name: "NAS › Photos". */
+    fun above(
+        id: Long,
+        path: String,
+    ): String = describe(id, parentPath(path))
+
+    /** Whether its files are on this device, also as the encrypted ones of a vault kept here. */
+    fun isHere(id: Long): Boolean {
+        val location = location(id) ?: return false
+        if (location.kind == LocationKind.DEVICE) return true
+        val vault = vaults.firstOrNull { it.vault.locationId == id || it.vault.id == location.vaultId } ?: return false
+        return location(vault.vault.storageLocationId)?.kind == LocationKind.DEVICE
     }
 
     /** S3 has no folders of its own: one is there once something is in it (SPEC §8). */

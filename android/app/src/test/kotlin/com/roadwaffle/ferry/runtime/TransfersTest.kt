@@ -127,6 +127,135 @@ class TransfersTest : CoreFixture() {
             withTimeout(10.seconds) { while (given.exists()) kotlinx.coroutines.delay(20) }
         }
 
+    /** One that stands at its question, as a long copy would be under way. */
+    private suspend fun asked(): TransfersState {
+        val phone = places.phone().id
+        file("From/a.txt", "new")
+        file("To/a.txt", "old")
+        transfers.copy(Selection(phone, listOf("From/a.txt")), phone, "To")
+        return withTimeout(60.seconds) { transfers.state.first { it.question != null } }
+    }
+
+    @Test
+    fun `one that is paused can be canceled, and then taken out of the list`() =
+        runBlocking {
+            val id = asked().active.single().id
+            transfers.pause(id)
+            val paused =
+                withTimeout(60.seconds) { transfers.state.first { it.jobs.single().state == TransferState.PAUSED } }
+            assertEquals("it is not over", 1, paused.open.size)
+            transfers.stop(id)
+            val over = over().jobs.single()
+            assertEquals(TransferState.CANCELLED, over.state)
+            transfers.remove(over)
+            assertTrue(
+                transfers.state.value.jobs
+                    .isEmpty(),
+            )
+            assertEquals("old", File(storage.root, "To/a.txt").readText())
+            assertEquals(null, transfers.problem.value)
+        }
+
+    @Test
+    fun `a question can wait, and is asked again`() =
+        runBlocking {
+            val question = asked().question!!
+            transfers.putOff(question)
+            assertEquals(setOf(question.key), transfers.later.value)
+            assertEquals(
+                "it still needs its answer",
+                question.key,
+                transfers.state.value.question
+                    ?.key,
+            )
+            transfers.askAgain(question)
+            assertTrue(transfers.later.value.isEmpty())
+            transfers.answer(question, ClashChoice.SKIP, forAll = false)
+            over()
+            assertEquals("old", File(storage.root, "To/a.txt").readText())
+        }
+
+    @Test
+    fun `what could not be copied is listed with its reason`() =
+        runBlocking {
+            val phone = places.phone().id
+            file("From/a.txt", "a")
+            transfers.copy(Selection(phone, listOf("From/gone.txt")), phone, "From")
+            val job = over().jobs.single()
+            val failures = transfers.report(job.id)!!.failures
+            assertEquals(listOf("From/gone.txt"), failures.map { it.path })
+        }
+
+    @Test
+    fun `what cannot be done to a transfer is said, and a delete that was not begun is not done`() =
+        runBlocking {
+            transfers.reload()
+            transfers.pause(4711)
+            assertTrue(transfers.problem.value != null)
+            transfers.problemSeen()
+            assertFalse(transfers.delete(Selection(4711, listOf("a.txt"))))
+            assertTrue(transfers.problem.value != null)
+        }
+
+    @Test
+    fun `what is under way for a moment is not announced, and what lasts is`() =
+        runBlocking<Unit> {
+            asked()
+            assertFalse(transfers.showing.value)
+            withTimeout(10.seconds) { transfers.showing.first { it } }
+            transfers.stop(
+                transfers.state.value.active
+                    .single()
+                    .id,
+            )
+            withTimeout(10.seconds) { transfers.showing.first { !it } }
+        }
+
+    @Test
+    fun `what another app gave waits for a place through a restart, and what was cut off does not`() =
+        runBlocking {
+            val waiting = File(inbox, "wait-one/photo.jpg").apply { parentFile!!.mkdirs() }.apply { writeText("x") }
+            val half = File(inbox, "wait-two/film.mp4").apply { parentFile!!.mkdirs() }.apply { writeText("x") }
+            File(half.parentFile, ".unfinished").createNewFile()
+            val old = File(inbox, "done/old.txt").apply { parentFile!!.mkdirs() }.apply { writeText("x") }
+            transfers.reload()
+            withTimeout(10.seconds) { while (old.exists()) kotlinx.coroutines.delay(20) }
+            assertTrue(waiting.exists())
+            assertFalse(half.exists())
+            val parcel = Inbox.pending.value.single { it.folder == waiting.parentFile }
+            // A place that is not there: it waits on.
+            assertTrue(runCatching { Inbox.send(parcel) { error("no") } }.isFailure)
+            assertTrue(waiting.exists() && parcel in Inbox.pending.value)
+
+            val phone = places.phone().id
+            File(storage.root, "To").mkdirs()
+            Inbox.send(parcel) { transfers.bringIn(it, phone, "To") }
+            over()
+            assertEquals("x", File(storage.root, "To/photo.jpg").readText())
+            assertFalse(parcel in Inbox.pending.value)
+        }
+
+    @Test
+    fun `a search looks in the folder or everywhere, and for hidden files where they are shown`() =
+        runBlocking {
+            val phone = places.phone().id
+            file("Trips/beach.jpg", "x")
+            file("beach.txt", "x")
+            file("Trips/.beach", "x")
+            val model = SearchModel(core, phone, "Trips", includeHidden = true)
+            model.setQuery("beach")
+
+            suspend fun found(count: Int) =
+                withTimeout(60.seconds) { model.state.first { !it.searching && it.found.size == count } }
+                    .found
+                    .map { it.path }
+                    .toSet()
+            assertEquals(setOf("Trips/beach.jpg", "Trips/.beach"), found(2))
+            model.setEverywhere(true)
+            assertEquals(setOf("Trips/beach.jpg", "Trips/.beach", "beach.txt"), found(3))
+            assertEquals("beach", model.state.value.query)
+        }
+
     @Test
     fun `a search finds names at any depth`() =
         runBlocking {

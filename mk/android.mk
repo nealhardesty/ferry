@@ -74,6 +74,14 @@ android-walk-syncs-more: ## The preview, Don't Sync This, Unlock and Sync, vault
 android-drive-walk: ## Google Drive on a fresh install in an emulator, against a stand-in for Google (DEVICE=<serial> FORM=unfolded APK=<debug file>)
 	@DEVICE="$(DEVICE)" FORM="$(FORM)" $(ANDROID_SH)/app.sh drive-walk $(APK)
 
+.PHONY: android-walk-files-more
+android-walk-files-more: ## Names, paste, search, swipes, Favorites, destinations, sharing in and Transfers, on a fresh install in an emulator (DEVICE=<serial> APK=<file> ONLY=<steps>)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh files-more-walk $(APK)
+
+.PHONY: android-walk-files-far
+android-walk-files-far: ## Transfers over a network that fails, in from other apps, vaults, films, right to left and wide, in an emulator; needs `make stores-up` (DEVICE=<serial> APK=<file> ONLY=<steps>)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh files-far-walk $(APK)
+
 .PHONY: android-walk-help
 android-walk-help: ## Help in an emulator: every page, its search, its links, dark, large and wide (DEVICE=<serial> APK=<file> ONLY=<steps>; uninstalls Ferry there)
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh help-walk $(APK)

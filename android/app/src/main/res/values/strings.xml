@@ -763,10 +763,10 @@
         <item quantity="other">%1$d items</item>
     </plurals>
     <string name="notice_copying">Copying files</string>
-    <string name="transfers_title">Copies and Moves</string>
-    <string name="transfers_clear">Clear</string>
-    <string name="transfers_none">Nothing is being copied</string>
-    <string name="transfers_none_body">What you copy, move or delete is listed here.</string>
+    <string name="transfers_title">Transfers</string>
+    <string name="transfers_clear">Clear Finished</string>
+    <string name="transfers_none">No Transfers</string>
+    <string name="transfers_none_body">Copies, moves and other long transfers show here while they run, and after.</string>
     <string name="transfers_go_on">Continue</string>
     <!-- In "Copying files": what goes in or out of a vault is not named. -->
     <string name="transfer_files">files</string>
@@ -781,7 +781,6 @@
     <string name="transfer_deleting">Deleting %1$s</string>
     <string name="transfer_deleted">Deleted %1$s</string>
     <string name="transfer_queued">Waiting for its turn</string>
-    <string name="transfer_interrupted">Not finished. Continue goes on from where it stopped.</string>
     <string name="clash_title">“%1$s” is already there</string>
     <string name="clash_there">There now: %1$s</string>
     <string name="clash_new">New: %1$s</string>

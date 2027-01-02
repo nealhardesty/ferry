@@ -61,6 +61,10 @@ class VaultsTest : CoreFixture() {
             assertNull(model.state.value.missing())
             val inside = model.made(phone)
             assertEquals("the password is not kept in the form", "", model.state.value.password)
+            places.reload()
+            assertTrue("what is pasted into it is added, not uploaded", places.state.value.isHere(inside))
+            assertTrue(places.state.value.isHere(phone))
+            assertFalse("a place that is gone", places.state.value.isHere(-1))
             core.createFolder(inside, "Taxes")
             assertEquals(listOf("Taxes"), list(inside).map { it.name })
 

@@ -792,6 +792,7 @@ def in_a_vault() -> None:
     open_("")
     walk.button_of("book.pdf", "More")
     tap("Copy To…")
+    walk.all_places()
     walk.reach("Safe")
     tap("Copy Here")
     wait("the copy in the vault", lambda: shell("find /sdcard/Ferry/Safe/d -name '*.c9r' ! -name dirid.c9r -type f").strip())

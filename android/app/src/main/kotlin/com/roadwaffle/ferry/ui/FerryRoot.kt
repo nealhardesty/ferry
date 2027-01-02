@@ -122,6 +122,7 @@ import com.roadwaffle.ferry.ui.syncs.SyncsScreen
 import com.roadwaffle.ferry.ui.syncs.TrashScreen
 import com.roadwaffle.ferry.ui.syncs.vaultOpener
 import com.roadwaffle.ferry.ui.transfers.TransferQuestions
+import com.roadwaffle.ferry.ui.transfers.TransferScreen
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.AddVaultScreen
@@ -241,6 +242,10 @@ import uniffi.ferry_ffi.ItemPlace
 
 @Serializable data object TransfersRoute
 
+@Serializable data class TransferRoute(
+    val id: Long,
+)
+
 @Serializable data object NewVaultRoute
 
 @Serializable data object AddVaultRoute
@@ -289,6 +294,7 @@ internal fun viewing(
 @Serializable data class SearchRoute(
     val locationId: Long,
     val path: String,
+    val showHidden: Boolean = false,
 )
 
 /** One of the lists that hang from a sync. */
@@ -525,8 +531,7 @@ private fun FolderStrips(
     ferry: Ferry,
     shell: Shell,
 ) {
-    val copies by ferry.transfers.state.collectAsStateWithLifecycle()
-    if (copies.active.isEmpty()) TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
+    TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
     StatusStrip(ferry, StripStyle.FOLDER)
 }
 
@@ -608,7 +613,7 @@ private fun NavGraphBuilder.screens(
             onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
             onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
             onMirror = { path -> nav.navigate(NewSyncRoute(route.locationId, path, mirror = true)) },
-            onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
+            onSearch = { hidden -> nav.navigate(SearchRoute(route.locationId, route.path, hidden)) },
             onView = { location, path -> nav.navigate(viewing(location, path)) },
             onUnlock = { then -> nav.navigate(UnlockVaultRoute(route.locationId, route.path, then)) },
             onSyncScreen = { nav.navigate(SyncRoute(it)) },
@@ -836,13 +841,17 @@ private fun NavGraphBuilder.screens(
             }
         }
     }
-    composable<TransfersRoute> { TransfersScreen(ferry, back) }
+    composable<TransfersRoute> { TransfersScreen(ferry, back) { nav.navigate(TransferRoute(it)) } }
+    composable<TransferRoute> { entry ->
+        TransferScreen(ferry, entry.toRoute<TransferRoute>().id) { nav.close(entry) }
+    }
     composable<SearchRoute> { entry ->
         val route = entry.toRoute<SearchRoute>()
         SearchScreen(
             ferry,
             route.locationId,
             route.path,
+            route.showHidden,
             back,
             onFolder = { nav.navigate(FolderRoute(route.locationId, it)) },
             onView = { location, path -> nav.navigate(viewing(location, path)) },

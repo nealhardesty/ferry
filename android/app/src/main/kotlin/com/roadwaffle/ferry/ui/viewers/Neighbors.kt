@@ -4,6 +4,7 @@ import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.drive.withContent
 import com.roadwaffle.ferry.words.isCancelled
+import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.parentPath
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.ferry_ffi.BrowseItem
@@ -36,34 +37,64 @@ suspend fun Ferry.around(
     locationId: Long,
     path: String,
 ): List<String> {
-    val found =
-        withTimeoutOrNull(PATIENCE_MS) {
-            try {
-                val items = mutableListOf<BrowseItem>()
-                var offset: UInt? = 0u
-                while (offset != null) {
-                    val page =
-                        core.browse(
-                            BrowseRequest(
-                                locationId = locationId,
-                                path = parentPath(path),
-                                sort = null,
-                                showHidden = null,
-                                mode = BrowseMode.CACHE_ONLY,
-                                offset = offset,
-                                limit = PAGE,
-                            ),
-                        )
-                    items += page.items
-                    offset = page.nextOffset
-                }
-                places.state.value.withContent(items)
-            } catch (error: Exception) {
-                if (error.isCancelled()) throw error
-                null
-            }
-        }
+    val found = withTimeoutOrNull(PATIENCE_MS) { places.state.value.withContent(listed(locationId, parentPath(path))) }
     return showable(found.orEmpty(), path)
+}
+
+/** Everything of a folder as it was last listed; nothing when it never was. */
+private suspend fun Ferry.listed(
+    locationId: Long,
+    folder: String,
+): List<BrowseItem> =
+    try {
+        val items = mutableListOf<BrowseItem>()
+        var offset: UInt? = 0u
+        while (offset != null) {
+            val page =
+                core.browse(
+                    BrowseRequest(
+                        locationId = locationId,
+                        path = folder,
+                        sort = null,
+                        showHidden = null,
+                        mode = BrowseMode.CACHE_ONLY,
+                        offset = offset,
+                        limit = PAGE,
+                    ),
+                )
+            items += page.items
+            offset = page.nextOffset
+        }
+        items
+    } catch (error: Exception) {
+        if (error.isCancelled()) throw error
+        emptyList()
+    }
+
+/** What a folder says of one thing in it. A file that no list has is looked up where it is. */
+internal suspend fun Ferry.itemAt(
+    locationId: Long,
+    path: String,
+): BrowseItem {
+    listed(locationId, parentPath(path)).firstOrNull { it.path == path }?.let { return it }
+    val file = core.stat(locationId, path)
+    val name = lastName(path)
+    return BrowseItem(
+        locationId = locationId,
+        path = path,
+        name = name,
+        kind = ItemKind.FILE,
+        size = file.size,
+        modifiedMs = file.modifiedMs,
+        version = file.version,
+        storeId = file.storeId,
+        hidden = file.hidden,
+        readOnly = file.readOnly,
+        extension = name.substringAfterLast('.', ""),
+        mark = null,
+        source = null,
+        isDamaged = file.damaged,
+    )
 }
 
 private const val PAGE = 1000u

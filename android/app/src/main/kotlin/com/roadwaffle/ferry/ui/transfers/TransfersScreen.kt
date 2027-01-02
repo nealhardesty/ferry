@@ -1,6 +1,5 @@
 package com.roadwaffle.ferry.ui.transfers
 
-import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,14 +8,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,52 +29,60 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.runtime.TransfersState
 import com.roadwaffle.ferry.runtime.isActive
+import com.roadwaffle.ferry.runtime.isOver
+import com.roadwaffle.ferry.ui.browse.Removable
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
+import com.roadwaffle.ferry.ui.common.Note
+import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
-import com.roadwaffle.ferry.ui.wide.AwayFromFold
 import com.roadwaffle.ferry.ui.wide.readable
-import com.roadwaffle.ferry.words.bytes
-import com.roadwaffle.ferry.words.date
-import com.roadwaffle.ferry.words.failure
-import com.roadwaffle.ferry.words.lastName
-import uniffi.ferry_ffi.BrowseItem
-import uniffi.ferry_ffi.ClashChoice
-import uniffi.ferry_ffi.ClashQuestion
-import uniffi.ferry_ffi.MobileDataQuestion
-import uniffi.ferry_ffi.TransferKind
 import uniffi.ferry_ffi.TransferRecord
 import uniffi.ferry_ffi.TransferState
 import com.roadwaffle.ferry.ui.common.Row as ListRow
 
-/** Copies, moves and deletes: what is under way and what is over. */
+/** Copies, moves and deletes: what is under way and what is over (SPEC §16.2). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransfersScreen(
     ferry: Ferry,
     onBack: () -> Unit,
+    onOpen: (Long) -> Unit,
 ) {
     val state by ferry.transfers.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+
+    /** What would take the only copy of something another app gave Ferry: asked about first. */
+    var drops by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
     LaunchedEffect(state.jobs) { ferry.transfers.see() }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(stringResource(R.string.transfers_title)) },
             navigationIcon = { BackButton(onBack) },
             actions = {
-                if (state.jobs.any { !it.isActive }) {
-                    TextButton(ferry.transfers::clear) { Text(stringResource(R.string.transfers_clear)) }
+                if (state.over.isNotEmpty()) {
+                    TextButton({
+                        if (state.over.any(ferry.transfers::holdsFiles)) {
+                            drops = R.string.transfers_clear_title to ferry.transfers::clear
+                        } else {
+                            ferry.transfers.clear()
+                        }
+                    }) { Text(stringResource(R.string.transfers_clear)) }
                 }
             },
         )
@@ -89,11 +96,56 @@ fun TransfersScreen(
                 Modifier.padding(padding),
             )
         }
-        LazyColumn(Modifier.padding(padding).testTag("transfers"), contentPadding = readable()) {
-            items(state.jobs, key = { it.id }) { job ->
-                Column {
+        List(ferry, state, onOpen, Modifier.padding(padding)) { job ->
+            if (ferry.transfers.holdsFiles(job)) {
+                drops = R.string.transfers_remove_title to { ferry.transfers.remove(job) }
+            } else {
+                ferry.transfers.remove(job)
+            }
+        }
+    }
+    drops?.let { (title, work) ->
+        ConfirmDialog(
+            stringResource(title),
+            stringResource(R.string.transfers_drops),
+            stringResource(R.string.remove),
+            destructive = true,
+            onDismiss = { drops = null },
+        ) { work() }
+    }
+}
+
+@Composable
+private fun List(
+    ferry: Ferry,
+    state: TransfersState,
+    onOpen: (Long) -> Unit,
+    modifier: Modifier,
+    onRemove: (TransferRecord) -> Unit,
+) {
+    val context = LocalContext.current
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    LazyColumn(modifier.testTag("transfers"), contentPadding = readable()) {
+        if (state.open.isNotEmpty()) item(key = "open") { SectionTitle(R.string.transfers_active) }
+        items(state.open, key = { it.id }) { job ->
+            Column(Modifier.animateItem()) {
+                ListRow(
+                    title = job.title(context, places),
+                    icon = job.icon(),
+                    detail = job.detail(context, places),
+                    onClick = { onOpen(job.id) },
+                    trailing = { Work(ferry, job) },
+                )
+                Foot(ferry, job)
+            }
+        }
+        if (state.open.size > AT_ONCE) item(key = "two") { Note(stringResource(R.string.transfers_two)) }
+        if (state.over.isNotEmpty()) item(key = "over") { SectionTitle(R.string.transfers_over) }
+        items(state.over, key = { it.id }) { job ->
+            Removable(R.string.transfers_remove, onFolder = null, onRemove = { onRemove(job) }) { onMenu ->
+                Surface {
                     ListRow(
-                        title = job.title(context),
+                        title = job.title(context, places),
                         icon = job.icon(),
                         tint =
                             if (job.state == TransferState.FAILED) {
@@ -101,77 +153,144 @@ fun TransfersScreen(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                        detail = job.detail(context),
-                        trailing = {
-                            when {
-                                job.isActive -> {
-                                    SymbolButton(R.drawable.ic_stop, R.string.stop) { ferry.transfers.stop(job.id) }
-                                }
-
-                                job.canResume -> {
-                                    SymbolButton(R.drawable.ic_refresh, R.string.transfers_go_on) {
-                                        ferry.transfers.goOn(job.id)
-                                    }
-                                }
-                            }
-                        },
+                        detail = job.detail(context, places),
+                        onLongClick = onMenu,
+                        onClick = { onOpen(job.id) },
                     )
-                    if (job.isActive) Progress(job, Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp))
                 }
             }
         }
     }
 }
 
+/** How many jobs the core works at (SPEC §9.2). */
+private const val AT_ONCE = 2
+
+/** Pause or Resume, and Cancel. What is copied already stays, so neither asks. */
 @Composable
-private fun Progress(
+private fun Work(
+    ferry: Ferry,
     job: TransferRecord,
-    modifier: Modifier = Modifier,
+) = Row {
+    if (job.isActive) {
+        SymbolButton(R.drawable.ic_pause, R.string.transfers_pause) { ferry.transfers.pause(job.id) }
+    } else if (job.goesOn) {
+        SymbolButton(R.drawable.ic_play_arrow, R.string.transfers_resume) { ferry.transfers.goOn(job.id) }
+    }
+    SymbolButton(R.drawable.ic_close, R.string.cancel) { ferry.transfers.stop(job.id) }
+}
+
+/** What a job that is not over has under its name: its question, or how far it is. */
+@Composable
+private fun Foot(
+    ferry: Ferry,
+    job: TransferRecord,
 ) {
-    val total = job.bytesTotal
-    if (total == null || total == 0uL) {
-        LinearProgressIndicator(modifier.fillMaxWidth())
+    val question = job.question
+    val modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp)
+    if (question != null) {
+        OutlinedButton({ ferry.transfers.askAgain(question) }, modifier.testTag("transfer-answer")) {
+            Text(stringResource(R.string.transfers_answer))
+        }
     } else {
-        val part = (job.bytesDone.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
-        LinearProgressIndicator({ part }, modifier.fillMaxWidth())
+        Progress(job, modifier)
     }
 }
 
-/** At the top of the sidebar while something is copied, or when a copy went wrong: the way to the list. */
+@Composable
+internal fun Progress(
+    job: TransferRecord,
+    modifier: Modifier = Modifier,
+    track: Color = ProgressIndicatorDefaults.linearTrackColor,
+) {
+    val part = job.part
+    when {
+        part != null -> LinearProgressIndicator({ part }, modifier.fillMaxWidth(), trackColor = track)
+        job.isActive -> LinearProgressIndicator(modifier.fillMaxWidth(), trackColor = track)
+    }
+}
+
+/** How much of it is done: by bytes, or else by files. `null` until it was counted. */
+internal val TransferRecord.part: Float?
+    get() {
+        val bytes = bytesTotal?.takeIf { it > 0uL }
+        val files = filesTotal?.takeIf { it > 0uL }
+        return when {
+            bytes != null -> bytesDone.toDouble() / bytes.toDouble()
+            files != null -> filesDone.toDouble() / files.toDouble()
+            else -> return null
+        }.toFloat().coerceIn(0f, 1f)
+    }
+
+/** In the bar of Browse and of the sidebar, as long as something is not over or went wrong: the way to the list. */
 @Composable
 fun TransfersButton(
     ferry: Ferry,
     onOpen: () -> Unit,
 ) {
     val state by ferry.transfers.state.collectAsStateWithLifecycle()
-    val failed = state.jobs.count { it.state == TransferState.FAILED }
-    if (state.active.isEmpty() && failed == 0) return
+    if (!state.isWorthALook) return
     IconButton(onOpen) {
         BadgedBox({
-            if (failed > 0) Badge { Text(failed.toString()) }
+            when {
+                state.questions.isNotEmpty() -> Badge { Text("?") }
+                state.failed > 0 -> Badge { Text(state.failed.toString()) }
+            }
         }) { Symbol(R.drawable.ic_swap_vert, description = stringResource(R.string.transfers_title)) }
     }
 }
 
-/** One line at the foot of every screen while something is copied, or when a copy could not be made. */
+/**
+ * One line at the foot of every screen while something has been copied for more than a moment, when a name is taken
+ * and the answer was put off, or when a copy could not be made.
+ */
 @Composable
 fun TransferStrip(
     ferry: Ferry,
+    modifier: Modifier = Modifier,
     onOpen: () -> Unit,
 ) {
     val state by ferry.transfers.state.collectAsStateWithLifecycle()
     val seen by ferry.transfers.seen.collectAsStateWithLifecycle()
-    val job = state.active.firstOrNull() ?: return FailedStrip(state.failedSince(seen), onOpen, ferry.transfers::see)
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val showing by ferry.transfers.showing.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val asks = state.active.firstOrNull { it.question != null }
+    // The newest that works; for the moment after the last one, how that ended.
+    val job = asks ?: state.active.firstOrNull { it.state == TransferState.RUNNING } ?: state.active.firstOrNull()
+    val last = job ?: state.jobs.firstOrNull()?.takeIf { it.state == TransferState.DONE }
+    if (!showing ||
+        last == null
+    ) {
+        return FailedStrip(state.failedSince(seen), places, modifier, onOpen, ferry.transfers::see)
+    }
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).testTag("transfer-strip"),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).testTag("transfer-strip"),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Symbol(job.icon())
-                Text(job.title(LocalContext.current), style = MaterialTheme.typography.bodyMedium)
+                Symbol(last.icon())
+                val title = last.title(context, places)
+                Text(
+                    if (asks == null) title else stringResource(R.string.transfers_waits, title),
+                    Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (state.active.size >
+                    1
+                ) {
+                    Text("+${state.active.size - 1}", style = MaterialTheme.typography.labelLarge)
+                }
             }
-            Progress(job)
+            // The strip has the color a bar's track has by itself.
+            val track = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.2f)
+            when {
+                last.isOver -> LinearProgressIndicator({ 1f }, Modifier.fillMaxWidth(), trackColor = track)
+                asks == null -> Progress(last, track = track)
+            }
         }
     }
 }
@@ -180,6 +299,8 @@ fun TransferStrip(
 @Composable
 private fun FailedStrip(
     failed: List<TransferRecord>,
+    places: PlacesState,
+    modifier: Modifier,
     onOpen: () -> Unit,
     onSeen: () -> Unit,
 ) {
@@ -187,7 +308,7 @@ private fun FailedStrip(
     val colors = MaterialTheme.colorScheme
     Surface(
         color = colors.errorContainer,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).testTag("transfer-failed"),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).testTag("transfer-failed"),
     ) {
         Row(
             Modifier.padding(start = 16.dp, end = 4.dp),
@@ -196,7 +317,7 @@ private fun FailedStrip(
         ) {
             Symbol(R.drawable.ic_error)
             Text(
-                failed.singleOrNull()?.ending(LocalContext.current)
+                failed.singleOrNull()?.ending(LocalContext.current, places)
                     ?: pluralStringResource(R.plurals.transfers_failed, failed.size, failed.size),
                 Modifier.weight(1f).padding(vertical = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
@@ -205,169 +326,3 @@ private fun FailedStrip(
         }
     }
 }
-
-/** What a copy or a move stops for until somebody answers, one question at a time. */
-@Composable
-fun TransferQuestions(ferry: Ferry) {
-    val state by ferry.transfers.state.collectAsStateWithLifecycle()
-    val clash = state.question
-    val large = state.mobileData
-    if (clash != null) {
-        ClashDialog(ferry, clash)
-    } else if (large != null) {
-        MobileDataDialog(ferry, large, state.jobs.first { it.id == large.transferId })
-    }
-}
-
-/** A large copy on mobile data, before anything of it is sent or received (SPEC §9.7). */
-@Composable
-private fun MobileDataDialog(
-    ferry: Ferry,
-    question: MobileDataQuestion,
-    job: TransferRecord,
-) = AlertDialog(
-    // Only an answer closes it, or Wi-Fi: the job waits.
-    onDismissRequest = {},
-    title = {
-        AwayFromFold()
-        Text(job.title(LocalContext.current))
-    },
-    text = { Text(question.words(LocalContext.current)) },
-    confirmButton = {
-        TextButton({ ferry.transfers.useMobileData(question) }) { Text(stringResource(R.string.transfers_go_on)) }
-    },
-    dismissButton = {
-        TextButton({ ferry.transfers.stop(question.transferId) }) { Text(stringResource(R.string.cancel)) }
-    },
-)
-
-private fun MobileDataQuestion.words(context: Context): String {
-    if (unknownFiles > 0uL && bytes == 0uL) return context.getString(R.string.mobile_unknown)
-    val words =
-        when {
-            unknownFiles > 0uL -> R.string.mobile_least
-            resumed -> R.string.mobile_most
-            else -> R.string.mobile_size
-        }
-    return context.getString(words, bytes(context, bytes))
-}
-
-/** A name that is taken stops one job, and asks (SPEC §9.1). */
-@Composable
-private fun ClashDialog(
-    ferry: Ferry,
-    question: ClashQuestion,
-) {
-    val context = LocalContext.current
-    var all by remember(question.transferId) { mutableStateOf(false) }
-
-    fun answer(choice: ClashChoice) = ferry.transfers.answer(question, choice, all)
-    AlertDialog(
-        // Only an answer closes it: the job waits.
-        onDismissRequest = {},
-        title = { Text(stringResource(R.string.clash_title, question.existing.name)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.clash_there, question.existing.facts(context)))
-                Text(stringResource(R.string.clash_new, question.incoming.facts(context)))
-                Row(
-                    Modifier.fillMaxWidth().clickable { all = !all },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(all, { all = it })
-                    Text(stringResource(R.string.clash_all))
-                }
-            }
-        },
-        confirmButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                TextButton({ answer(ClashChoice.KEEP_BOTH) }) { Text(stringResource(R.string.conflict_both)) }
-                TextButton({ answer(ClashChoice.REPLACE) }) { Text(stringResource(R.string.clash_replace)) }
-                TextButton({ answer(ClashChoice.SKIP) }) { Text(stringResource(R.string.clash_skip)) }
-            }
-        },
-        dismissButton = {
-            TextButton({ ferry.transfers.stop(question.transferId) }) { Text(stringResource(R.string.stop)) }
-        },
-    )
-}
-
-private fun BrowseItem.facts(context: Context): String =
-    listOfNotNull(size?.let { bytes(context, it) }, modifiedMs?.takeIf { it > 0 }?.let { date(context, it) })
-        .joinToString(" · ")
-
-fun TransferRecord.icon(): Int =
-    when {
-        state == TransferState.FAILED -> R.drawable.ic_error
-        state == TransferState.DONE -> R.drawable.ic_check
-        kind == TransferKind.DELETE -> R.drawable.ic_delete
-        else -> R.drawable.ic_arrow_forward
-    }
-
-/** "Copying Photos: it could not be finished". */
-fun TransferRecord.ending(context: Context): String =
-    when (state) {
-        TransferState.FAILED -> context.getString(R.string.spoken_transfer_failed, title(context))
-        TransferState.CANCELLED -> context.getString(R.string.spoken_transfer_stopped, title(context))
-        else -> title(context)
-    }
-
-/** "Copying Photos", "Deleted 3 items". */
-fun TransferRecord.title(context: Context): String {
-    val one = sourcePaths.singleOrNull()?.let(::lastName)
-    val what =
-        when {
-            one != null -> one
-
-            // Nothing is named in or out of a vault (SPEC §10.5), not even how many.
-            sourcePaths.isEmpty() -> context.getString(R.string.transfer_files)
-
-            else -> context.resources.getQuantityString(R.plurals.items, sourcePaths.size, sourcePaths.size)
-        }
-    val over = state == TransferState.DONE
-    return context.getString(
-        when (kind) {
-            TransferKind.MOVE -> if (over) R.string.transfer_moved else R.string.transfer_moving
-            TransferKind.DELETE -> if (over) R.string.transfer_deleted else R.string.transfer_deleting
-            TransferKind.COMPRESS -> if (over) R.string.transfer_compressed else R.string.transfer_compressing
-            TransferKind.EXTRACT -> if (over) R.string.transfer_extracted else R.string.transfer_extracting
-            else -> if (over) R.string.transfer_copied else R.string.transfer_copying
-        },
-        what,
-    )
-}
-
-private fun TransferRecord.detail(context: Context): String? =
-    when (state) {
-        TransferState.QUEUED -> {
-            context.getString(R.string.transfer_queued)
-        }
-
-        TransferState.RUNNING -> {
-            filesTotal?.let { context.getString(R.string.sync_progress, filesDone.toLong(), it.toLong()) }
-        }
-
-        TransferState.PAUSED, TransferState.INTERRUPTED -> {
-            context.getString(R.string.transfer_interrupted)
-        }
-
-        TransferState.CANCELLED -> {
-            context.getString(R.string.status_stopped)
-        }
-
-        TransferState.FAILED -> {
-            val problem = failure(errorCode ?: "internal")
-            listOfNotNull(
-                errorPath,
-                context.getString(problem.headline) + " " + context.getString(problem.advice),
-                context.getString(R.string.details, problem.code),
-            ).joinToString("\n")
-        }
-
-        TransferState.DONE -> {
-            finishedMs?.let {
-                com.roadwaffle.ferry.words
-                    .ago(context, it)
-            }
-        }
-    }

@@ -168,7 +168,7 @@ fun Sidebar(
 }
 
 /** The folder a row of the sidebar stands for, which takes what is dropped on it. */
-private fun folderOfRow(
+internal fun folderOfRow(
     key: String,
     places: PlacesState,
     recent: List<RecentPlace>,
@@ -207,7 +207,7 @@ fun PanesButton(shell: Shell) =
         if (shell.two) R.string.pane_one else R.string.pane_two,
     ) { if (shell.two) shell.other(shell.active)?.let(shell::close) else shell.openOther(shell.active) }
 
-private suspend fun recentFolders(ferry: Ferry): List<RecentPlace>? =
+internal suspend fun recentFolders(ferry: Ferry): List<RecentPlace>? =
     runCatching { ferry.settings.recents(true, RECENTS) }.getOrNull()
 
 private const val RECENTS = 6u

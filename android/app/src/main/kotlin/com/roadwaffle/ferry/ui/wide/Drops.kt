@@ -259,6 +259,7 @@ fun Modifier.dropsLand(
     LaunchedEffect(drops.dragging) {
         var held: Place.Folder? = null
         var since = 0L
+        val rest = EdgeRest()
         while (drops.dragging) {
             delay(FRAME_MS)
             val point = drops.point ?: continue
@@ -271,7 +272,7 @@ fun Modifier.dropsLand(
                     point.y > bounds.bottom - edge -> point.y - (bounds.bottom - edge)
                     else -> 0f
                 }
-            if (by != 0f && spot.list.scrollBy(by / SLOWNESS) != 0f) {
+            if (rest.goesOn(by, point.y) && spot.list.scrollBy(by / SLOWNESS) != 0f) {
                 drops.look()
                 held = null
                 continue
@@ -313,6 +314,30 @@ private fun filesOf(clip: ClipData?): List<Uri> =
             (0 until all.itemCount).mapNotNull { all.getItemAt(it).uri }
         }?.filter { it.scheme == "content" }
         .orEmpty()
+
+/**
+ * Whether a list goes on by itself: while something is held at its edge or carried towards it. What only comes in
+ * across the edge, from the other pane, is on its way to a row, and that row stays where it is.
+ */
+internal class EdgeRest {
+    private var last = Float.NaN
+    private var rested = 0L
+
+    /** Asked once a frame. [by] is how far to scroll, below zero at the top; [y] is where the finger is. */
+    fun goesOn(
+        by: Float,
+        y: Float,
+    ): Boolean {
+        val leaves = if (by > 0) y < last else y > last
+        rested = if (by == 0f || leaves) 0 else rested + FRAME_MS
+        last = y
+        return rested > REST_MS
+    }
+
+    private companion object {
+        const val REST_MS = 150L
+    }
+}
 
 private val EDGE = 56.dp
 private const val SLOWNESS = 6f

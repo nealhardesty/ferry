@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
@@ -23,9 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -33,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Carried
 import com.roadwaffle.ferry.runtime.Thumbnails
-import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.PointedMenu
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
@@ -48,6 +50,7 @@ import uniffi.ferry_ffi.IconSize
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.ItemMark
 import uniffi.ferry_ffi.RepoMark
+import androidx.compose.foundation.layout.Row as LayoutRow
 
 /** Never by colour alone: the mark is a word in the row. */
 @StringRes
@@ -116,7 +119,23 @@ internal class Shown(
     val onDuplicate: () -> Unit,
     val onCompress: () -> Unit,
     val onExtract: () -> Unit,
-)
+    val onRename: () -> Unit,
+    /** Where it was found, in the place of its size and date. */
+    val where: String? = null,
+    /** For what was found: the folder it is in. */
+    val onFolder: (() -> Unit)? = null,
+    /** Whether it may be a favorite: nothing in a vault can. */
+    val favors: Boolean = true,
+    /** Whether a sync is running on this very folder. */
+    val syncing: Boolean = false,
+    /** Whether the folder is known to hold a vault. */
+    val vault: Boolean = false,
+    /** Whether it is the one that Show in Folder led to. */
+    val marked: Boolean = false,
+) {
+    /** Whether it can be renamed, moved away and deleted from here. */
+    val isChangeable: Boolean get() = onOpenSource == null && !item.isShare && !item.readOnly
+}
 
 /** What Git says of it. */
 @Composable
@@ -135,10 +154,11 @@ internal fun ItemRow(
         title = item.name,
         icon = item.icon(),
         modifier =
-            modifier.worked(shown) { menu = true }.carried(item.isCarried && shown.onPage == null) {
-                shown.onCarry()?.also { menu = false }
-            },
-        detail = listOfNotNull(shown.words(), itemDetail(context, item)).joinToString(" · "),
+            modifier
+                .worked(shown) { menu = true }
+                .carried(item.isCarried && shown.onPage == null) { shown.onCarry()?.also { menu = false } }
+                .alpha(shown.strength),
+        detail = shown.where ?: listOfNotNull(shown.words(), itemDetail(context, item)).joinToString(" · "),
         onLongClick = { if (shown.ticked == null) menu = true },
         onClick = shown.onClick,
         leading = { FileIcon(thumbnails, item) },
@@ -148,13 +168,40 @@ internal fun ItemRow(
                 Checkbox(shown.ticked, onCheckedChange = null)
                 return@Row
             }
-            Box {
-                SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
-                ItemMenu(shown, menu) { menu = false }
+            LayoutRow(verticalAlignment = Alignment.CenterVertically) {
+                ItemSigns(shown)
+                Box {
+                    SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
+                    ItemMenu(shown, menu) { menu = false }
+                }
             }
         },
+        strong = shown.marked,
     )
 }
+
+/** What is not on this device is paler, in its place (SPEC §17.3). */
+internal val Shown.strength: Float get() = if (item.source != null) PALE else 1f
+
+internal const val PALE = 0.55f
+
+/** What a folder is, or what goes on in it: a vault, a sync that is running. */
+@Composable
+internal fun ItemSigns(shown: Shown) {
+    if (shown.vault) {
+        Symbol(R.drawable.ic_lock, Modifier.size(SIGN), description = stringResource(R.string.folder_is_vault))
+    }
+    if (shown.syncing) {
+        Symbol(
+            R.drawable.ic_sync,
+            Modifier.padding(start = 4.dp).size(SIGN),
+            tint = MaterialTheme.colorScheme.primary,
+            description = stringResource(R.string.folder_syncing),
+        )
+    }
+}
+
+private val SIGN = 18.dp
 
 /** A picture with its name below. A long press has the menu that a row has at its end. */
 @Composable
@@ -186,7 +233,8 @@ internal fun ItemCell(
                     Modifier
                 },
             ).padding(horizontal = 4.dp, vertical = 8.dp)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .alpha(shown.strength),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -202,10 +250,19 @@ internal fun ItemCell(
                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(4.dp)),
                 )
             }
+            if (shown.vault || shown.syncing) {
+                LayoutRow(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                        .padding(2.dp),
+                ) { ItemSigns(shown) }
+            }
             ItemMenu(shown, menu) { menu = false }
         }
         Text(
             item.name,
+            fontWeight = FontWeight.Bold.takeIf { shown.marked },
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -239,16 +296,7 @@ internal fun BoxScope.ItemMenu(
     open: Boolean,
     onDismiss: () -> Unit,
 ) {
-    var renames by remember { mutableStateOf(false) }
-    PointedMenu(open, onDismiss) { with(shown) { Items(onDismiss) { renames = true } } }
-    if (renames) {
-        NameDialog(
-            stringResource(R.string.rename),
-            stringResource(R.string.rename),
-            shown.item.name,
-            onDismiss = { renames = false },
-        ) { shown.model.rename(shown.item, it) }
-    }
+    PointedMenu(open, onDismiss) { with(shown) { Items(onDismiss, onRename) } }
 }
 
 @Composable
@@ -257,6 +305,12 @@ private fun Shown.Items(
     onRename: () -> Unit,
 ) {
     val leaves = carried.firstOrNull { it.path.isNotEmpty() }
+    if (onFolder != null) {
+        MenuItem(R.string.show_in_folder, R.drawable.ic_folder_open) {
+            onDismiss()
+            onFolder()
+        }
+    }
     if (onOpenSource != null) {
         // Not here, so there is nothing to rename, move or delete (SPEC §17.3).
         DropdownMenuItem(
@@ -309,12 +363,14 @@ private fun Shown.Items(
             onSkip(!out)
         }
     }
-    MenuItem(
-        if (item.isFavourite) R.string.folder_unfavorite else R.string.folder_favorite,
-        if (item.isFavourite) R.drawable.ic_star_filled else R.drawable.ic_star,
-    ) {
-        onDismiss()
-        model.setFavorite(item, !item.isFavourite)
+    if (favors) {
+        MenuItem(
+            if (item.isFavourite) R.string.folder_unfavorite else R.string.folder_favorite,
+            if (item.isFavourite) R.drawable.ic_star_filled else R.drawable.ic_star,
+        ) {
+            onDismiss()
+            model.setFavorite(item, !item.isFavourite)
+        }
     }
     if (item.isReadable && item.kind == ItemKind.FILE) {
         MenuItem(R.string.share, R.drawable.ic_share) {

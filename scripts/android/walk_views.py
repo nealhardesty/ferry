@@ -264,9 +264,19 @@ def slideshow_plays() -> None:
 
 def slideshow_keys() -> None:
     at = lambda: next((words(n) for n in nodes() if re.fullmatch(r"\d of 5", words(n))), "")
-    before = at()
+    # At the film, whose own controls would take the keys.
+    for _ in range(5):
+        if wait("a slide", at) == "3 of 5":
+            break
+        tap("Next")
+        time.sleep(1)
+    tap("Full Screen")
+    gone("Full Screen")
+    shell("input keyevent BACK")
+    before = "3 of 5"
+    see(before)
     keys(22)
-    wait("the next by the arrow", lambda: at() != before)
+    wait("the next by the arrow", lambda: at() not in ("", before))
     keys(21)
     wait("back by the arrow", lambda: at() == before)
     keys(62)
@@ -451,7 +461,7 @@ def shortcuts() -> None:
     for name in ("syncs", "recents", "transfers"):
         if f"id={name}" not in known:
             raise Stopped(f"Android does not know the shortcut {name}")
-    for name, title in (("Transfers", "Copies and Moves"), ("Recents", "Recents"), ("Syncs", "Syncs")):
+    for name, title in (("Transfers", "Transfers"), ("Recents", "Recents"), ("Syncs", "Syncs")):
         open_shortcut(name)
         see(title)
 
@@ -526,6 +536,7 @@ def vault_locks() -> None:
     work()
     walk.button_of("Trip", "More")
     tap("Copy To…")
+    walk.all_places()
     reach("Safe")
     tap("Copy Here")
     wait("the copies in the vault", lambda: len(shell("find /sdcard/Ferry/Safe/d -name '*.c9r' -type f").split()) >= 6)

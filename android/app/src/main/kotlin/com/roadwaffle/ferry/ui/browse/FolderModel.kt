@@ -31,6 +31,12 @@ import uniffi.ferry_ffi.FolderViewResolved
 import uniffi.ferry_ffi.FolderViewSettings
 import uniffi.ferry_ffi.LocationKind
 
+/** A file that is to come into sight. Asked for again, it does so again. */
+data class Sight(
+    val path: String,
+    val count: Int,
+)
+
 data class FolderState(
     val loaded: Boolean = false,
     val items: List<BrowseItem> = emptyList(),
@@ -48,6 +54,11 @@ data class FolderState(
     val free: ULong? = null,
     /** False where nothing can be changed: what would change it is then not offered. */
     val writable: Boolean = true,
+    /** The file that was looked for from elsewhere (Show in Folder), until something is opened. */
+    val marked: String? = null,
+    val sight: Sight? = null,
+    /** One that was looked for here and is not here any more. */
+    val notThere: String? = null,
 ) {
     /** What is listed is from last time, and [problem] says why. */
     val isOld: Boolean get() = problem != null && items.isNotEmpty()
@@ -70,6 +81,16 @@ class FolderModel(
 
     /** Views that were chosen and are not kept yet: until then a page read meanwhile knows only the one before. */
     private var unkept = 0
+
+    /** A file that is to be brought into sight and was not found yet. */
+    private var wanted: String? = null
+
+    /** Hidden files are listed for the sake of [wanted]. The switch of the location stays as it is. */
+    private var hiddenToo = false
+    private var sights = 0
+
+    /** The marked one was found in the list of last time, and the store has yet to say that it is still there. */
+    private var fromLastTime = false
 
     init {
         viewModelScope.launch { events.collect(::hear) }
@@ -102,6 +123,7 @@ class FolderModel(
                     answers += 1
                     if (event.changed) load(BrowseMode.CACHE_ONLY)
                     mutableState.update { it.copy(refreshing = false, problem = null) }
+                    if (!event.changed) seekUnlessLoading()
                 }
             }
 
@@ -109,6 +131,7 @@ class FolderModel(
                 if (isHere(event.locationId, event.path)) {
                     answers += 1
                     fail(event.error)
+                    seekUnlessLoading()
                 }
             }
 
@@ -148,8 +171,67 @@ class FolderModel(
     private fun forget() {
         loading?.cancel()
         tree.closeAll()
-        mutableState.update { it.copy(items = emptyList()) }
+        mutableState.update { it.copy(items = emptyList(), marked = null, sight = null) }
         load(BrowseMode.REFRESH)
+    }
+
+    /** Brings a file into sight and marks it, however far down it is (SPEC §16.2). */
+    fun bring(path: String) {
+        wanted = path
+        mutableState.update { it.copy(marked = null, notThere = null) }
+        seekUnlessLoading()
+    }
+
+    /** While a listing comes in, the files here are the ones of before, and it seeks itself when it is whole. */
+    private fun seekUnlessLoading() {
+        if (loading?.isActive != true) seek()
+    }
+
+    /** Something was opened or ticked, and the mark has done its work. */
+    fun unmark() = mutableState.update { it.copy(marked = null) }
+
+    fun notThereSaid() = mutableState.update { it.copy(notThere = null) }
+
+    /** Called whenever a listing is whole. */
+    private fun seek() {
+        val now = state.value
+        val path =
+            wanted ?: run {
+                if (now.refreshing || now.marked == null) return
+                if (now.items.none { it.path == now.marked }) {
+                    // Deleted or renamed here, it is no news to anybody.
+                    mutableState.update { it.copy(marked = null, notThere = now.marked.takeIf { fromLastTime }) }
+                }
+                fromLastTime = false
+                return
+            }
+        if (!now.loaded) return
+        when {
+            now.items.any { it.path == path } -> {
+                wanted = null
+                fromLastTime = now.refreshing
+                sights += 1
+                mutableState.update { it.copy(marked = path, sight = Sight(path, sights)) }
+            }
+
+            now.hidden > 0 && !hiddenToo -> {
+                hiddenToo = true
+                load(BrowseMode.CACHE_ONLY)
+            }
+
+            // The store has not answered yet: the list is the one of last time.
+            now.refreshing -> {}
+
+            else -> {
+                wanted = null
+                // Of a folder that cannot be read just now nobody knows what is in it, and it says so itself.
+                if (now.problem == null) mutableState.update { it.copy(notThere = path) }
+                if (hiddenToo) {
+                    hiddenToo = false
+                    load(BrowseMode.CACHE_ONLY)
+                }
+            }
+        }
     }
 
     private fun fail(error: Exception) =
@@ -237,7 +319,7 @@ class FolderModel(
                                     locationId = locationId,
                                     path = path,
                                     sort = null,
-                                    showHidden = null,
+                                    showHidden = true.takeIf { hiddenToo },
                                     mode = if (first) mode else BrowseMode.CACHE_ONLY,
                                     offset = offset,
                                     limit = PAGE,
@@ -252,17 +334,20 @@ class FolderModel(
                                 loaded = true,
                                 items = items.toList(),
                                 refreshing = page.refreshing && answers == before && (!quiet || it.refreshing),
-                                showHidden = page.view.showHidden,
+                                // Listed for the moment, they say nothing of the switch.
+                                showHidden = if (hiddenToo) it.showHidden else page.view.showHidden,
                                 hidden = (page.hiddenCount.toInt() - page.hiddenFerryOwn.toInt()).coerceAtLeast(0),
                                 view = if (unkept > 0) it.view else page.view,
                                 problem = page.refreshError?.takeUnless(::isOnlyNamed)?.problem(),
                             )
                         }
                     }
+                    seek()
                 } catch (stopped: CancellationException) {
                     throw stopped
                 } catch (error: Exception) {
                     fail(error)
+                    seek()
                 }
             }
     }
@@ -318,17 +403,16 @@ class FolderModel(
     fun setShowHidden(show: Boolean) =
         attempt {
             core.setShowHidden(locationId, show)
+            hiddenToo = false
             load(BrowseMode.CACHE_ONLY)
         }
 
-    fun newFolder(
-        name: String,
-        onMade: (String) -> Unit = {},
-    ) = attempt {
+    /** Makes a folder in this one. What it throws is for whoever asked for the name to say. */
+    suspend fun newFolder(name: String): String {
         val made = childPath(path, name)
         core.createFolder(locationId, made)
         named += locationId to made
-        onMade(made)
+        return made
     }
 
     /** An empty file, ready to be filled. */
@@ -341,10 +425,22 @@ class FolderModel(
         load(BrowseMode.CACHE_THEN_REFRESH)
     }
 
-    fun rename(
+    suspend fun rename(
         item: BrowseItem,
         name: String,
-    ) = attempt { core.rename(locationId, item.path, childPath(parentPath(item.path), name)) }
+    ) {
+        core.rename(item.locationId, item.path, childPath(parentPath(item.path), name))
+    }
+
+    /** The names beside an item, as far as they are known here. */
+    fun namesBeside(item: BrowseItem): Set<String> =
+        if (parentPath(item.path) == path) names() - item.name else emptySet()
+
+    /** The names in this folder that are listed. */
+    fun names(): Set<String> =
+        state.value.items
+            .map { it.name }
+            .toSet()
 
     /** Something here was left out of a sync, or taken back in. */
     fun readAgain() {
@@ -359,6 +455,10 @@ class FolderModel(
         if (on) core.addFavourite(locationId, item.path) else core.removeFavourite(locationId, item.path)
         loadAround(item, BrowseMode.CACHE_ONLY)
     }
+
+    /** This folder itself. */
+    fun setFavoriteHere(on: Boolean) =
+        attempt { if (on) core.addFavourite(locationId, path) else core.removeFavourite(locationId, path) }
 
     /** Does what this folder was asked for, and says it here when it cannot be begun. */
     fun trying(work: suspend () -> Unit) = attempt { work() }

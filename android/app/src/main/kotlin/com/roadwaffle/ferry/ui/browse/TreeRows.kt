@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -232,6 +233,7 @@ internal fun TreeRow(
         Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
             Text(
                 item.name,
+                fontWeight = FontWeight.Bold.takeIf { shown.marked },
                 maxLines =
                     if (isLargeText()) {
                         4
@@ -247,6 +249,7 @@ internal fun TreeRow(
             val detail = if (columns) marks else itemDetail(context, item)
             listOfNotNull(shown.words(), detail).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Small(it) }
         }
+        ItemSigns(shown)
         if (columns) Values(shown)
         if (shown.ticked != null) {
             Box(Modifier.size(BUTTON), Alignment.Center) { Checkbox(shown.ticked, onCheckedChange = null) }
@@ -258,8 +261,6 @@ internal fun TreeRow(
         }
     }
 }
-
-private const val PALE = 0.55f
 
 @Composable
 private fun Turn(

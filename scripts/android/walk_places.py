@@ -331,7 +331,7 @@ def copy_to(name: str, target: str) -> None:
     """From a folder of the phone that is open, with the menu of the file, to the top of a place."""
     button_of(name, "More")
     reach("Copy To…")
-    see("Locations")
+    walk.all_places()
     tap(target)
     tap("Copy Here")
 
@@ -372,7 +372,7 @@ def refused_name() -> None:
     see("Cancel")
     walk.typed("what?")
     tap("New Folder", last=True)
-    see("That name cannot be used there.")
+    see("That name cannot be used there.", part=True)
     picture("12-refused-name")
     if "what" in shell(f"ls {path_of(volume()[2])}"):
         raise Stopped("a folder with another name was made")

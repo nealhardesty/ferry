@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.runtime.TooManyPages
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Sheet
@@ -313,7 +314,11 @@ private class PdfTaking(
         forget()
         onMain {
             try {
-                ferry.takenPages.save(inside, pages, to.locationId, to.path, name)
+                val isPrivate =
+                    vault != null ||
+                        !ferry.places.state.value
+                            .mayRemember(to.locationId)
+                ferry.takenPages.save(inside, pages, to.locationId, to.path, name, isPrivate)
                 saved = name
                 if (!isShown) context.tell(context.getString(R.string.pdf_take_saved, name))
             } catch (error: Exception) {
@@ -329,12 +334,12 @@ private class PdfTaking(
     fun print(context: Context) =
         hand { pages ->
             val size = reader.source?.page(pages.first()) { it.size } ?: return@hand
-            val made = ferry.takenPages.make(inside, pages)
+            val made = ferry.takenPages.make(inside, pages, vault != null)
             val name = if (vault != null) context.getString(R.string.app_name) else title
             try {
                 context.print(ferry, made, pages.size, size.width > size.height, name, vault)
             } catch (error: RuntimeException) {
-                made.delete()
+                made.close()
                 throw error
             }
         }
@@ -391,7 +396,9 @@ private class PdfTaking(
 
     /** A page that cannot be read here has its own words; what the core says has its own too. */
     private fun Exception.why() =
-        if (this is IOException) {
+        if (this is TooManyPages) {
+            Problem(R.string.pdf_take_too_large, R.string.pdf_take_too_large_advice, "pdf.pages.too-large")
+        } else if (this is IOException) {
             Problem(
                 R.string.pdf_take_failed,
                 R.string.pdf_take_failed_advice,
