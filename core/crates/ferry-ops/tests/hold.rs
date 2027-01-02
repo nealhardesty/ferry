@@ -2,6 +2,8 @@
 //! were chosen at the old place does anything at the new one, whenever the
 //! app dies, and nothing a person brought in or changed is lost.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod common;
 
 use std::time::Duration;
