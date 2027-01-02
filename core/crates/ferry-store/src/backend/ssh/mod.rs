@@ -32,6 +32,7 @@
 
 mod config;
 mod files;
+mod heard;
 mod keys;
 mod mosh;
 mod quote;

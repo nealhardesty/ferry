@@ -10,9 +10,11 @@
 
 use std::future::Future;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use tokio::io::AsyncWriteExt;
+use ferry_store::StoreExt as _;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
@@ -39,6 +41,28 @@ struct Relay {
     hole: watch::Sender<u32>,
     /// Whether new connections are turned away.
     closed: watch::Sender<bool>,
+    /// Whether what goes to the computer goes slowly.
+    slow: watch::Sender<bool>,
+    /// How many connections there were.
+    met: AtomicU32,
+}
+
+/// Passes on what comes, and 200 KB a second of it while it is slow.
+async fn pass(
+    mut from: tokio::net::tcp::ReadHalf<'_>,
+    mut to: tokio::net::tcp::WriteHalf<'_>,
+    slow: Option<watch::Receiver<bool>>,
+) {
+    let mut piece = vec![0; 10 * 1024];
+    while let Ok(length @ 1..) = from.read(&mut piece).await {
+        if to.write_all(&piece[..length]).await.is_err() {
+            break;
+        }
+        if slow.as_ref().is_some_and(|slow| *slow.borrow()) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    let _ = to.shutdown().await;
 }
 
 impl Relay {
@@ -49,6 +73,8 @@ impl Relay {
             cut: watch::Sender::new(0),
             hole: watch::Sender::new(0),
             closed: watch::Sender::new(false),
+            slow: watch::Sender::new(false),
+            met: AtomicU32::new(0),
         });
         let here = Arc::clone(&relay);
         tokio::spawn(async move {
@@ -57,11 +83,21 @@ impl Relay {
                     let _ = near.shutdown().await;
                     continue;
                 }
+                here.met.fetch_add(1, Ordering::SeqCst);
+                let slow = here.slow.subscribe();
                 let (mut cut, mut hole) = (here.cut.subscribe(), here.hole.subscribe());
                 tokio::spawn(async move {
                     let mut far = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+                    let (from_near, to_near) = near.split();
+                    let (from_far, to_far) = far.split();
+                    let both = async {
+                        tokio::join!(
+                            pass(from_near, to_far, Some(slow)),
+                            pass(from_far, to_near, None)
+                        )
+                    };
                     tokio::select! {
-                        _ = tokio::io::copy_bidirectional(&mut near, &mut far) => {}
+                        _ = both => {}
                         _ = cut.changed() => {}
                         _ = hole.changed() => {
                             // Both ends are held, and nobody hears anything.
@@ -413,6 +449,69 @@ fn a_line_that_dies_in_silence_is_found_out_and_leaves_nothing_behind() {
             assert_eq!(bench.clients().await, 1, "{user}: the dead one is there");
             bench.sh("tmux kill-server").await;
         }
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+/// An upload fills a slow line, so the computer's answer comes long after
+/// the time a silent one is given. Neither the upload nor the terminal is
+/// broken off; and silence is found out as soon as ever.
+#[test]
+fn a_busy_line_is_not_a_dead_one() {
+    let test = "a_busy_line_is_not_a_dead_one";
+    let Some(port) = port(test, "FERRY_TEST_SSH_TMUX_PORT") else {
+        return;
+    };
+    runtime::block_on(async {
+        let bench = Bench::new(port, "t36", SshTerminal::Tmux).await;
+        let terminal = bench.open(TerminalStart::GoOn).await;
+        let shown = Shown::of(&terminal);
+        let server = bench.core.shared.ssh_server_of(bench.id).await?;
+        let upload = |name: &'static str, megabytes: usize| {
+            let home = server.store_at(ferry_store::RelPath::root());
+            tokio::spawn(async move {
+                let body = vec![7; megabytes * 1024 * 1024];
+                home.write_bytes(&name.parse().unwrap(), body.into()).await
+            })
+        };
+        let met = bench.relay.met.load(Ordering::SeqCst);
+
+        bench.relay.slow.send_replace(true);
+        let began = Instant::now();
+        let busy = upload("busy", 6);
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        typed(&terminal, "echo late-$((40+2))\n").await;
+        terminal.network_changed();
+        while !busy.is_finished() {
+            assert_eq!(terminal.state(), TerminalState::Open);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        busy.await.unwrap()?;
+        let took = began.elapsed();
+        eprintln!("the upload took {took:?}");
+        assert!(took > Duration::from_secs(12), "not slow: {took:?}");
+        shown.until("late-42").await;
+        assert_eq!(terminal.state(), TerminalState::Open);
+        assert_eq!(bench.relay.met.load(Ordering::SeqCst), met);
+
+        // The same, and then the line dies.
+        let busy = upload("lost", 6);
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        bench.relay.slow.send_replace(false);
+        bench.relay.silence();
+        let began = Instant::now();
+        terminal.network_changed();
+        until("noticed", || async {
+            matches!(terminal.state(), TerminalState::Reconnecting { .. })
+        })
+        .await;
+        let noticed = began.elapsed();
+        eprintln!("noticed after {noticed:?}");
+        assert!(noticed < Duration::from_secs(7), "{noticed:?}");
+        assert!(busy.await.unwrap().is_err());
+        bench.opened(&terminal).await;
+        bench.sh("rm -f busy lost; tmux kill-server").await;
         Ok::<_, FerryError>(())
     })
     .unwrap();

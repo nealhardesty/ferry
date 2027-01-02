@@ -179,8 +179,9 @@ impl TerminalInput {
     ///
     /// # Errors
     ///
-    /// `Unreachable` when nothing came within `patience`. The connection is
-    /// then given up, and the next use makes a new one.
+    /// `Unreachable` when there was no sign of life for `patience`. The
+    /// connection is then given up, and the next use makes a new one. While
+    /// much is being sent the answer comes late, and is waited for.
     pub async fn is_heard(&self, patience: Duration) -> Result<()> {
         let Some(link) = self.link.upgrade() else {
             return Ok(());

@@ -51,7 +51,9 @@ What an app does with it:
 - **No option is set for scrolling.** `mouse on` would have been the easy way, and it takes marking text with a finger away from the person's
   other terminals. Copy mode over a second channel needs nothing.
 - **`session.rs` belongs to the files over SSH** (branch `ssh-shell-files`). Changed there: `Link` has `is_heard`, a question whether the
-  computer still answers, and a link that did not answer is not used again. Nothing else.
+  computer still answers, and a link that did not answer is not used again. What counts as a sign of life is in `heard.rs`, a
+  wrapper around the socket: bytes that come in, and a write that had to wait and got room. Without the second, an upload of large
+  pieces over a slow line looks silent between two answers.
 
 ## Tests
 

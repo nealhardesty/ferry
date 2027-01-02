@@ -23,6 +23,7 @@ use zeroize::Zeroizing;
 
 use super::config::{SshConfig, SshCredentials};
 use super::files::Files;
+use super::heard::{Heard, Listened};
 use super::keys::{self, HostKey};
 use super::quote;
 use crate::error::{Error, ErrorKind, Reason, Result};
@@ -226,6 +227,7 @@ pub async fn host_key(host: &str, port: u16, patience: Duration) -> Result<HostK
 pub(super) struct Link {
     generation: u64,
     dead: Arc<AtomicU64>,
+    heard: Heard,
     handle: client::Handle<Guard>,
     pub(super) info: SshSessionInfo,
     /// The channel for files, opened on first use.
@@ -251,22 +253,27 @@ impl Link {
         self.handle.is_closed()
     }
 
-    /// Waits for a sign of life. Without one the connection is finished, and
-    /// whatever else uses it hears so.
+    /// Waits for the computer's answer, which says that everything sent
+    /// before has arrived. Without any sign of life for `patience` the
+    /// connection is finished, and whatever else uses it hears so. On a busy
+    /// line the answer comes late, and is waited for.
     pub(super) async fn is_heard(&self, patience: Duration) -> Result<()> {
-        match tokio::time::timeout(patience, self.handle.send_ping()).await {
-            // The library says yes as well when the line broke meanwhile.
-            Ok(Ok(())) if self.is_closed() => Err(Error::unreachable(
-                "the connection to the computer was lost",
-            )),
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) => Err(map(&error)),
-            Err(_) => {
+        let answer = tokio::select! {
+            answer = self.handle.send_ping() => answer,
+            () = self.heard.silent_for(patience) => {
                 let goodbye = self.handle.disconnect(Disconnect::ByApplication, "", "en");
                 let _ = tokio::time::timeout(Duration::from_millis(200), goodbye).await;
                 self.dead.fetch_max(self.generation, Ordering::SeqCst);
-                Err(Error::timeout(patience))
+                return Err(Error::timeout(patience));
             }
+        };
+        match answer {
+            // The library says yes as well when the line broke meanwhile.
+            Ok(()) if self.is_closed() => Err(Error::unreachable(
+                "the connection to the computer was lost",
+            )),
+            Ok(()) => Ok(()),
+            Err(error) => Err(map(&error)),
         }
     }
 }
@@ -556,6 +563,8 @@ impl Sessions {
             seen: Arc::clone(&shared),
         };
         let config = Arc::new(library_config(Some(accepted), self.config.keep_alive));
+        let heard = Heard::new();
+        let socket = Listened::new(socket, heard.clone());
         let met =
             tokio::time::timeout(patience, client::connect_stream(config, socket, guard)).await;
         let mut handle = match met {
@@ -595,6 +604,7 @@ impl Sessions {
         Ok(Link {
             generation: state.generation,
             dead: Arc::clone(&self.dead),
+            heard,
             handle,
             info: SshSessionInfo {
                 host: host.to_owned(),
