@@ -42,6 +42,12 @@ def gone(text: str) -> None:
     wait(f"“{text}” to go", lambda: (now := nodes()) and not any(words(n) == text for n in now))
 
 
+def hold(text: str) -> None:
+    left, top, right, bottom = map(int, re.findall(r"\d+", see(text).get("bounds", "")))
+    x, y = (left + right) // 2, (top + bottom) // 2
+    shell(f"input swipe {x} {y} {x} {y} 900")
+
+
 def begin() -> None:
     wait("the files of the last walk to go", lambda: not shell(f"rm -rf {WORK}; ls -d {WORK} 2>/dev/null").strip())
     walk.fresh_install()
@@ -242,8 +248,10 @@ def transfers() -> None:
     press(wait("the copy", lambda: [n for n in nodes() if "Copied" in words(n)])[0])
     see("Status")
     picture("12-transfer")
+    go_back()
+    hold("Copied letter.txt")
     tap("Remove from List")
-    time.sleep(1)
+    gone("Copied letter.txt")
     picture("13-transfers-after")
     work()
 
