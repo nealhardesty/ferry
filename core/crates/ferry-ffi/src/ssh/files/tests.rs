@@ -400,6 +400,10 @@ impl Rig {
             if let Ok(outcome) = self.run(approved).await {
                 let pairs = &outcome.pairs;
                 assert!(pairs.iter().all(|pair| pair.done == 0), "{outcome:?}");
+                // So that the sync's own screen can offer the answer.
+                if code == "store.ssh.files-another-way" {
+                    assert_eq!(outcome.run.error_code.as_deref(), Some(code));
+                }
             }
         }
         let core = &self.core;

@@ -234,7 +234,7 @@ impl From<ferry_db::Run> for RunRecord {
             ended_ms: run.ended_at,
             result: run.result.map(Into::into),
             detail: run.detail,
-            error_code: run.error_code,
+            error_code: run.error_code.map(crate::codes::stable),
             counts: run.counts.into(),
             items_pruned: run.items_pruned,
         }

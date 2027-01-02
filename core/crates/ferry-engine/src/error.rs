@@ -34,10 +34,13 @@ pub enum Error {
 }
 
 /// The code a run, a pair or an item keeps of a store's failure: its kind,
-/// or the disk, of which no kind has the right words.
+/// or the reason where no kind has the right words: a failing disk, and a
+/// computer whose files come in another way now, which a person accepts
+/// (SPEC §8.12).
 pub(crate) fn code_of(error: &ferry_store::Error) -> &'static str {
+    use ferry_store::Reason;
     match error.reason() {
-        Some(reason @ ferry_store::Reason::DiskError) => reason.code(),
+        Some(reason @ (Reason::DiskError | Reason::FilesAnotherWay)) => reason.code(),
         _ => error.code(),
     }
 }

@@ -684,7 +684,12 @@ impl Engine {
             && newest.left_over
         {
             // What the store cannot do it cannot do the next time either.
-            let for_good = [ErrorKind::Unsupported.code(), ErrorKind::Cancelled.code()];
+            // Nor does it answer a question that is for a person.
+            let for_good = [
+                ErrorKind::Unsupported.code(),
+                ErrorKind::Cancelled.code(),
+                ferry_store::Reason::FilesAnotherWay.code(),
+            ];
             newest.left_over = self.inner.db.has_failed_item(run.id, &for_good)?;
         }
         Ok(standing(

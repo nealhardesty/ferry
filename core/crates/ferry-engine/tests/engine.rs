@@ -1494,6 +1494,29 @@ async fn a_failing_disk_is_named_and_what_it_hides_is_not_deleted() {
     assert_eq!(user_files(w.target()).len(), 3);
 }
 
+/// A computer whose files come in another way now changes nothing, and the
+/// run says so in a word of its own: a person has to answer it.
+#[tokio::test]
+async fn another_way_to_the_files_is_named_in_the_run() {
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "a");
+    w.first_run().await;
+    let asks = || {
+        let error = StoreError::unsupported("another way");
+        Fault::fail(error.with_reason(ferry_store::Reason::FilesAnotherWay))
+    };
+    w.target().inject(asks().on(Op::List));
+    w.target().inject(asks().on(Op::Walk));
+    let report = w.run().await;
+    assert_eq!(report.run.result, Some(RunResult::Failed), "{report:?}");
+    assert_eq!(
+        report.run.detail.as_deref(),
+        Some("files_another_way:target")
+    );
+    assert_eq!(report.run.error_code.as_deref(), Some("files_another_way"));
+    assert_eq!(user_files(&w.hub).len(), 1);
+}
+
 /// What the user does to a sync between runs deletes on the strength of
 /// a listing too. Through a vault that skips what it cannot read each of
 /// them is refused, with the code a waiting pair has, whichever side the
