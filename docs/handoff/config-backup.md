@@ -124,3 +124,7 @@ says that it was skipped. The command line: `ferry config export`, `ferry config
 - The secret store and the database cannot change together. Hence the note of the names, written first.
 - A vault and the location of its inside name each other, so the foreign keys are checked at the end of
   the transaction (`PRAGMA defer_foreign_keys`).
+- Not from this work, seen once in the full run: `ferry-git`'s `nothing_is_lost_whatever_happens` failed with
+  `git.busy` on a `shallow.lock` (seed 1798862480136753). The same seed then passed, so it is a matter of
+  timing. Read in the code, not proven: a run killed during a fetch leaves that lock, and by SPEC §11.2 it is
+  only removed after an hour, while the test expects the next Sync to go through.
