@@ -114,12 +114,12 @@ def asks() -> None:
     shell("mkdir -p /sdcard/WalkNotes; echo something else altogether >/sdcard/WalkNotes/n.txt")
     walk.button_of("WalkNotes", "More")
     tap("Sync to This Phone")
-    see("Review Changes")
-    see("Approve and Sync")
+    see("Changes")
+    see("Approve")
     picture("04-asks")
     if content(f"{HOME}/WalkNotes/n.txt") != "here" or content("/sdcard/WalkNotes/n.txt") != "something else altogether":
         raise Stopped("a file was changed before anyone agreed")
-    tap("Don’t Run")
+    walk.go_back()
 
 
 def preview() -> None:

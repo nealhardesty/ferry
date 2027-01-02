@@ -384,9 +384,8 @@
     <string name="by_change">Started by a change</string>
     <string name="by_schedule">Started on schedule</string>
     <string name="by_other">Started by an automation</string>
-    <string name="review_title">Review Changes</string>
-    <string name="review_approve">Approve and Sync</string>
-    <string name="review_dont">Don’t Run</string>
+    <string name="review_title">Changes</string>
+    <string name="review_approve">Approve</string>
     <string name="review_more">and %1$d more</string>
     <string name="review_none">Nothing to do: the folders are the same.</string>
     <string name="review_working">Comparing the folders…</string>
