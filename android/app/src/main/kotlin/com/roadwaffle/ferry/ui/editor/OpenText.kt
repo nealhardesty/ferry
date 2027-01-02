@@ -358,7 +358,7 @@ internal class OpenText(
     }
 
     private suspend fun keep(returns: Boolean = false) {
-        if (isLockedOut) return
+        if (isLockedOut && !returns) return
         // What is offered is not overwritten before the person has said what becomes of it.
         if (offer != null) return
         if (!isDirty) return drafts.forget(locationId, path)
@@ -382,8 +382,9 @@ internal class OpenText(
     suspend fun lockOut() {
         loading?.cancel()
         drafting?.cancel()
-        if (isDirty) keep(returns = true)
+        // First: the screen closes meanwhile, and would keep it once more as something to be asked about.
         isLockedOut = true
+        if (isDirty) keep(returns = true)
     }
 
     fun save(mode: SaveMode = SaveMode.IF_UNCHANGED) {

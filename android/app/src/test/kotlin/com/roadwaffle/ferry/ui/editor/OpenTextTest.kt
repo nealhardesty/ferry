@@ -456,6 +456,21 @@ class OpenTextTest : CoreFixture() {
             assertTrue(kept.list().orEmpty().isEmpty())
         }
 
+    @Test(timeout = 30_000)
+    fun `a screen that closes while the vault locks does not make a question of what was typed`() =
+        on {
+            file("a.txt").writeText("first")
+            // In the place of a vault: what matters is the order of the two.
+            val text = open("a.txt")
+            text.edit(pane)
+            text.type(" mine")
+            val locking = app.launch(start = CoroutineStart.UNDISPATCHED) { text.lockOut() }
+            text.close(pane)
+            locking.join()
+            delay(200)
+            assertTrue("it comes back by itself", texts.drafts.find(phone, "a.txt")?.returns == true)
+        }
+
     private fun nowhereIn(
         words: String,
         folder: File,
