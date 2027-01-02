@@ -62,6 +62,7 @@ esac
 case ",$features," in *,ssh,*)
     for port in "$FERRY_TEST_SSH_PORT" "$FERRY_TEST_SSH_PLAIN_PORT" "$FERRY_TEST_SSH_FILES_PORT" \
         "$FERRY_TEST_SSH_FULL_PORT" "$FERRY_TEST_SSH_ASK_PORT" "$FERRY_TEST_SSH_DROPBEAR_PORT" "$FERRY_TEST_SSH_NOFILES_PORT"; do
+        # shellcheck disable=SC2153  # it comes from the environment, like the ports
         reachable "$FERRY_TEST_SSH_HOST" "$port" || missing="$missing SSH($FERRY_TEST_SSH_HOST:$port)"
     done ;;
 esac
