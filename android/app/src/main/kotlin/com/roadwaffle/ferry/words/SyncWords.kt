@@ -29,6 +29,11 @@ sealed interface SyncStatus {
 
     data object Syncing : SyncStatus
 
+    /** Its folder is between two places on this phone. */
+    data class Moving(
+        val isStuck: Boolean,
+    ) : SyncStatus
+
     data object NeedsApproval : SyncStatus
 
     data class Waiting(
@@ -90,6 +95,7 @@ sealed interface SyncStatus {
 fun SyncStatus.title(): Int =
     when (this) {
         SyncStatus.Off -> R.string.status_off
+        is SyncStatus.Moving -> if (isStuck) R.string.status_move_stuck else R.string.status_moving
         SyncStatus.Syncing -> R.string.status_syncing
         SyncStatus.NeedsApproval -> R.string.status_needs_approval
         is SyncStatus.Waiting -> waitingWords(detail)

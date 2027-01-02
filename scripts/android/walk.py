@@ -280,7 +280,7 @@ def first_sync() -> None:
     tap("A New Folder on This Phone")
     tap("Start Syncing")
     see("2 to This Phone", part=True)
-    see("Up to date")
+    see("Up to date", part=True)
     if shell(f"cat {PHONE}/server.txt {PHONE}/Sub/deep.txt").split() != ["from-the-server", "deep"]:
         raise Stopped("the files are not on the phone as they were on the server")
 
@@ -295,6 +295,33 @@ def second_sync() -> None:
         raise Stopped("the deleted file is still on the server")
     if server(f"cat {SHARE}/.sync-trash/*/Sub/deep.txt").strip() != "deep":
         raise Stopped("the deleted file is not in the trash")
+
+
+def mirrored() -> None:
+    """A folder of the server comes here one way: what changes there follows, and what is made here never goes back."""
+    here = f"{PHONE}-mirror"
+    server(f"mkdir -p {SHARE}-mirror/In; echo one >{SHARE}-mirror/one.txt; echo two >{SHARE}-mirror/In/two.txt; chown -R ferry {SHARE}-mirror")
+    try:
+        locations()
+        reach("ferry")
+        button_of(f"{NAME}-mirror", "More")
+        tap("Mirror to This Phone…")
+        reach("A New Folder on This Phone")
+        reach("Start Syncing")
+        see("Up to date", part=True)
+        if shell(f"cat {here}/one.txt {here}/In/two.txt").split() != ["one", "two"]:
+            raise Stopped("the mirror is not what the server has")
+        shell(f"echo mine >{here}/mine.txt")
+        server(f"echo changed >{SHARE}-mirror/one.txt; rm {SHARE}-mirror/In/two.txt")
+        sync_now()
+        wait("what changed on the server", lambda: shell(f"cat {here}/one.txt").strip() == "changed")
+        if server(f"ls {SHARE}-mirror").split() != ["In", "one.txt"] or server(f"cat {SHARE}-mirror/one.txt").strip() != "changed":
+            raise Stopped("a mirror wrote to the folder it follows")
+        if shell(f"cat {here}/mine.txt").strip() != "mine":
+            raise Stopped("a mirror removed a file that it did not bring")
+    finally:
+        server(f"rm -rf {SHARE}-mirror")
+        shell(f"rm -rf {here}")
 
 
 def restart() -> None:
@@ -504,6 +531,7 @@ def vault() -> None:
     fill("Password", "walk-the-plank")
     fill("Password again", "walk-the-plank")
     reach("Create Vault")
+    reach("Open Vault")
     see(f"{NAME}-vault")
     tap("New Folder")
     see("Cancel")
@@ -693,8 +721,8 @@ def ask_while_closed() -> None:
     shell("cmd statusbar expand-notifications")
     tap_system("Review Changes")
     see("What it would do")
-    see("Approve and Sync")
-    tap("Approve and Sync")
+    see("Approve")
+    tap("Approve")
     wait("the approved run", lambda: server(f"ls {SHARE} | grep -c many").strip() == "0")
 
 
@@ -740,7 +768,7 @@ def main() -> int:
     stopped = None
     steps = [fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart]
     steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, vault, options, viewers, acknowledgments]
-    steps += [schedule, change_while_closed, ask_while_closed, phone_restarts]
+    steps += [mirrored, schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)
     walk_folder.walk = sys.modules[__name__]

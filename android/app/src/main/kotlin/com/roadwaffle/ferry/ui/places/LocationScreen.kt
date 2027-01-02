@@ -110,6 +110,7 @@ fun LocationScreen(
                 )
             }
             Where(ferry, places, location)
+            FolderWayRow(ferry, location)
             Space(ferry, location)
             UsedBy(ferry, places, location)
             if (id in places.away) {

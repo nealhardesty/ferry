@@ -63,7 +63,7 @@ A run stops and says **Needs approval**, before it changes anything, when:
 - the sync was changed since it last ran;
 - there is not enough room.
 
-Open **Review Changes** to see why it stopped and what it would do. **Approve and Sync** lets it go on. **Don’t Run** leaves everything as it is.
+Open **Review Changes** to see why it stopped and what it would do. **Approve** lets it go on. Go back, and everything stays as it is.
 
 A folder that looks empty is never taken to mean that everything was deleted. A disk that is not connected looks exactly like that.
 

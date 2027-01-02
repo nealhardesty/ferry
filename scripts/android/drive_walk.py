@@ -361,7 +361,7 @@ def sync() -> None:
     tap("A New Folder on This Phone")
     tap("Start Syncing")
     see("2 to This Phone", part=True)
-    see("Up to date")
+    see("Up to date", part=True)
     here = the_folder()
     if shell(f"cat '{here}/one.txt'").strip() != "from-drive":
         raise Stopped("the file is not on the phone as it is in Drive")

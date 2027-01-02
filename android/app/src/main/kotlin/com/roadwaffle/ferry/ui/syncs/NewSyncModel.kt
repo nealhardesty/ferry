@@ -42,7 +42,8 @@ data class NewSyncState(
     val more: List<SyncFolder.Existing> = emptyList(),
     /** Typed; without it the sync is named after its folders. */
     val name: String? = null,
-    val reviewFirstRun: Boolean = false,
+    /** Everything that is not asked first, as the defaults have it until it is changed. */
+    val options: SyncDraft = NewSyncModel.draft("", 0, emptyList(), SyncMode.TWO_WAY),
     val mode: SyncMode = SyncMode.TWO_WAY,
     val triggers: List<SyncTrigger> = NewSyncModel.usualTriggers,
     /** Folders inside the first one that are left out from the start. */
@@ -58,9 +59,10 @@ class NewSyncModel(
     private val core: CoreInterface,
     private val places: Places,
     start: SyncFolder?,
+    mode: SyncMode = SyncMode.TWO_WAY,
     private val joined: (String, String) -> String,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(NewSyncState(first = start))
+    private val mutableState = MutableStateFlow(NewSyncState(first = start, mode = mode))
     val state: StateFlow<NewSyncState> = mutableState.asStateFlow()
 
     fun setFirst(folder: SyncFolder?) =
@@ -87,7 +89,7 @@ class NewSyncModel(
 
     fun setName(name: String) = mutableState.update { it.copy(name = name) }
 
-    fun setReview(on: Boolean) = mutableState.update { it.copy(reviewFirstRun = on) }
+    fun setOptions(change: (SyncDraft) -> SyncDraft) = mutableState.update { it.copy(options = change(it.options)) }
 
     fun forgetShared() = mutableState.update { it.copy(shared = emptyList()) }
 
@@ -146,7 +148,13 @@ class NewSyncModel(
                 val firstId = place(first, name)
                 val others = (listOf(other) + now.more).map { place(it, name) }
                 val draft =
-                    draft(name, firstId, others, now.mode, now.triggers).copy(reviewFirstRun = now.reviewFirstRun)
+                    now.options.copy(
+                        name = name,
+                        hubLocationId = firstId,
+                        targetLocationIds = others,
+                        mode = now.mode,
+                        triggers = now.triggers,
+                    )
                 val made =
                     if (now.skipped.isEmpty()) {
                         core.addSync(draft)

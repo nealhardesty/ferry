@@ -494,6 +494,7 @@ def vault_locks() -> None:
     walk.fill("Password", "walk-the-plank")
     walk.fill("Password again", "walk-the-plank")
     reach("Create Vault")
+    reach("Open Vault")
     see("Safe")
     work()
     walk.button_of("Trip", "More")

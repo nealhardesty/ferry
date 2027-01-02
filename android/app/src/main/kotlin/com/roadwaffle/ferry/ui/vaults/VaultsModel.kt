@@ -6,11 +6,17 @@ import androidx.lifecycle.viewModelScope
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.FolderNames
 import com.roadwaffle.ferry.runtime.Places
+import com.roadwaffle.ferry.runtime.Syncs
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.childPath
 import com.roadwaffle.ferry.words.isCancelled
+import com.roadwaffle.ferry.words.isOfStorage
+import com.roadwaffle.ferry.words.isWrongPassword
+import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.problem
+import com.roadwaffle.ferry.words.vaultProblem
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +27,7 @@ import kotlinx.coroutines.withContext
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.VaultCipher
 import uniffi.ferry_ffi.VaultCreateRequest
+import uniffi.ferry_ffi.VaultStatus
 
 data class VaultFormState(
     val name: String = "",
@@ -29,8 +36,24 @@ data class VaultFormState(
     val keep: Boolean = false,
     /** Syncs may use the kept password with nobody there. */
     val unattended: Boolean = false,
+    val cipher: VaultCipher = VaultCipher.AES_GCM,
+    /** Seconds without use; `null` is the setting. */
+    val lockAfterSecs: UInt? = null,
+    /** The chosen folder itself holds the encrypted files, and not a new one in it. */
+    val inFolderItself: Boolean = false,
     val working: Boolean = false,
     val problem: Problem? = null,
+    /** It is the place of the encrypted files that is in the way. */
+    val storageAway: Boolean = false,
+    /** How many times a typed password was refused. */
+    val refused: Int = 0,
+    /** The kept password did not open it: nothing asks for the finger again. */
+    val keptFailed: Boolean = false,
+    /** A folder is being looked at, and whether a vault was found in it. */
+    val looking: Boolean = false,
+    val found: Boolean? = null,
+    /** The vault that was just made. */
+    val made: VaultStatus? = null,
 ) {
     /** What still has to be typed before a vault can be made. */
     @StringRes
@@ -38,7 +61,7 @@ data class VaultFormState(
         when {
             name.isBlank() -> R.string.vault_missing_name
             password.isEmpty() -> R.string.vault_missing_password
-            password.length < SHORTEST -> R.string.vault_short_password
+            password.length < PasswordStrength.SHORTEST -> R.string.vault_short_password
             again.isEmpty() -> R.string.vault_missing_again
             again != password -> R.string.vault_different
             else -> null
@@ -46,16 +69,15 @@ data class VaultFormState(
 
     /** Never the password (SPEC §25). */
     override fun toString() = "VaultFormState(working=$working)"
-
-    companion object {
-        const val SHORTEST = 8
-    }
 }
 
 /** Makes a vault, adds one that is there, and opens one (SPEC §10.3, §10.7). */
 class VaultsModel(
     private val core: CoreInterface,
     private val places: Places,
+    private val syncs: Syncs? = null,
+    /** The sync that the person opens it for. */
+    private val runs: Long? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(VaultFormState())
     val state: StateFlow<VaultFormState> = mutableState.asStateFlow()
@@ -63,37 +85,69 @@ class VaultsModel(
     fun edit(change: (VaultFormState) -> VaultFormState) =
         mutableState.update { now ->
             val next = change(now)
-            if (next == now) now else next.copy(problem = null)
+            if (next == now) now else next.copy(problem = null, storageAway = false)
         }
 
-    /** A new folder named after the vault, inside the folder that was chosen; then the vault in it. */
+    /** In a new folder named after the vault, inside the one that was chosen, or in that one itself. */
     fun create(
         location: Long,
         folder: String,
-        onOpen: (Long) -> Unit,
     ) = work {
         val form = state.value
         val name = form.name.trim()
         val storage =
-            core.addSyncFolder(location, childPath(folder, FolderNames.safe(name)), createFolder = true)
-        try {
-            core
-                .createVault(
-                    VaultCreateRequest(
-                        locationId = storage.id,
-                        name = name,
-                        password = form.password,
-                        cipher = VaultCipher.AES_GCM,
-                        keepPassword = form.keep,
-                        unattended = form.keep && form.unattended,
-                        lockAfterSecs = null,
-                    ),
-                ).vault.locationId
-        } catch (error: Exception) {
-            forget(storage.id)
-            throw error
-        }?.let(onOpen)
+            if (form.inFolderItself) {
+                storageAt(location, folder)
+            } else {
+                storageAt(location, childPath(folder, FolderNames.safe(name)), create = true)
+            }
+        val made =
+            core.createVault(
+                VaultCreateRequest(
+                    locationId = storage,
+                    name = name,
+                    password = form.password,
+                    cipher = form.cipher,
+                    keepPassword = form.keep,
+                    unattended = form.keep && form.unattended,
+                    lockAfterSecs = form.lockAfterSecs,
+                ),
+            )
+        mutableState.value = VaultFormState(made = made)
     }
+
+    /** Looks at what a folder holds before anything is asked (SPEC §10.3). */
+    fun look(
+        location: Long,
+        folder: String,
+    ) {
+        looking?.cancel()
+        mutableState.value = VaultFormState(looking = true)
+        looking =
+            viewModelScope.launch {
+                try {
+                    val storage = storageAt(location, folder)
+                    val refusal = core.detectVault(storage).problem()
+                    val name = lastName(folder).ifEmpty { places.state.value.name(location) }
+                    mutableState.value = VaultFormState(name = name, found = refusal == null, problem = refusal)
+                } catch (error: Exception) {
+                    if (error.isCancelled()) throw error
+                    mutableState.value = VaultFormState(found = false, problem = error.vaultProblem())
+                }
+            }
+    }
+
+    private var looking: Job? = null
+
+    /**
+     * The location a vault's encrypted files are in. One the core makes for a folder is not listed anywhere, and goes
+     * by itself when nothing comes of it.
+     */
+    private suspend fun storageAt(
+        location: Long,
+        folder: String,
+        create: Boolean = false,
+    ): Long = if (folder.isEmpty()) location else core.addSyncFolder(location, folder, createFolder = create).id
 
     /** Adds the vault a folder holds and opens it. It is not kept unless the password opens it. */
     fun openHere(
@@ -102,26 +156,18 @@ class VaultsModel(
         name: String,
         onOpen: (Long) -> Unit,
     ) = work {
-        val storage =
-            if (folder.isEmpty()) {
-                places.state.value
-                    .location(location)
-                    ?.id ?: location
-            } else {
-                core.addSyncFolder(location, folder, createFolder = false).id
-            }
-        val vault =
-            try {
-                core.addVault(storage, name).vault.id
-            } catch (error: Exception) {
-                if (folder.isNotEmpty()) forget(storage)
-                throw error
-            }
+        val storage = storageAt(location, folder)
+        // The listing only suggested it: now it is looked at properly.
+        val refusal = core.detectVault(storage).problem()
+        if (refusal != null) {
+            mutableState.update { it.copy(problem = refusal) }
+            return@work
+        }
+        val vault = core.addVault(storage, name).vault.id
         try {
             unlocked(vault)?.let(onOpen)
         } catch (error: Exception) {
             letGo { core.removeVault(vault) }
-            if (folder.isNotEmpty()) forget(storage)
             throw error
         }
     }
@@ -133,7 +179,14 @@ class VaultsModel(
 
     private suspend fun unlocked(vault: Long): Long? {
         val form = state.value
-        val status = core.unlockVault(vault, form.password.ifEmpty { null }, skipUnreadable = false)
+        syncs?.opens(vault, runs)
+        val status =
+            try {
+                core.unlockVault(vault, form.password.ifEmpty { null }, skipUnreadable = false)
+            } catch (error: Exception) {
+                syncs?.opens(vault, null)
+                throw error
+            }
         // Nothing typed: it is the kept one that opened it.
         if (form.keep && form.password.isNotEmpty() && !status.vault.keepPassword) {
             core.updateVault(vault, status.vault.settings(keep = true, unattended = form.unattended), form.password)
@@ -141,25 +194,32 @@ class VaultsModel(
         return status.vault.locationId
     }
 
-    /** The place that was made only to hold this vault goes again. No file is touched. */
-    private suspend fun forget(storage: Long) {
-        letGo { core.removeLocation(storage) }
-    }
-
     /** Undoes a step, also when the screen was left meanwhile. */
     private suspend fun letGo(undo: suspend () -> Unit) = withContext(NonCancellable) { quietly { undo() } }
 
     private fun work(action: suspend () -> Unit) {
         if (state.value.working) return
-        mutableState.update { it.copy(working = true, problem = null) }
+        mutableState.update { it.copy(working = true, problem = null, storageAway = false) }
+        val kept = state.value.password.isEmpty()
         viewModelScope.launch {
             try {
                 action()
                 // The core has the password; nothing here needs it any more.
-                mutableState.value = VaultFormState()
+                mutableState.update {
+                    if (it.problem != null) it.copy(working = false) else VaultFormState(made = it.made)
+                }
             } catch (error: Exception) {
                 if (error.isCancelled()) throw error
-                mutableState.update { it.copy(working = false, problem = error.problem()) }
+                val wrong = error.isWrongPassword()
+                mutableState.update {
+                    it.copy(
+                        working = false,
+                        problem = error.vaultProblem(kept),
+                        storageAway = error.isOfStorage(),
+                        refused = if (wrong && !kept) it.refused + 1 else it.refused,
+                        keptFailed = it.keptFailed || (wrong && kept),
+                    )
+                }
             } finally {
                 places.reload()
             }

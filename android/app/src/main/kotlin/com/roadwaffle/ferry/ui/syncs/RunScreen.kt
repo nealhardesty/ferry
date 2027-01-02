@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,6 +35,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.runtime.SyncStart
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
@@ -143,7 +145,9 @@ fun RunScreen(
     runId: Long,
     onBack: () -> Unit,
     onReview: () -> Unit,
+    onConflicts: () -> Unit,
 ) {
+    val act = rememberSyncStarter(ferry)
     val model = viewModel(key = "run-$runId") { RunModel(ferry.core, runId) }
     val state by model.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
@@ -178,11 +182,24 @@ fun RunScreen(
                 )
                 val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 if (live != null) {
-                    RunBar(live, Modifier.padding(horizontal = 16.dp))
-                    live.file?.let { Note(it) }
+                    LiveProgress(live, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    LivePairs(live) { placeName(places, sync, it) }
                     OutlinedButton({ ferry.syncs.stop(syncId) }, wide) { Text(stringResource(R.string.stop)) }
                 } else {
-                    Ending(run, sync != null, { ferry.quick.run(syncId) }, onReview)
+                    Ending(run, sync?.let { SyncStart.of(it, syncs, places) }, {
+                        sync?.let { one ->
+                            act(one, it)
+                        }
+                    }, onReview)
+                    val conflicts = sync?.openConflicts?.toInt() ?: 0
+                    if (run.result == RunResult.DONE_WITH_ISSUES && conflicts > 0) {
+                        ListRow(
+                            title = pluralStringResource(R.plurals.conflicts_to_resolve, conflicts, conflicts),
+                            icon = R.drawable.ic_fork_right,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            onClick = onConflicts,
+                        )
+                    }
                 }
             }
             if (live != null) return@LazyColumn
@@ -241,7 +258,11 @@ private fun LazyListScope.files(
                 listOfNotNull(
                     item.words(context, names(item.pairId)),
                     why?.let { stringResource(issueWords(it).first) },
-                    why?.let { stringResource(R.string.details, it) },
+                    why?.let { code ->
+                        val tries = item.attempts.toInt()
+                        val times = if (tries > 1) stringResource(R.string.run_tries, code, tries) else code
+                        stringResource(R.string.details, times)
+                    },
                 ).joinToString("\n"),
         )
     }
@@ -259,13 +280,18 @@ private fun LazyListScope.files(
 @Composable
 private fun Ending(
     run: RunRecord,
-    canRun: Boolean,
-    onRun: () -> Unit,
+    /** What its sync's main button does now; `null` when there is no such sync. */
+    start: SyncStart?,
+    onStart: (SyncStart) -> Unit,
     onReview: () -> Unit,
 ) {
     val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     val again: @Composable () -> Unit = {
-        if (canRun) Button(onRun, wide) { Text(stringResource(R.string.sync_now)) }
+        if (start != null && start != SyncStart.Stop && start.isOffered) {
+            Button({ if (start == SyncStart.Review) onReview() else onStart(start) }, wide) {
+                Text(start.words(), textAlign = TextAlign.Center)
+            }
+        }
     }
     when {
         run.wasStopped -> {
@@ -279,7 +305,7 @@ private fun Ending(
 
         run.result == RunResult.STOPPED_BY_GUARD -> {
             Note(stringResource(R.string.run_guard_note))
-            if (canRun) Button(onReview, wide) { Text(stringResource(R.string.sync_review_changes)) }
+            if (start != null) Button(onReview, wide) { Text(stringResource(R.string.sync_review_changes)) }
         }
 
         run.result == RunResult.FAILED -> {
@@ -414,6 +440,9 @@ private fun PairOutcome.words(
             listOfNotNull(
                 conflicts.toInt().takeIf { it > 0 }?.let {
                     context.resources.getQuantityString(R.plurals.conflicts, it, it)
+                },
+                issues.toInt().takeIf { it > 0 }?.let {
+                    context.resources.getQuantityString(R.plurals.run_cannot_copy, it, it)
                 },
             )
     return listOf(context.getString(ended), numbers.joinToString(", ")).filter { it.isNotEmpty() }.joinToString("\n")

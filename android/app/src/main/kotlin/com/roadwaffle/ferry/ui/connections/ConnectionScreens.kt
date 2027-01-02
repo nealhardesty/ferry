@@ -69,7 +69,6 @@ import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ConnectionRecord
-import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.SmbSignIn
 
 /** What can be added: this phone's files, a server, or an account. */
@@ -80,6 +79,7 @@ fun AddLocationScreen(
     onBack: () -> Unit,
     onKind: (ConnectionKind) -> Unit,
     onVault: () -> Unit,
+    onExistingVault: () -> Unit,
     onRepository: () -> Unit,
     onFound: (FoundServer) -> Unit,
 ) {
@@ -139,7 +139,7 @@ fun AddLocationScreen(
             KindRow(R.string.git_repository, R.string.git_repository_note, R.drawable.ic_fork_right, onRepository)
             SectionTitle(R.string.vaults)
             KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
-            Note(stringResource(R.string.vault_existing))
+            KindRow(R.string.vault_add, R.string.vault_add_note, R.drawable.ic_folder_open, onExistingVault)
             HelpLink(HelpTopic.CONNECTIONS)
         }
     }

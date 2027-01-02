@@ -236,6 +236,11 @@ fun Waiting(
     if (words != null) Text(stringResource(words), color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** What to do about it, with the names it is about. */
+@Composable
+internal fun Problem.adviceWords(): String =
+    if (names.isEmpty()) stringResource(advice) else stringResource(advice, *names.toTypedArray())
+
 /** A failure where the thing that failed is: what happened, what to do, and the code. */
 @Composable
 fun ProblemRow(
@@ -245,7 +250,7 @@ fun ProblemRow(
     modifier = modifier.testTag("problem"),
     supportingContent = {
         Column {
-            Text(stringResource(problem.advice))
+            Text(problem.adviceWords())
             Text(stringResource(R.string.details, problem.code), style = MaterialTheme.typography.labelSmall)
         }
     },
@@ -282,7 +287,7 @@ fun ProblemDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(problem.advice))
+                Text(problem.adviceWords())
                 Text(stringResource(R.string.details, problem.code), style = MaterialTheme.typography.labelSmall)
             }
         },

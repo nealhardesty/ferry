@@ -39,6 +39,8 @@ fun ChooseDestination(
     onCancel: () -> Unit,
     /** Which locations can be chosen at all. */
     offers: (LocationRecord) -> Boolean = { true },
+    /** What can be chosen besides a folder that is there. */
+    above: (@Composable () -> Unit)? = null,
     onChoose: (Long, String) -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
@@ -56,6 +58,7 @@ fun ChooseDestination(
             TopAppBar(title = { Text(title, maxLines = 1) }, navigationIcon = { BackButton(onCancel) })
         }) { padding ->
             LazyColumn(Modifier.padding(padding).testTag("destinations")) {
+                if (above != null) item(key = "above") { above() }
                 val folders =
                     places.favourites.filter { place ->
                         place.isFolder && place.locationId !in places.away &&

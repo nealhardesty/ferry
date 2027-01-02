@@ -3,7 +3,9 @@ package com.roadwaffle.ferry.runtime
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.roadwaffle.ferry.ui.syncs.NewSyncModel
+import com.roadwaffle.ferry.words.MOVING
 import com.roadwaffle.ferry.words.Problem
+import com.roadwaffle.ferry.words.failure
 import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.CoroutineScope
@@ -211,6 +213,8 @@ class QuickSyncs(
     private val syncs: Syncs,
     private val scope: CoroutineScope,
     private val kept: SharedPreferences?,
+    /** Goes on with a folder's move that stopped on the way. */
+    private val onMoveAgain: () -> Unit = {},
     /** Shows the question of a run that stopped to ask. */
     private val onAsks: (Long) -> Unit,
 ) {
@@ -268,6 +272,69 @@ class QuickSyncs(
         }
 
     fun review(syncId: Long) = onAsks(syncId)
+
+    /** Does what the main button of a sync said when it was pressed. [onUnlock] asks for the vault it waits for. */
+    fun act(
+        syncId: Long,
+        start: SyncStart,
+        onUnlock: (VaultStatus) -> Unit,
+    ) {
+        when (start) {
+            SyncStart.Stop -> {
+                syncs.stop(syncId)
+            }
+
+            SyncStart.Review -> {
+                review(syncId)
+            }
+
+            SyncStart.Run -> {
+                run(syncId)
+            }
+
+            is SyncStart.Unlock -> {
+                onUnlock(start.vault)
+            }
+
+            is SyncStart.Moving -> {
+                if (start.isStuck) onMoveAgain() else mutableState.update { it.copy(problem = failure(MOVING)) }
+            }
+
+            SyncStart.TurnOn -> {
+                scope.launch {
+                    try {
+                        syncs.turn(syncId, true)
+                        goOn(syncId, onUnlock)
+                    } catch (error: Exception) {
+                        mutableState.update { it.copy(problem = error.problem()) }
+                    }
+                }
+            }
+        }
+    }
+
+    /** What was in the way is gone: a vault is open, or the sync is on. There may be another vault in the way. */
+    fun goOn(
+        syncId: Long,
+        onUnlock: (VaultStatus) -> Unit,
+    ) {
+        scope.launch {
+            places.reload()
+            syncs.reload()
+            val sync = syncs.state.value.sync(syncId) ?: return@launch
+            when (val next = SyncStart.of(sync, syncs.state.value, places.state.value)) {
+                is SyncStart.Unlock -> {
+                    withContext(Dispatchers.Main) { onUnlock(next.vault) }
+                }
+
+                SyncStart.Review, SyncStart.Run -> {
+                    act(syncId, next, onUnlock)
+                }
+
+                SyncStart.Stop, SyncStart.TurnOn, is SyncStart.Moving -> {}
+            }
+        }
+    }
 
     /** A vault was opened to sync a folder of it: does what its menu offers now that it is. */
     fun carryOn(

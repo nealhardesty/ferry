@@ -94,6 +94,8 @@ internal class Shown(
     val carried: List<Carried>,
     /** What the menu of a folder says of syncing it. */
     val syncItems: @Composable (onDismiss: () -> Unit) -> Unit,
+    /** Leaves it out of its syncs, or takes it back in. */
+    val onSkip: (out: Boolean) -> Unit,
     val ticked: Boolean?,
     val onShare: () -> Unit,
     /** For something that is not here: opens it from where it is. */
@@ -266,7 +268,7 @@ private fun Shown.Items(
         if (leaves != null) {
             MenuItem(R.string.skipped_again, R.drawable.ic_visibility) {
                 onDismiss()
-                model.syncAgain(item, leaves)
+                onSkip(false)
             }
         }
         MenuItem(R.string.info, R.drawable.ic_info) {
@@ -301,7 +303,7 @@ private fun Shown.Items(
             if (out) R.drawable.ic_visibility else R.drawable.ic_visibility_off,
         ) {
             onDismiss()
-            if (out) model.syncAgain(item, leaves) else model.dontSync(item, leaves)
+            onSkip(!out)
         }
     }
     MenuItem(
