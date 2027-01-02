@@ -40,10 +40,24 @@ L-1 to L-7 need nothing from the owner. L-1 to L-4 first: they say whether Linux
 reached the other folder in 5.5 s. The rest of the core tests have not run on Linux there. After the first run there is one more that finds nothing to
 do; the Mac looks into it. The linker ran out of memory once: `CARGO_BUILD_JOBS=2` and `CARGO_PROFILE_DEV_DEBUG=0` helped.
 
-## To come
+## Second round: files over SSH without SFTP
 
-Files on SSH computers without SFTP, and terminals that go on in `tmux`, are being built on the Mac (ROADMAP §4.10). When their branches are here,
-real servers under WSL2 are wanted: Ubuntu's OpenSSH with SFTP switched off, and its own `tmux`. Android's half of both follows the core.
+On the branch **`ssh-shell-files`** (not `daemon`, not `master`), pushed on 2027-01-02 at `a1b16d54`. Its `docs/handoff/ssh-shell-files.md` says what
+there is. The owner has called this the most important work now. A worktree of its own again.
+
+**Known, and being mended on the Mac:** when a computer stops offering SFTP, Ferry goes over to the commands by itself, and the same path may then be
+another folder; a move between two Btrfs subvolumes is not seen as one between two disks; a private file can be read by others of that computer
+while it is being sent. So use made-up files only, and do not report these three again.
+
+| | Job | It passes when | Result |
+|---|---|---|---|
+| L-12 | `make ssh-test` and the SSH tests of the engine and the store on x86_64 in Ubuntu, then `make stores-up` and `make test-ssh`. The old container on port 11028 has to be built anew, which `stores-up` does | No failure | |
+| L-13 | A real OpenSSH server of Ubuntu without SFTP: `/usr/sbin/sshd -D -f` with a configuration, host key and port above 1024 of your own, started as your own user, no `Subsystem` line, listening on 127.0.0.1 only. Nothing in `/etc` changes. Then, with `ferry-cli` or the tests: list, read, write, rename, delete, and a two-way sync of 2,000 files | The way is `sftp-program` where `sftp-server` is installed. In a container without that package it is `commands`. Both sides equal, second run does nothing | |
+| L-14 | The same with other login shells for the account, in containers: `bash`, `zsh`, `fish`, `tcsh`, with start-up files that print a greeting | As L-13, no path or name changed | |
+| L-15 | The server on a slow line: `tc netem` with 80 ms and 1% loss, **inside the container's own network and never the computer's**; if that needs `--privileged`, leave it out (`--cap-add NET_ADMIN` is enough). 1,000 small files and one of 200 MB, each of the ways | The times, written down; nothing lost; no error that goes away by itself | |
+| L-16 | The line cut 30 times in the middle of a sync that uses commands (`docker pause`, and `docker kill` with a new start), in each mode | Nothing lost, no half file under a real name, and the next run finishes | |
+
+Terminals that go on in `tmux` come next; the branch is not here yet.
 
 ## Found
 
