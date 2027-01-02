@@ -7,7 +7,8 @@ Begun 2027-01-01 on branch `ssh-ios`. What the screens do: SPEC §16.2. The desi
 | What | Where (`apple/Ferry/`) |
 |---|---|
 | The core's calls, for the screens; the error codes | `Core/TerminalCore.swift`, `LiveCore+Terminal.swift` |
-| The stand-in: two computers and a shell that is none | `Core/PreviewTerminal.swift`, scenario `ssh` in `PreviewSetup.swift` |
+| Files in another way than before: the button and what it does | `Shared/Setup/OtherWay.swift` |
+| The stand-in: four computers (one over tmux, one whose files come in another way now) and a shell that is none | `Core/PreviewTerminal.swift`, scenario `ssh` in `PreviewSetup.swift` |
 | An address taken apart; a fingerprint from a key line; the line that adds a key | `Features/Connections/SSHAddress.swift` |
 | The form, and the sheet with the fingerprint | `SSHForm.swift`, `SSHFormSections.swift`, beside it |
 | The view that draws, over SwiftTerm | `Features/Terminal/TerminalSurface.swift` |

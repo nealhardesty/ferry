@@ -88,6 +88,8 @@ struct ConnectionStateLabel: View {
         if state == .unreachable, code == "store.unreachable.tailscale_off" {
             return String(localized: "Tailscale is off")
         }
+        // The computer answers, and its terminal works.
+        if state == .unreachable, code == SshCode.filesFailed { return String(localized: "Its SFTP did not start") }
         // The password is not what is wrong, and must not be typed again.
         if state == .needsSignIn, SshCode.isHostKey(code) { return String(localized: "Check its fingerprint") }
         let title = String(localized: state.title)

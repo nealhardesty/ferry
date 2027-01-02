@@ -76,12 +76,17 @@
 
         func acceptSshFiles(connectionId: Int64) async throws -> SshFiles {
             await setup.pause()
-            var ssh = try ssh(connectionId)
+            let ssh = try ssh(connectionId)
             guard ssh.host == PreviewTerminal.otherWayHost else { return ssh.files ?? .sftp }
-            ssh.files = .commands
+            let changed = SshSettings(
+                host: ssh.host, user: ssh.user, signIn: ssh.signIn, publicKey: ssh.publicKey, hostKey: ssh.hostKey,
+                terminal: ssh.terminal, files: .commands)
             let tops = setup.change { state -> [Int64] in
                 if let index = state.connections.firstIndex(where: { $0.id == connectionId }) {
-                    state.connections[index].settings = .ssh(ssh: ssh)
+                    let old = state.connections[index]
+                    state.connections[index] = PreviewSetup.connection(
+                        id: old.id, name: old.name, settings: .ssh(ssh: changed), state: old.state,
+                        lastSuccess: old.lastSuccessMs, hasSecret: old.hasSecret)
                 }
                 return state.locations.filter { $0.connectionId == connectionId }.map(\.id)
             }

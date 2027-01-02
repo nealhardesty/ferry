@@ -132,6 +132,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Listened<S> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 

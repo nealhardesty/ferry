@@ -229,6 +229,8 @@ struct SSHFormTests {
         let error = PreviewSetup.error(.unreachable, SshCode.filesFailed)
         let scene = ProblemStep.Scene(connectionId: 32, canRetry: true)
         #expect(ProblemStep.step(for: error, in: scene) == .otherWay(connectionId: 32))
+        #expect(
+            ConnectionStateLabel.words(.unreachable, code: error.code, lastSuccessMs: nil) == "Its SFTP did not start")
         #expect(error.headline.key == "This computer's SFTP did not start.")
         #expect(error.offlineReason.key.hasPrefix("This computer no longer gives"))
     }

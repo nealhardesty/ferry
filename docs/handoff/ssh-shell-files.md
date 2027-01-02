@@ -22,21 +22,13 @@ is the third (`tools.rs` what the computer has, `script.rs` what is said to its 
 | `SshSettings.files: SshFiles?` | The way that is kept. Ferry writes it. `update_connection` and `test_connection_edit` ignore what a draft has here, so a form needs no change |
 | The report of a connection's test | A new line `Files` between `Terminal` and `Listing`, in words |
 
-**Screens on iPhone and iPad that should change** (nothing in `apple/` was touched):
+**On iPhone and iPad** all of this is built (2027-01-02): the line in the connection's details, the button **Use the Other Way**
+(`Shared/Setup/OtherWay.swift`), and the words for `store.ssh.no-files`, which no longer name SFTP as the only answer. SPEC §8.12
+says where the button stands. Android owes the same: [parity.md](parity.md).
 
-- The connection's details: one line for `ssh_files`. Words that fit: "SFTP", "SFTP, started by Ferry", "The computer's own commands".
-- **New: `store.ssh.files-another-way`** wherever a connection's error is shown (its details, its folder, a sync that stopped). Words that
-  fit: "This computer no longer gives its files as before. Another way may show other folders." with the button **Use the Other Way**,
-  which calls `accept_ssh_files`, and beneath it "Syncs show what they would do before they change anything."
-- **New: `store.ssh.files-failed`**: "This computer's SFTP did not start." It is tried again by itself. Offer the same button.
-- `FerryError+Words.swift` says for `store.ssh.no-files` "Switch SFTP on in the SSH server of the computer to reach its files."
-  That is no longer the usual reason. The code now means that there is no SFTP, no `sftp-server`, and no shell with the usual
-  commands. Better: "This computer gives no way to its files. SFTP, or a shell with the usual commands, is needed."
-- Help, and the text beside "Add It for the Terminal", should no longer say that SFTP is needed.
-- A connection that was added for its terminal only needs nothing: the next time it is opened its files are there. If a screen
-  keeps in mind that a connection is for a terminal only, it must not; the code comes fresh with each try.
-- `SSHLiveTests.swift` and `StoresFlowTests.swift` use port 11028, which is still a computer with no way to its files. They were
-  not run with this change.
+- A connection that was added for its terminal needs nothing: the next time it is opened its files are there. No screen may keep
+  in mind that a connection has none; the code comes fresh with each try.
+- `SshFiles.Unknown` is a way that a later Ferry wrote and this one does not know, read from a backup. `ssh_files` never answers it.
 
 ## Running the tests
 

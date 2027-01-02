@@ -508,7 +508,7 @@ const fn kind_name(kind: ConnectionKind) -> &'static str {
 
 fn failure_words(error: &FerryError) -> &'static str {
     match error.detail().code.as_str() {
-        "store.ssh.no-files" => return "it allows a terminal only, and no files",
+        "store.ssh.no-files" => return "it gives no way to its files",
         "store.ssh.files-another-way" => {
             return "it no longer gives its files as before, and another way may show other folders";
         }
@@ -1373,7 +1373,7 @@ mod tests {
         );
         assert_eq!(
             failure_words(&error),
-            "it allows a terminal only, and no files"
+            "it gives no way to its files"
         );
     }
 

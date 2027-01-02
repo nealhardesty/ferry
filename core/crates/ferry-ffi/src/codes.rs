@@ -193,7 +193,7 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "no_files",
         Family::Reason,
-        "This computer allows a terminal only, and no files.",
+        "This computer gives no way to its files.",
     ),
     row(
         "files_another_way",
@@ -766,7 +766,7 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "store.ssh.no-files",
         Family::Whole,
-        "This computer allows a terminal only, and no files.",
+        "This computer gives no way to its files.",
     ),
     row(
         "store.ssh.files-another-way",
