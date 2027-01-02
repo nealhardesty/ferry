@@ -310,7 +310,7 @@ Asked for by the owner, after 1.0.
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 | A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
 | A computer over SSH: files, syncs, a terminal, mosh (§4.7) | Large | Nothing. Built in 0.13.0 for iPhone and iPad; Android has the core and owes its screens |
-| A backup of Ferry's configuration, kept in a folder (§4.8) | Small | **Built for iPhone and iPad**, for the version after 0.13.1. Android and the command line's daemon are left |
+| A backup of Ferry's configuration, kept in a folder (§4.8) | Small | **Built for iPhone and iPad**, for the version after 0.13.1. Joined with the setup file of the command line (§4.4). Android is left |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
@@ -360,7 +360,7 @@ Asked for on 2026-12-28 as an app for each desktop. **Changed by the owner on 20
 
 Steps 1 and 2 were finished on 2027-01-01 on branch `daemon` (`docs/handoff/daemon.md`), tried on a Mac and in a Linux container, not yet in WSL2. Step 3 was built the same day and tried on a Mac and in a Linux container: WSL2 and the owner's day are to come. Step 4 followed, tried on a Mac only. Step 5 was built on 2027-01-02 and tried with a real systemd in a container (Debian 13), a restart and a keyring included; on a Mac only with a stand-in for `launchctl`, in WSL2 not at all. Steps 1 to 5 are the first version that can be used. Step 6 was built the same day and tried on a Mac against git's own server and a stand-in for Google; V-54 needs a real sign-in. Everything is built on the Mac; WSL2 is tried on the Windows PC (`docs/handoff/two-machines.md`).
 
-**Afterwards, in this order if at all:** the export from and to the phone (V-55, with §4.8); the integrations of §4.9; native Windows.
+**Afterwards, in this order if at all:** the export from and to the phone on the screen's first page (the commands are built, SPEC §28.11; V-55 is open); the integrations of §4.9; native Windows.
 
 ### 4.5 No marker file on a sync's folders: outline
 

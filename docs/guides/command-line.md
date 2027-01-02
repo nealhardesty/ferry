@@ -57,6 +57,22 @@ From then on Ferry syncs by itself: when a file changes, and on the schedule you
 
 `ferry status` says what needs you, and `ferry` shows everything.
 
+## Move to another computer
+
+On the old one, `ferry config export setup.age --with-secrets` writes everything you set up into one file and asks for a passphrase. No files of yours are in it. Take it to the new one:
+
+```sh
+ferry config import setup.age            # shows what is in it, changes nothing
+ferry config import setup.age --yes      # adds it
+ferry sync set Notes --enable            # switches a sync on
+```
+
+Syncs come in switched off, and their first run deletes nothing. A folder that is not there under the same path is asked for: `ferry status` names it and the command. The file can also come from Ferry on an iPhone or iPad, or go to one.
+
+## When a computer's files are reached another way
+
+Ferry reads a computer over SSH by SFTP, or with its own commands where it has none. If that changes, the same path may be another folder, so Ferry stops and asks. `ferry status` says so, and after you have looked, `ferry connection files pi --other-way` goes on. Syncs there start with a first run, which deletes nothing.
+
 ## Update
 
 Type the install line again, or `brew upgrade ferry` and then `ferry daemon restart`. Your syncs and passwords stay.

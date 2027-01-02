@@ -78,15 +78,12 @@ variables afterwards.
 - `ferry-cli/tests/screen.rs` opens the built program in a real terminal, made by the system's `script`,
   and compares the forms with what the setup file means.
 - A new action is one line in `App::own_actions`; a new setting is one field in `form.rs`.
-- The SSH form has room for how the terminal connects (automatic, mosh, tmux, plain), once the setup
-  file has a key for it: one field with `.only(&["ssh"])` among the options of `connection_fields()`.
 - The place for taking a setup over from elsewhere (`ferry config import`) is the first page,
   `view.rs`, and the Settings tab. Neither has it yet.
 
 ## Unfinished, on purpose
 
 - `keep_wsl_running` is checked and not followed: it waits for V-52.
-- `ferry config export` and `import` are another branch's.
 - A Google Drive connection in the file names its account, and waits until that is signed in.
 - A repository needs a name and an address for its commits. Without them its first run stops, and `ferry
   status` says so; your own `~/.gitconfig` is not read.
@@ -207,15 +204,33 @@ they do in ARCHITECTURE §12.5, the page for a person in `docs/guides/command-li
 - **Each package is asked for every kind of storage by name**, and syncs a folder to a real SSH, SMB, WebDAV and S3
   server. Packed without `drive` on purpose, it was refused three times over: by the list, by "built: false" and
   by the sign-in that did not begin.
-- **mosh is not in it**: `ferry` opens no terminal on another computer.
+- **mosh is not in it**: `ferry` opens no terminal on another computer. `terminal` in the setup file is for the apps.
 - **For zsh, `ferry completions zsh` was of use only to `eval`.** As a file, which is what Homebrew makes of it,
   zsh never loaded it. It does now, and the first Tab answers.
 - A first build of all four takes about 22 minutes with three jobs; 15 to 18 MB each.
 - On a Mac the formula was tried once by hand, with a copy of Homebrew in a temporary folder whose check of Apple's
   tools was taken out: installed, ran, signature whole, removed. `brew test` did not run there, for want of an SDK.
 - Linux for x86_64 is tried emulated, a Mac's x86_64 under Rosetta. No real computer of either was used.
-- Before a release: the jobs in `release.yml`, the repository `homebrew-ferry`, the lines in `README.md` under
-  "Getting Ferry", and taking the note "Not available yet" out of the page.
+- Before a release: set the repository's variable `RELEASE_CLI` to `true` (the jobs in `release.yml` are written and
+  **have never run**), make the repository `homebrew-ferry`, and take "not available yet" out of `README.md` under
+  "Getting Ferry" and out of the page.
+
+## Joined with the release branch (2027-01-02)
+
+| | Where |
+|---|---|
+| What goes over from `ferry.toml` | `ferry-config/src/carry.rs`; the commands in `ferry-cli/src/cmd/config/backup.rs`; the core's half in `docs/handoff/config-backup.md` |
+| Folders that wait to be picked | `waits()` in `ferry-config/src/made.rs`; `ferry location pick` writes them into the file |
+| The question about another way to the files | `files` in `ferry-cli/src/cmd/connection.rs`, `other_way` in `ferry-tui/src/app.rs`, the needs `other_way`, `host_key` and `folder` in `ferry-daemon/src/state.rs` |
+
+Tests: `ferry-cli/tests/backup.rs`. The one about another way needs `make stores-up` and `eval "$(scripts/stores/env.sh)"`.
+
+- **A cloned repository was forgotten when the setup file changed**, if it was cloned with `--into`. No file was
+  touched. It is not in any release.
+- **A run said "unsupported" where a person had to be asked**, so neither the daemon nor the phone's sync screen could
+  offer the answer. Mended in the engine (`code_of`), in a commit of its own; it matters to 0.14.0 too.
+- A first run of a sync that never ran here, and only copies, goes ahead after the answer. One that ran asks.
+- Not tried: a backup from a real iPhone here, or one from here on a real iPhone. The tests use files of the same core.
 
 ## What the Windows PC found, and what became of it
 

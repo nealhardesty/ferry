@@ -1407,6 +1407,7 @@ The database stays what the core works from. `ferry-config` compares the file wi
 - **Identity.** Each table in the database has its name in the file. A rename is recognised as SPEC §28.4 says. Anything in doubt is set aside and added, because that is safe: a first run deletes nothing.
 - **A folder in the file is a location of its own**, here (`~/x`) and in a connection (`name:path`), so that the checks on a location's top folder (SPEC §6.9, SPEC §6.19) apply to exactly that folder. Its name is what the file writes, which no name of a person's can be. A folder in a vault or in a named location is a folder of a sync (SPEC §6.21).
 - **`toml_edit` keeps comments and order.** After each edit the new text is read again and must say exactly what was meant, or it is not written.
+- **Export and import** (SPEC §13): `ferry-backup` has one field for the text of the file, `setup_file`, which the apps pass over; `Core::write_backup_of_computer` and `BackupFile::setup_file` are for this tool alone and not exported to them. `ferry-config/src/carry.rs` says which entries the core's half does not have, and writes the chosen ones here through the same comparison as any other change. A folder that is not picked yet stays out of the file, and nothing tidies away one that something inside it uses.
 - **Watching.** `notify` watches the file's folder and is a hint; the daemon looks at the file once a minute anyway.
 
 ### 15.5 Parts that differ by system

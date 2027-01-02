@@ -1640,6 +1640,15 @@ A passphrase is offered, and on to begin with. With one the whole file is encryp
 - **An item that makes no sense** (a server without an address, a schedule that cannot be) is marked with the reason and cannot be chosen. The others can.
 - **Picking a device folder** is refused when a sync would then have one of its folders inside the other (§6.12).
 
+**A computer's export also carries its setup file** (§28.4) as it stands, in a field of its own that other devices pass over. The file says more than the rest of the export: entries that wait for something, the computers a sync is for, every time at which a repository syncs, folders by `~`. It holds no secret, and is none of this tool's settings. On another computer:
+
+- What is in the file and nowhere else is one more item of the list, and can be taken or left like the others. What is taken is written into the `ferry.toml` that is there, under its new name if the name was taken. An entry that is there already is not changed.
+- **A folder that exists here under the same path is picked without asking**; with `~`, that is the same folder of this person's home. Any other waits for `ferry location pick <name> <folder>` or the screen (§28.8), and is written into the file only then.
+- A repository is cloned with `ferry repo clone --restored <name>`, and `--into <folder>` says where.
+- A sync comes in with `enabled = false` and without what it learned, as everywhere.
+
+An export from a phone opens on a computer and the other way round. ⚠ V-57: on a real phone this has not been tried.
+
 **The file is taken for a stranger's.** At most 16 MB; a passphrase that would take more than 256 MB of memory to check is refused; a file with a higher format number is refused, and says that it needs a newer Ferry; names, paths and addresses are checked as if somebody had typed them. Ferry writes the file under another name first and then moves it, with mode 0600 where there are modes.
 
 ### 13.1 Phone to phone
@@ -3063,7 +3072,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry errors` | The stable error codes with words for each, or the words for one (ARCHITECTURE §5.1.1) |
 | `ferry play-url` | Serves one file on 127.0.0.1 for a media player, until interrupted |
 | `ferry settings list\|get\|set\|reset` | Settings |
-| `ferry config export\|import` | `export <file>` writes the setup to one file (§13), encrypted with a passphrase that is asked for twice, read from `FERRY_BACKUP_PASSPHRASE`, or from standard input with `--password-stdin`; `--no-passphrase` leaves it readable and says so; `--with-secrets` puts passwords, sign-ins and keys in. `import <file>` shows what a file has and changes nothing; `--yes` adds everything new, `--only <keys>` some of it |
+| `ferry config export\|import` | `export <file>` writes the setup to one file (§13), encrypted with a passphrase that is asked for twice, read from `FERRY_BACKUP_PASSPHRASE`, or from standard input with `--password-stdin`; `--no-passphrase` leaves it readable and says so; `--with-secrets` puts passwords, sign-ins and keys in. `import <file>` shows what a file has and changes nothing; `--yes` adds everything new, `--only <keys>` some of it. What stands in `ferry.toml` alone goes along (§13) |
 | `ferry sync add\|list\|show\|set\|plan\|run\|stop\|approve\|status\|history\|conflicts\|resolve\|trash\|exclude\|include\|reset\|remove\|due` | Syncs: make one between locations (a vault's name is a location), see its plan with the reason for each item, run it, approve a run a guard stopped, and look at what it did |
 | `ferry due list\|run\|notices` | `list`: the status of every sync (§5.8) and what a background sync would run. `run` does what the app does when the system wakes it (§15.4): runs what is due, longest overdue first, until `--deadline <seconds>`, and prints what ran, what waits and why, and when to look again. `notices` prints, once, what the app would have notified about (§21.4). The device's state is stated with `--network wifi\|cellular\|wired\|other\|offline`, `--wifi <name>`, `--battery`, `--low-power` and `--tailscale <address>`; with none, the device is on power and on Wi-Fi. `--opened`, `--automation` and `--background` choose the kind of wake, and `--sync <sync>` names one sync |
 | `ferry diff` | Two text files, or with `--conflict <number>` a conflict's two versions, line by line (§6.22). Status 0 when they are the same, 24 when they differ or were not compared |
@@ -3073,6 +3082,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry pause [<sync>] [for <time>]`, `ferry resume [<sync>]` | Hold all syncs, or one, and let them go on (§28.6) |
 | `ferry config path\|show\|check\|set\|apply\|restore` | The setup file (§28.4): where it is, what it says, what is wrong with it, and using it. `set <connection\|location\|sync> <name> <key>=<value> …` writes lines into an entry or makes a new one, and uses it; `<key>=` takes a line out. `--check` only shows the lines and what is wrong with them, and `--new` refuses a name that is taken. The other folders that a sync gets by it are made if they are not there; a first folder that is not there is not, and the sync waits. An entry that only waits is taken out of the file by `ferry sync remove` and its like |
 | `ferry secrets list\|ask` | Where passwords and keys are kept, which are missing, and giving them (§28.5) |
+| `ferry connection files <connection>` | For a computer over SSH: how its files are reached (§8.12). When that is no longer the way it was, it ends with 8, and `--other-way` accepts the way that works now. No other command does, `--yes` included |
 | `ferry connection trust <connection>` | For a computer over SSH: says the fingerprint of its key, and accepts it with `--host-key` (§28.11) |
 | `ferry daemon run\|start\|stop\|restart\|status\|log` | The process that carries out the others, when one runs (§28.3) |
 
@@ -3498,6 +3508,8 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-02 | The command-line program had no Google Drive when it was built alone, and said so only to somebody who tried to sign in: its list of features left `drive` out. A build of the whole workspace adds up the features of all its crates, so every test run with `--workspace` had it. What is shipped is to be built, and tried, the way it is shipped | The first test of a sign-in in `ferry-cli` alone |
 | 2027-01-02 | Homebrew on a Mac refuses a formula without a bottle when Apple's Command Line Tools are older than it wants, even one that only unpacks a program and compiles nothing | Installing Ferry's formula with a copy of Homebrew in a temporary folder on macOS 27 |
 | 2027-01-02 | A completion script for zsh that lacks `#compdef ferry` in its first line works with `eval` and is never loaded as a file; and with it, the first Tab only loads it, unless the file ends by answering that Tab itself | Trying the file that Homebrew makes, in a terminal |
+| 2027-01-02 | A repository cloned into a folder of its own (`ferry repo clone --into`) was forgotten, its files untouched, by the next change of the setup file: what tidies away folders that nothing uses looked at a folder alone, and not at the repository's own location inside it | `a_repository_stays_when_the_setup_file_changes`, `ferry-cli/tests/repo_by_itself.rs` |
+| 2027-01-02 | A run on a computer whose files come in another way now ended as `unsupported`, "This storage cannot do that", and only trying the connection by hand brought up the question that was the real reason. The run keeps the reason now, as it does for a failing disk | A computer without SFTP whose connection said SFTP, `make stores-up` |
 
 ---
 
@@ -3511,7 +3523,7 @@ Decided by the owner on 2027-01-01 (D-21). On a Mac, on Linux and in Windows thr
 
 There is no desktop app with windows. Previews, media, a PDF reader and a file manager are left to what the computer already has.
 
-**Built so far:** everything in §28.2 to §28.10 but what each section says it lacks: `keep_wsl_running` (§28.4) and the gaps of the screen (§28.9). Not built: copying a setup to another computer with a command and taking one over from the phone (§28.11). The downloads of §28.15 are built and published nowhere yet. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
+**Built so far:** everything in §28.2 to §28.10 but what each section says it lacks: `keep_wsl_running` (§28.4) and the gaps of the screen (§28.9). Copying a setup to another computer and taking one over from the phone (§28.11) are built as commands, and not yet on the screen's first page. The downloads of §28.15 are built and published nowhere yet. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
 
 ### 28.1 What it is for
 
@@ -3636,7 +3648,7 @@ The tables and their lines:
 
 | Table | Lines |
 |---|---|
-| `[connection.NAME]` | `kind`, `address`, and by kind: `away_address`, `port`, `share`, `sign_in`, `user`, `domain`, `region`, `bucket`, `prefix`, `key_id`, `bucket_in_address`, `certificate`, `folder_id`, `public_key`, `host_key`, `folder`, `mosh`, `account` |
+| `[connection.NAME]` | `kind`, `address`, and by kind: `away_address`, `port`, `share`, `sign_in`, `user`, `domain`, `region`, `bucket`, `prefix`, `key_id`, `bucket_in_address`, `certificate`, `folder_id`, `public_key`, `host_key`, `folder`, `terminal` (`"automatic"`, `"mosh"`, `"tmux"`, `"plain"`: how the apps open a terminal there, §8.12), `account` |
 | `[location.NAME]` | `folder`: a folder with a name, for use as `NAME:path` |
 | `[vault.NAME]` | `in`, `unlock` |
 | `[sync.NAME]` | `folders`, `mode`, `when`, `skip`, `conflicts` (`"keep-both"`, `"newest"`, `"first-folder"`, `"other-folder"`), `enabled`, `guard_percent`, `trash`, `trash_days`, `review_first_run`, `include_git`, `max_file_size`, the conditions (`only_on_power`, `only_on_networks`, `only_on_wifi`, `only_with_tailscale`, `not_on_low_power`), and `computers` and `not_on`: the only computers it runs on, and those it does not |
@@ -3726,7 +3738,9 @@ $ ferry status
 - **`--watch`** keeps it up to date. **`--json`** has everything.
 - **Exit status**: 0 when nothing needs anybody, 20 for problems or conflicts, 21 for needs approval, 23 for a failed run; the worst wins. Waiting is 0: it clears by itself. So does a run that was cut off, by a crash or the end of the computer's day: it waits, with the time at which it goes on, and is not a failed run unless the sync only runs by hand. If no daemon runs, the first line says so, and the status is 25 if the setup has syncs that should be running.
 
-What counts as needing a person: a run that needs approval, a conflict, files that could not be copied in two runs in a row (the same file both times: on a busy computer some other one is open at any moment), a sign-in that was refused, a vault to unlock, a full disk, a mistake in the setup file, a repository that stopped, and anything that has waited for more than a day. A setup file that is new to this computer needs one too, and `ferry status` names the syncs it would start. A refused sign-in counts as a failed run for the exit status; all the others without a status of their own count as problems. What is paused, and a sync whose disk is away, wait and need nobody.
+What counts as needing a person: a run that needs approval, a conflict, files that could not be copied in two runs in a row (the same file both times: on a busy computer some other one is open at any moment), a sign-in that was refused, a computer over SSH whose key was not accepted yet or whose files come in another way now (§8.12), a folder from an export that is not picked yet, a vault to unlock, a full disk, a mistake in the setup file, a repository that stopped, and anything that has waited for more than a day. A setup file that is new to this computer needs one too, and `ferry status` names the syncs it would start. A refused sign-in counts as a failed run for the exit status; all the others without a status of their own count as problems. What is paused, and a sync whose disk is away, wait and need nobody.
+
+**A question that is a person's is never answered by a run**, nor by `--yes`. A sync on a computer whose files come in another way reads, writes and deletes nothing, and the status names `ferry connection files <connection>`. On the screen Enter on that sync, `o` on the connection, and trying the connection all ask the same question.
 
 ### 28.9 The screen
 
@@ -3777,13 +3791,13 @@ Calm, and readable at 80 by 24. It is a view of the daemon: closing it stops not
 
 **What is in the setup file and waits** is on the screen too, before the others, with the reason, and can be edited, tried again or removed.
 
-**What the screen does not do yet.** It installs no service, and takes over no setup from another computer but by using a `ferry.toml` that is there. A connection cannot get another name, here or by a command. In Activity, a run is stopped from its sync. The places of this computer, the connections and the vaults are at the top of every choice of a folder; hidden folders are listed with the others.
+**What the screen does not do yet.** It installs no service, and takes over no setup from another computer but by using a `ferry.toml` that is there; an export is brought in with `ferry config import`. A connection cannot get another name, here or by a command. In Activity, a run is stopped from its sync. The places of this computer, the connections and the vaults are at the top of every choice of a folder; hidden folders are listed with the others.
 
 ### 28.10 The first five minutes
 
 `ferry` on a computer that has no setup shows one page, each part of which can be skipped:
 
-1. **Bring a setup**: a `ferry.toml`, or an export from a phone (§28.11). Or start fresh.
+1. **Bring a setup**: a `ferry.toml`, or an export from a phone (§28.11; with the command, not yet on this page). Or start fresh.
 2. **Where passwords will be kept**: the place found (§28.5), already chosen.
 3. **Connect something**: a server, a bucket, Google Drive, a computer over SSH, or nothing yet.
 4. **Make a sync**: two folders, and Start Syncing.
@@ -3795,8 +3809,8 @@ The same without a screen: `ferry setup --yes`, and then the commands.
 
 Devices stay separate; only the setup is copied.
 
-- **Computer to computer:** copy `ferry.toml`, by hand, with Git, or `ferry config export`. Then `ferry config apply --yes` starts it, `ferry secrets ask` goes through what is missing and asks for each, and a computer over SSH whose key is not in the file is accepted with `ferry connection trust`. `ferry config export --with-secrets` makes one file with everything instead, and asks for a passphrase to encrypt it with (§13); `--no-passphrase` leaves it readable, says so, and makes the file with mode 0600.
-- **Phone to computer, and back:** the export of §13. `ferry config import <file>` shows what the file has, lets each item be taken or left, and adds it to `ferry.toml`. A folder of the phone has no counterpart, so its syncs ask for a folder of this computer.
+- **Computer to computer:** copy `ferry.toml`, by hand, with Git, or `ferry config export`. Then `ferry config apply --yes` starts it, `ferry secrets ask` goes through what is missing and asks for each, and a computer over SSH whose key is not in the file is accepted with `ferry connection trust`. `ferry config export --with-secrets` makes one file with everything instead, `ferry.toml` included, and asks for a passphrase to encrypt it with (§13); `--no-passphrase` leaves it readable, says so, and makes the file with mode 0600. `ferry config import <file> --yes` brings it in, and each sync is then switched on with `ferry sync set <sync> --enable`.
+- **Phone to computer, and back:** the export of §13. `ferry config import <file>` shows what the file has, lets each item be taken or left, and adds it to `ferry.toml`. A folder of the phone has no counterpart, so its syncs wait, and `ferry status` and the screen ask for a folder of this computer.
 - **Google Drive** needs a client ID for each kind of device (§8.5). Whether a sign-in made on the phone can be used here with the phone's own client ID is ⚠ V-55.
 - A sync that came from elsewhere starts as a first run. It deletes nothing (P8).
 
