@@ -33,6 +33,7 @@ somewhere else the same.
   Browse led only back to it.
 - **Fixed: Android could close Ferry when you took out a card or drive during a copy,** and whatever else Ferry was doing
   stopped with it.
+- **Fixed: a notification that a sync waits for a vault could come without its Unlock button,** when the vault had been open before.
 - **Fixed: the shortcuts on Ferry's icon opened nothing.**
 - Fixed: another app could send Ferry to one of its screens. Now only a link can.
 - Known: a sync that runs when files change can start again after Stop. Ferry offers Turn Off beside it.
