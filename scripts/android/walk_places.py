@@ -331,7 +331,7 @@ def copy_to(name: str, target: str) -> None:
     """From a folder of the phone that is open, with the menu of the file, to the top of a place."""
     button_of(name, "More")
     reach("Copy To…")
-    see("Locations")
+    walk.all_places()
     tap(target)
     tap("Copy Here")
 

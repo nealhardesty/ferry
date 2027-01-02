@@ -252,6 +252,7 @@ def picture_in_vault():
     shows("orange.png", ORANGE)
     walk.button_of("orange.png", "More")
     walk.tap("Copy To…")
+    walk.all_places()
     walk.reach(vault)
     walk.tap("Copy Here")
     walk.wait("the copy in the vault", lambda: walk.shell(f"find {walk.PHONE}-seen/d -name '*.c9r' ! -name dirid.c9r -type f").strip())

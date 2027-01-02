@@ -196,6 +196,7 @@ def in_a_vault() -> None:
     open_("")
     walk.button_of("book.pdf", "More")
     tap("Copy To…")
+    walk.all_places()
     walk.reach("Safe")
     tap("Copy Here")
     # The backup of a folder's ID is no file of the person's.

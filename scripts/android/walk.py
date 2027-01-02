@@ -187,6 +187,13 @@ def fill(label: str, text: str, clear: int = 0) -> None:
     time.sleep(0.5)
 
 
+def all_places() -> None:
+    """Where something goes is asked in the folder it is in now; this is the list of every place."""
+    wait("the folder it is in", lambda: [n for n in nodes() if n.get("resource-id", "").endswith("use-folder")])
+    tap("Locations")
+    wait("the list of places", lambda: [n for n in nodes() if n.get("resource-id", "").endswith("destinations")])
+
+
 def launch() -> None:
     out = shell(f"am start -W -n {PACKAGE}/com.roadwaffle.ferry.MainActivity")
     # "timeout": the computer is busy, and Android stopped counting. What is looked for next decides.
@@ -448,6 +455,7 @@ def files_in_browse() -> None:
     tap("More")
     tap("Select All")
     tap("Copy To…")
+    all_places()
     tap("ferry")
     tap(NAME)
     tap("Kept")

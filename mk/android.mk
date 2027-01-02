@@ -66,6 +66,10 @@ android-walk-pdf-pages: ## Save or Print Pages of a PDF, on a fresh install in a
 android-drive-walk: ## Google Drive on a fresh install in an emulator, against a stand-in for Google (DEVICE=<serial> FORM=unfolded APK=<debug file>)
 	@DEVICE="$(DEVICE)" FORM="$(FORM)" $(ANDROID_SH)/app.sh drive-walk $(APK)
 
+.PHONY: android-walk-files-more
+android-walk-files-more: ## Names, paste, search, swipes, Favorites, destinations, sharing in and Transfers, on a fresh install in an emulator (DEVICE=<serial> APK=<file> ONLY=<steps>)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh files-more-walk $(APK)
+
 .PHONY: android-walk-help
 android-walk-help: ## Help in an emulator: every page, its search, its links, dark, large and wide (DEVICE=<serial> APK=<file> ONLY=<steps>; uninstalls Ferry there)
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh help-walk $(APK)

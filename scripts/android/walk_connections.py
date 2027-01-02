@@ -237,6 +237,7 @@ def mobile_data():
     def copy():
         walk.button_of("big.bin", "More")
         walk.tap("Copy To…")
+        walk.all_places()
         for name in ("ferry", walk.NAME, "Big"):
             walk.reach(name)
         walk.tap("Copy Here")

@@ -421,7 +421,7 @@ def shortcuts() -> None:
     for name in ("syncs", "recents", "transfers"):
         if f"id={name}" not in known:
             raise Stopped(f"Android does not know the shortcut {name}")
-    for name, title in (("transfers", "Copies and Moves"), ("recents", "Recents"), ("syncs", "Syncs")):
+    for name, title in (("transfers", "Transfers"), ("recents", "Recents"), ("syncs", "Syncs")):
         shell(f"am start -W -n {walk.PACKAGE}/com.roadwaffle.ferry.MainActivity -a {name}.0 --es go {name}")
         see(title)
 
@@ -495,6 +495,7 @@ def vault_locks() -> None:
     work()
     walk.button_of("Trip", "More")
     tap("Copy To…")
+    walk.all_places()
     reach("Safe")
     tap("Copy Here")
     wait("the copies in the vault", lambda: len(shell("find /sdcard/Ferry/Safe/d -name '*.c9r' -type f").split()) >= 6)
