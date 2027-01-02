@@ -402,9 +402,7 @@ def notes() -> None:
     picture("17-notes")
     ctrl("s")
     saved("timetable notes.md", b"# timetable\n\nlate")
-    shell(f"am force-stop {walk.PACKAGE}")
-    walk.launch()
-    time.sleep(3)
+    one_pane()
 
 
 def server() -> None:
@@ -473,6 +471,7 @@ def vault() -> None:
     time.sleep(3)
     if any("Unsaved changes" in words(n) for n in nodes()):
         raise Stopped("something of the vault is offered at launch")
+    one_pane()
 
 
 def locked_from_browse() -> None:
@@ -499,6 +498,18 @@ def locations_beside() -> None:
         press(see("Back", last=True))
         time.sleep(1)
     raise Stopped("the second pane has no list of locations")
+
+
+def one_pane() -> None:
+    """The second pane is there again after a start, and Back in it would leave Ferry."""
+    shell(f"am force-stop {walk.PACKAGE}")
+    shell(f"{PHONE}; wm size 2560x1600; wm density 320")
+    walk.launch()
+    time.sleep(3)
+    if any(words(n) == "Show One Pane" for n in nodes()):
+        tap("Show One Pane")
+    shell(PHONE)
+    time.sleep(2)
 
 
 def forms() -> None:

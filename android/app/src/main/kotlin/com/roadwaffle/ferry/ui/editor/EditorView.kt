@@ -176,6 +176,21 @@ internal class EditorView(
         if (isOver) onDone()
     }
 
+    private val cursorInView = Runnable { if (isFocused && mayType) ensureSelectionVisible() }
+
+    /** The keyboard comes up over the line that was tapped. Sora's scrolling is overtaken by its next step. */
+    override fun onSizeChanged(
+        w: Int,
+        h: Int,
+        oldWidth: Int,
+        oldHeight: Int,
+    ) {
+        super.onSizeChanged(w, h, oldWidth, oldHeight)
+        if (h >= oldHeight) return
+        removeCallbacks(cursorInView)
+        postDelayed(cursorInView, SETTLED_MS)
+    }
+
     private var letters = 0f to 0f
 
     /** As large as the person has text, however large the screen is told to show everything. */
@@ -772,6 +787,7 @@ internal class EditorView(
         private const val LETTERS = 14f
         private const val KEYBOARD_ASKED = 4
         private const val KEYBOARD_WAITS = 40
+        private const val SETTLED_MS = 120L
         private const val KEYBOARD_AFTER_MS = 250L
         private const val MARGIN = 6f
         private const val LINE_SPACING = 1.15f

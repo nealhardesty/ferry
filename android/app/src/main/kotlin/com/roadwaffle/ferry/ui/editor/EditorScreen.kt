@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -41,6 +45,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -63,6 +68,7 @@ import com.roadwaffle.ferry.ui.wide.Key
 import com.roadwaffle.ferry.ui.wide.LocalArea
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.OnKey
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -193,7 +199,7 @@ private fun Editor(
             Modifier
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .imePadding()
+                .aboveKeyboard()
                 .fillMaxSize()
                 .testTag("editor"),
         ) {
@@ -322,6 +328,23 @@ private fun followed(
 
 private const val FOLLOW_MS = 400L
 private const val FOLLOW_CHARS_A_MS = 4000
+
+/**
+ * Keeps clear of the keyboard, and of no more than that: below a pane there can be another, or the tabs, and the
+ * keyboard covers those first. Every line counts on a phone with two panes.
+ */
+@Composable
+private fun Modifier.aboveKeyboard(): Modifier {
+    val keyboard = WindowInsets.ime
+    var below by remember { mutableIntStateOf(0) }
+    return onGloballyPositioned {
+        below = it.findRootCoordinates().size.height - it.positionInRoot().y.roundToInt() - it.size.height
+    }.layout { inside, room ->
+        val covered = (keyboard.getBottom(this) - below).coerceIn(0, room.maxHeight)
+        val placed = inside.measure(room.offset(vertical = -covered))
+        layout(placed.width, placed.height + covered) { placed.place(0, 0) }
+    }
+}
 
 @Composable
 private fun PreviewRow(
