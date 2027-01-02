@@ -292,6 +292,7 @@ final class TerminalFlowTests: FlowTestCase {
         let app = start()
         reach(app, "home.location.Old NAS", "the location").tap()
         wait(app, "list.error", "why there are no files")
+        XCTAssertFalse(app.staticTexts["Synced 3 hours ago"].exists, "a run that failed is called a sync")
         attach(app, "ssh-other-way-folder")
         tap(app, "other-way", "Use the Other Way")
         waitGone(element(app, "list.error"), "the error, once the other way is taken")

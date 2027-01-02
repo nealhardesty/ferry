@@ -395,6 +395,12 @@ struct FolderSyncMark: View {
                 syncId: latest.sync.id, running: false, symbol: "arrow.triangle.2.circlepath",
                 words: String(localized: "Not synced yet"))
         }
+        // A run that failed has synced nothing, whenever it was.
+        if latest.lastRun?.result == .failed {
+            return Mark(
+                syncId: latest.sync.id, running: false, symbol: "exclamationmark.circle",
+                words: String(localized: "Its last sync did not finish"))
+        }
         return Mark(
             syncId: latest.sync.id, running: false, symbol: "checkmark.circle",
             words: String(localized: "Synced \(SyncFormat.ago(ended))"))

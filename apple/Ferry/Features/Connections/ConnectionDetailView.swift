@@ -109,12 +109,11 @@ struct ConnectionDetailView: View {
                         Text(drive.rootFolderId == nil ? "My Drive" : "A folder in the Drive")
                     }
                 case .ssh(let ssh):
-                    SSHDetailRows(ssh: ssh, hasSecret: record.hasSecret, filesError: filesError)
-                    if SshCode.isOtherWay(filesError?.code) {
-                        OtherWayButton(connectionId: connectionId) {
-                            filesError = nil
-                            report = nil
-                        }
+                    SSHDetailRows(
+                        connectionId: connectionId, ssh: ssh, hasSecret: record.hasSecret, filesError: filesError
+                    ) {
+                        filesError = nil
+                        report = nil
                     }
                 }
                 if record.kind != .googleDrive, record.kind != .ssh {
@@ -271,9 +270,12 @@ struct ConnectionDetailView: View {
 
 /// The settings of a computer over SSH, in the detail's list.
 private struct SSHDetailRows: View {
+    let connectionId: Int64
     let ssh: SshSettings
     let hasSecret: Bool
     let filesError: FerryError?
+    /// The other way to the files was taken.
+    let otherWayTaken: @MainActor () -> Void
 
     var body: some View {
         LabeledContent(ssh.awayHost == nil ? "Address" : "Home address") { Text(verbatim: ssh.host) }
@@ -299,6 +301,9 @@ private struct SSHDetailRows: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("connection.detail.files")
+            if SshCode.isOtherWay(filesError.code) {
+                OtherWayButton(connectionId: connectionId, done: otherWayTaken)
+            }
         } else if let files = ssh.files {
             LabeledContent("Files") { Text(files.name) }
                 .accessibilityIdentifier("connection.detail.files")
