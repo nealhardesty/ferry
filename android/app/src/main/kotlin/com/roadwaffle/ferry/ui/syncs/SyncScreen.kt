@@ -250,12 +250,12 @@ fun SyncScreen(
                 val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("sync-now")
                 val press = { if (start == SyncStart.Review) onReview(id) else act(sync, start) }
                 if (start == SyncStart.Stop) {
-                    OutlinedButton(press, wide) { Text(start.words()) }
+                    OutlinedButton(press, wide, enabled = start.isOffered) { Text(start.words()) }
                 } else {
                     Button(press, wide) { Text(start.words(), textAlign = TextAlign.Center) }
                 }
             }
-            if (live == null && status != SyncStatus.NeedsApproval) {
+            if (live == null && status != SyncStatus.NeedsApproval && status !is SyncStatus.Moving) {
                 item {
                     Row(
                         title = stringResource(R.string.preview_title),
@@ -312,7 +312,7 @@ fun SyncScreen(
                 SectionTitle(R.string.when_title)
                 val settings = sync.sync.settings
                 WhenRows(settings.triggers, appsMayAsk = appsMayAsk) { triggers ->
-                    attempt { ferry.core.updateSync(id, settings.copy(triggers = triggers)) }
+                    attempt { ferry.syncs.edit(id, settings.copy(triggers = triggers)) }
                 }
                 Row(
                     title = stringResource(R.string.conditions_title),
@@ -375,7 +375,7 @@ fun SyncScreen(
                     detail = stringResource(R.string.sync_is_on_body),
                     modifier = Modifier.switched(sync.sync.settings.enabled),
                     onClick = {
-                        attempt { ferry.core.setSyncEnabled(id, !sync.sync.settings.enabled) }
+                        attempt { ferry.syncs.turn(id, !sync.sync.settings.enabled) }
                     },
                     trailing = { Switch(sync.sync.settings.enabled, onCheckedChange = null) },
                 )

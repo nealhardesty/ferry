@@ -15,11 +15,19 @@ sealed interface SyncStart {
 
     data object Run : SyncStart
 
+    /** Its folder is between two places: nothing to do but wait, or to go on with the move where it stopped. */
+    data class Moving(
+        val isStuck: Boolean,
+    ) : SyncStart
+
     data object TurnOn : SyncStart
 
     data class Unlock(
         val vault: VaultStatus,
     ) : SyncStart
+
+    /** Whether there is anything to press. */
+    val isOffered: Boolean get() = this != Moving(isStuck = false)
 
     companion object {
         fun of(
@@ -29,6 +37,7 @@ sealed interface SyncStart {
         ): SyncStart {
             val status = syncs.status(sync)
             if (status == SyncStatus.Syncing) return Stop
+            if (status is SyncStatus.Moving) return Moving(status.isStuck)
             if (!sync.sync.settings.enabled) return TurnOn
             places.vaultToOpen(sync)?.let { return Unlock(it) }
             return if (status == SyncStatus.NeedsApproval) Review else Run
@@ -48,7 +57,8 @@ fun SyncsState.startsIn(
     carrying(places, locationId, path)
         .map { it.sync }
         .distinctBy { it.sync.id }
-        .filter { it.sync.settings.enabled }
+        // One whose folder is being moved is off only for that long: it is said, and not passed over.
+        .filter { it.sync.settings.enabled || status(it) is SyncStatus.Moving }
         .map { it to SyncStart.of(it, this, places) }
         .filter { (_, start) -> start != SyncStart.Stop }
 

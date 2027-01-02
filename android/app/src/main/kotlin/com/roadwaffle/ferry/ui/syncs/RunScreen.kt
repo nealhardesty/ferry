@@ -287,7 +287,7 @@ private fun Ending(
 ) {
     val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     val again: @Composable () -> Unit = {
-        if (start != null && start != SyncStart.Stop) {
+        if (start != null && start != SyncStart.Stop && start.isOffered) {
             Button({ if (start == SyncStart.Review) onReview() else onStart(start) }, wide) {
                 Text(start.words(), textAlign = TextAlign.Center)
             }

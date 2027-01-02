@@ -101,9 +101,7 @@ fun ReviewScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        stringResource(if (state.needsApproval) R.string.review_title else R.string.preview_title),
-                    )
+                    Text(stringResource(R.string.review_title))
                 },
                 navigationIcon = { BackButton(onBack) },
             )
@@ -112,7 +110,6 @@ fun ReviewScreen(
             ReviewButtons(
                 state,
                 live,
-                onBack,
                 onStop = { ferry.syncs.stop(syncId) },
             ) { withNetwork { model.go(ferry.syncs) { ferry.quick.review(syncId) } } }
         },
@@ -433,7 +430,6 @@ private fun Summary(
 private fun ReviewButtons(
     state: ReviewState,
     live: LiveRun?,
-    onBack: () -> Unit,
     onStop: () -> Unit,
     onGo: () -> Unit,
 ) = Row(
@@ -447,7 +443,6 @@ private fun ReviewButtons(
         }
 
         state.canRun -> {
-            if (state.pending != null) OutlinedButton(onBack, wide) { Text(stringResource(R.string.review_dont)) }
             Button(onGo, wide.testTag("approve")) {
                 Text(stringResource(if (state.needsApproval) R.string.review_approve else R.string.sync_now))
             }

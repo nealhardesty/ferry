@@ -86,7 +86,9 @@ fun SyncMenu(
     ) = Entry(stringResource(words), icon, color, work)
     DropdownMenu(shown, onDismiss) {
         val start = SyncStart.of(sync, syncs, places)
-        Entry(start.words(), start.icon) { if (start == SyncStart.Review) onReview() else act(sync, start) }
+        if (start.isOffered) {
+            Entry(start.words(), start.icon) { if (start == SyncStart.Review) onReview() else act(sync, start) }
+        }
         if (start != SyncStart.Stop && start != SyncStart.Review) {
             Entry(R.string.preview_title, R.drawable.ic_list, work = onReview)
         }
@@ -94,10 +96,12 @@ fun SyncMenu(
         Entry(R.string.trash_title, R.drawable.ic_delete) { onList(SyncList.TRASH) }
         Entry(R.string.sync_rename, R.drawable.ic_edit) { renames = true }
         Entry(R.string.options, R.drawable.ic_settings) { onList(SyncList.OPTIONS) }
-        Entry(
-            if (enabled) R.string.sidebar_turn_off else R.string.sidebar_turn_on,
-            if (enabled) R.drawable.ic_pause else R.drawable.ic_play_circle,
-        ) { attempt { ferry.core.setSyncEnabled(id, !enabled) } }
+        if (start !is SyncStart.Moving) {
+            Entry(
+                if (enabled) R.string.sidebar_turn_off else R.string.sidebar_turn_on,
+                if (enabled) R.drawable.ic_pause else R.drawable.ic_play_circle,
+            ) { attempt { ferry.syncs.turn(id, !enabled) } }
+        }
         val at = syncs.syncs.indexOfFirst { it.sync.id == id }
         if (at > 0) Entry(R.string.order_up, R.drawable.ic_expand_less) { attempt { ferry.syncs.move(id, -1) } }
         if (at in 0 until syncs.syncs.lastIndex) {
@@ -111,7 +115,7 @@ fun SyncMenu(
             stringResource(R.string.rename),
             sync.sync.settings.name,
             onDismiss = { renames = false },
-        ) { name -> attempt { ferry.core.updateSync(id, sync.sync.settings.copy(name = name)) } }
+        ) { name -> attempt { ferry.syncs.edit(id, sync.sync.settings.copy(name = name)) } }
     }
     if (removes) {
         RemoveSyncDialog(ferry, sync, { removes = false }) { emptyTrash ->

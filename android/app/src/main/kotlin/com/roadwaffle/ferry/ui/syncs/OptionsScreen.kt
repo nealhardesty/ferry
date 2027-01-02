@@ -70,7 +70,7 @@ fun OptionsScreen(
         scope.launch {
             try {
                 // From what the core has now, not from what was on the screen.
-                ferry.core.updateSync(
+                ferry.syncs.edit(
                     syncId,
                     edit(
                         ferry.core

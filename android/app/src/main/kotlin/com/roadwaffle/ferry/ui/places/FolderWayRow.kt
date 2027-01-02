@@ -52,6 +52,17 @@ internal fun FolderWayRow(
         }
         return
     }
+    if (state.unfinished == location.id) {
+        Row(
+            title = stringResource(R.string.move_again),
+            icon = R.drawable.ic_refresh,
+            detail = stringResource(R.string.move_unfinished),
+            modifier = Modifier.testTag("folder-move-again"),
+            onClick = ferry.folderMoves::again,
+        )
+        ProblemDialog(state.problem, ferry.folderMoves::seen, ferry.folderMoves::again)
+        return
+    }
     state.arrived?.takeIf { it.first == location.id }?.let { (_, way) ->
         Note(stringResource(if (way == FolderWay.SHOW) R.string.move_shown else R.string.move_hidden))
     }
@@ -63,7 +74,7 @@ internal fun FolderWayRow(
         icon = if (shows) R.drawable.ic_visibility else R.drawable.ic_visibility_off,
         detail = stringResource(if (shows) R.string.move_show_note else R.string.new_hidden_body),
         modifier = Modifier.testTag("folder-way"),
-        onClick = { asks = way }.takeIf { state.moving == null },
+        onClick = { asks = way }.takeIf { state.moving == null && state.unfinished == null },
     )
     asks?.let { chosen ->
         ConfirmDialog(

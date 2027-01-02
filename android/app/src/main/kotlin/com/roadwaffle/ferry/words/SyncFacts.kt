@@ -145,6 +145,10 @@ fun SyncStatus.advice(
             context.getString(R.string.status_off_body)
         }
 
+        is SyncStatus.Moving -> {
+            context.getString(if (isStuck) R.string.status_move_stuck_body else R.string.status_moving_body)
+        }
+
         SyncStatus.NeedsApproval -> {
             context.getString(R.string.status_approval_body)
         }

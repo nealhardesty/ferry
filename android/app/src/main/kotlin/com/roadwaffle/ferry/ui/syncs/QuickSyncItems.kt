@@ -127,7 +127,7 @@ fun QuickSyncItems(
             val detail = standing(syncs, offer.sync, offer.partOf)
             val start = SyncStart.of(offer.sync, syncs, places)
             val act = { ferry.quick.act(id, start) { unlock(it, id) } }
-            Entry(start.words(), start.icon, detail) {
+            Entry(start.words(), start.icon, detail, enabled = start.isOffered) {
                 if (start == SyncStart.Run || start == SyncStart.TurnOn) reaching(ends, act) else act()
             }
             // A folder can be in more than one sync.

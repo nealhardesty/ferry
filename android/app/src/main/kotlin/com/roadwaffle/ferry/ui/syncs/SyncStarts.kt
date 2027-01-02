@@ -22,6 +22,7 @@ internal fun SyncStart.words(): String =
         SyncStart.Stop -> stringResource(R.string.stop)
         SyncStart.Review -> stringResource(R.string.sync_review_changes)
         SyncStart.Run -> stringResource(R.string.sync_now)
+        is SyncStart.Moving -> stringResource(if (isStuck) R.string.move_again else R.string.status_moving)
         SyncStart.TurnOn -> stringResource(R.string.sync_turn_on)
         is SyncStart.Unlock -> stringResource(R.string.quick_unlock, vault.vault.name)
     }
@@ -32,6 +33,7 @@ internal val SyncStart.icon: Int
             SyncStart.Stop -> R.drawable.ic_stop
             SyncStart.Review -> R.drawable.ic_warning
             SyncStart.Run, SyncStart.TurnOn -> R.drawable.ic_sync
+            is SyncStart.Moving -> R.drawable.ic_refresh
             is SyncStart.Unlock -> R.drawable.ic_lock_open
         }
 

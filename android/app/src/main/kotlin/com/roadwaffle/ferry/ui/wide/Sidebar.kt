@@ -489,6 +489,14 @@ private fun SyncButton(
     when (start) {
         SyncStart.TurnOn -> {}
 
+        is SyncStart.Moving -> {
+            if (start.isStuck) {
+                IconButton(onClick) {
+                    Symbol(R.drawable.ic_refresh, description = stringResource(R.string.move_again))
+                }
+            }
+        }
+
         SyncStart.Stop -> {
             val words = stringResource(R.string.sidebar_stop, name)
             val done =

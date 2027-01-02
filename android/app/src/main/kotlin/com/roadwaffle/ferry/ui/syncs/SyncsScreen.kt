@@ -127,7 +127,7 @@ fun SyncsScreen(
                                     onList(id, it)
                                 }
                             }
-                            if (start != SyncStart.TurnOn && start != SyncStart.Review) {
+                            if (start != SyncStart.TurnOn && start != SyncStart.Review && start.isOffered) {
                                 IconButton({ act(sync, start) }) { Symbol(start.icon, description = start.words()) }
                             }
                         },
@@ -221,6 +221,7 @@ fun RunBar(
 fun SyncStatus.icon(): Int =
     when (this) {
         SyncStatus.Off -> R.drawable.ic_pause
+        is SyncStatus.Moving -> if (isStuck) R.drawable.ic_warning else R.drawable.ic_schedule
         SyncStatus.Syncing -> R.drawable.ic_sync
         SyncStatus.NeedsApproval, SyncStatus.Problems -> R.drawable.ic_warning
         is SyncStatus.Waiting, is SyncStatus.Overdue, SyncStatus.Due, SyncStatus.NotRunYet -> R.drawable.ic_schedule
@@ -236,5 +237,6 @@ fun SyncStatus.color(): Color =
         SyncStatus.Syncing, SyncStatus.UpToDate -> MaterialTheme.colorScheme.primary
         SyncStatus.NeedsApproval, SyncStatus.Problems -> MaterialTheme.colorScheme.tertiary
         is SyncStatus.Failed -> MaterialTheme.colorScheme.error
+        SyncStatus.Moving(isStuck = true) -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }

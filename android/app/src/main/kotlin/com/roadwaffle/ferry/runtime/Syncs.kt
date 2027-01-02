@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.runtime
 
+import com.roadwaffle.ferry.words.MOVING
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.asFerry
@@ -15,11 +16,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.CoreInterface
+import uniffi.ferry_ffi.ErrorDetail
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.FerryException
 import uniffi.ferry_ffi.RunOutcome
 import uniffi.ferry_ffi.RunProgress
 import uniffi.ferry_ffi.RunTrigger
+import uniffi.ferry_ffi.SyncDraft
 import uniffi.ferry_ffi.SyncOverview
 import uniffi.ferry_ffi.SyncRunInterface
 import uniffi.ferry_ffi.SyncStanding
@@ -60,6 +63,12 @@ data class LiveRun(
     }
 }
 
+/** A folder that is between two places (SPEC §19.6). [isStuck]: it began, did not end, and waits for a person. */
+data class Moving(
+    val location: Long,
+    val isStuck: Boolean = false,
+)
+
 data class SyncsState(
     val loaded: Boolean = false,
     val syncs: List<SyncOverview> = emptyList(),
@@ -68,15 +77,22 @@ data class SyncsState(
     val live: Map<Long, LiveRun> = emptyMap(),
     /** Why a run did not even start, by sync, until the next one does. */
     val refused: Map<Long, FerryException> = emptyMap(),
+    val moving: Moving? = null,
 ) {
     fun sync(id: Long): SyncOverview? = syncs.firstOrNull { it.sync.id == id }
 
-    fun status(sync: SyncOverview): SyncStatus = SyncStatus.of(sync, standings[sync.sync.id], sync.sync.id in live)
+    fun status(sync: SyncOverview): SyncStatus {
+        val moved = moving?.takeIf { it.location in sync.ends }
+        // What runs is being stopped for it.
+        if (moved != null && sync.sync.id !in live && !sync.running) return SyncStatus.Moving(moved.isStuck)
+        return SyncStatus.of(sync, standings[sync.sync.id], sync.sync.id in live)
+    }
 
     /** How many need a look: a question to answer, or problems. */
     val needingALook: Int =
         syncs.count {
-            when (status(it)) {
+            when (val now = status(it)) {
+                is SyncStatus.Moving -> now.isStuck
                 SyncStatus.NeedsApproval, is SyncStatus.Failed, SyncStatus.Problems -> true
                 else -> it.openConflicts > 0u
             }
@@ -233,6 +249,7 @@ class Syncs(
     ) {
         scope.launch {
             try {
+                refuseMoving(syncId)
                 onEnded(start().wait())
             } catch (error: Exception) {
                 if (!error.isCancelled()) {
@@ -243,6 +260,38 @@ class Syncs(
             reloads.trySend(Unit)
         }
     }
+
+    /** No sync with this folder starts or is turned on until it is let go again with `null`. */
+    fun hold(moving: Moving?) = mutableState.update { it.copy(moving = moving) }
+
+    private suspend fun isMoving(syncId: Long): Boolean {
+        val moving = state.value.moving ?: return false
+        return moving.location in core.sync(syncId).ends
+    }
+
+    private suspend fun refuseMoving(syncId: Long) {
+        if (isMoving(
+                syncId,
+            )
+        ) {
+            throw FerryException.Conflict(ErrorDetail(MOVING, false, null, "its folder is being moved"))
+        }
+    }
+
+    /** On or off, by a person. */
+    suspend fun turn(
+        syncId: Long,
+        on: Boolean,
+    ) {
+        refuseMoving(syncId)
+        core.setSyncEnabled(syncId, on)
+    }
+
+    /** Other settings. A screen may have read them before the folder began to move: that does not turn it on. */
+    suspend fun edit(
+        syncId: Long,
+        settings: SyncDraft,
+    ) = core.updateSync(syncId, if (isMoving(syncId)) settings.copy(enabled = false) else settings)
 
     /** Puts a sync one place up or down in the list. */
     suspend fun move(
