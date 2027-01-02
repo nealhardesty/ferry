@@ -96,26 +96,30 @@ class FolderModel(
         tree.hear(event)
         when (event) {
             is Event.FolderChanged -> {
-                if (isHere(event.locationId, event.path)) load(BrowseMode.CACHE_THEN_REFRESH)
+                if (isHere(event.locationId, event.path)) load(BrowseMode.CACHE_THEN_REFRESH, quiet = true)
             }
 
             is Event.ListingRefreshed -> {
                 if (isHere(event.locationId, event.path)) {
+                    answers += 1
                     if (event.changed) load(BrowseMode.CACHE_ONLY)
                     mutableState.update { it.copy(refreshing = false, problem = null) }
                 }
             }
 
             is Event.ListingRefreshFailed -> {
-                if (isHere(event.locationId, event.path)) fail(event.error)
+                if (isHere(event.locationId, event.path)) {
+                    answers += 1
+                    fail(event.error)
+                }
             }
 
             is Event.Missed -> {
-                load(BrowseMode.CACHE_THEN_REFRESH)
+                load(BrowseMode.CACHE_THEN_REFRESH, quiet = true)
             }
 
             is Event.SyncRunFinished -> {
-                load(BrowseMode.CACHE_THEN_REFRESH)
+                load(BrowseMode.CACHE_THEN_REFRESH, quiet = true)
             }
 
             is Event.SettingChanged -> {
@@ -209,7 +213,17 @@ class FolderModel(
         tree.reload(parentPath(item.path), mode)
     }
 
-    private fun load(mode: BrowseMode) {
+    /** How often Ferry has looked again. An answer can come before the page that says that one is on its way. */
+    private var answers = 0
+
+    /**
+     * [quiet]: nobody asked for it, as when a sync ended. What is shown stays as it is until there is something else
+     * to show, with no sign that Ferry looks: with many syncs it would come and go, and hide that a folder is empty.
+     */
+    private fun load(
+        mode: BrowseMode,
+        quiet: Boolean = false,
+    ) {
         loading?.cancel()
         loading =
             viewModelScope.launch {
@@ -218,6 +232,7 @@ class FolderModel(
                     var offset: UInt? = 0u
                     var first = true
                     while (offset != null) {
+                        val before = answers
                         val page =
                             core.browse(
                                 BrowseRequest(
@@ -238,7 +253,7 @@ class FolderModel(
                             it.copy(
                                 loaded = true,
                                 items = items.toList(),
-                                refreshing = page.refreshing,
+                                refreshing = page.refreshing && answers == before && (!quiet || it.refreshing),
                                 showHidden = page.view.showHidden,
                                 hidden = (page.hiddenCount.toInt() - page.hiddenFerryOwn.toInt()).coerceAtLeast(0),
                                 view = if (unkept > 0) it.view else page.view,

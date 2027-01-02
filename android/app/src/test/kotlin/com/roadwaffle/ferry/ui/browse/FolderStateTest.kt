@@ -2,7 +2,10 @@ package com.roadwaffle.ferry.ui.browse
 
 import com.roadwaffle.ferry.runtime.CoreFixture
 import com.roadwaffle.ferry.ui.syncs.SyncFolder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -11,6 +14,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.RunCounts
+import uniffi.ferry_ffi.RunResult
 import uniffi.ferry_ffi.RunTrigger
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
@@ -72,5 +78,28 @@ class FolderStateTest : CoreFixture() {
             assertNotNull(state.problem)
             assertFalse(state.isOld)
             assertNull(state.failed)
+        }
+
+    @Test
+    fun `while syncs run an empty folder says that it is empty, with no sign that Ferry looks again`() =
+        runBlocking {
+            File(storage.root, "One").mkdirs()
+            val phone = places.phone().id
+            val model = FolderModel(core, events, phone, "One")
+            model.until { it.loaded && !it.refreshing }
+            val seen = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+            val watching = launch(Dispatchers.Default) { model.state.collect { seen += it.refreshing } }
+            // Ferry looks again only at what it read more than five seconds ago.
+            delay(5_200)
+            repeat(20) {
+                events.emit(Event.SyncRunFinished(1, 1, RunResult.DONE, RunCounts(0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u)))
+                delay(20)
+            }
+            watching.cancel()
+            assertTrue(
+                model.state.value.items
+                    .isEmpty(),
+            )
+            assertFalse(seen.any { it })
         }
 }
