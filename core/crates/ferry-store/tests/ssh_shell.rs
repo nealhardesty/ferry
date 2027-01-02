@@ -295,6 +295,23 @@ impl russh::server::Handler for Guest {
             .args(["-c", &command])
             .current_dir(&self.world.home)
             .env("HOME", &self.world.home)
+            // fish makes its own folders, which are not to be in the home.
+            .env(
+                "XDG_CONFIG_HOME",
+                self.world.programs.with_file_name("fish-config"),
+            )
+            .env(
+                "XDG_DATA_HOME",
+                self.world.programs.with_file_name("fish-data"),
+            )
+            .env(
+                "XDG_CACHE_HOME",
+                self.world.programs.with_file_name("fish-cache"),
+            )
+            .env(
+                "XDG_STATE_HOME",
+                self.world.programs.with_file_name("fish-state"),
+            )
             .env("PATH", path)
             // What an account may have set, and must not matter.
             .env("LC_ALL", "de_DE.UTF-8")
