@@ -285,6 +285,10 @@ A trigger that fires makes a run **owed**. The run stays owed until a run of tha
 
 **On change, exactly.** A change is: a file written, renamed, moved or deleted through Ferry in a folder of the sync; another sync's run writing there; or the app saying that a folder watcher or a provider reported something (`note_changed`, and `cloud_changed` for iCloud Drive). The core waits until the sync's folders have been quiet for the delay and then runs the sync itself; while the app is suspended nothing runs, and the change is remembered until the next wake in the same process. A sync's own writes are not a change to itself, so it cannot keep itself running; they are a change to any other sync that shares the folder. A watcher that reports what a sync's own run just wrote costs one further run, which finds nothing to do and writes nothing, and so ends there. A change that arrives while the sync is running is not lost: the sync runs once more when the run ends.
 
+**A folder that is never quiet** gets its run all the same once it has been written to for 60 times the delay, and another after as long again. With a delay of five seconds that is five minutes. A file still being written then is taken by a later run. A clock that is set back does not make the wait longer than the delay.
+
+**When the clocks change**, a time of day stays the one on the wall. A time that comes twice that night runs once, and one that is left out runs at the next moment there is. The same holds after a journey to another time zone. Ferry knows of the change when it happens while Ferry runs or is suspended; if Ferry was closed meanwhile, a run that has been may be owed once more.
+
 **Trying again.** A run that is still owed is tried again when it can succeed, not on every wake:
 
 | The last attempt ended waiting for | Tried again |
@@ -516,7 +520,7 @@ It does not matter who started the run: one started by a schedule, a Shortcuts a
 - A sync's hub and target may not be the same folder or one inside the other. This is refused when the sync is saved.
 - Two syncs may share a folder. This is how a chain such as phone to server to bucket is built.
 - Two syncs whose folders are nested are allowed with a warning.
-- Only one run at a time touches a given location. Other runs wait. At most two runs are active at once.
+- **Syncs with the same folder, or with folders inside one another, take turns**, on a phone and on a computer alike. A run waits until no other holds a folder that is the same as one of its own, inside it or around it. At most two runs are active at once on a phone, three on a computer (§28.6), and a run that waits for a folder takes none of these places.
 - A sync cannot use a git working copy's `.git` folder; it is always excluded.
 
 ### 6.13 Failures and retries
@@ -617,7 +621,7 @@ Before applying a plan, the engine adds up what each side will receive and compa
 ### 6.18 Changing or deleting a sync
 
 - Changing the mode, or adding or removing a target, keeps the snapshots. The next run shows a preview.
-- Changing a folder discards that pair's snapshot. The next run is a first run.
+- Changing a folder discards that pair's snapshot. The next run is a first run. The same goes for a folder that now lies elsewhere because its connection was changed, and then the run asks first: §6.19 says what counts as elsewhere.
 - Deleting a sync removes its definition, snapshots and history. **It never touches files on either side.** It offers to empty the sync's trash or leave it.
 - A sync with a side inside a locked vault does not run. It shows as waiting for unlock.
 - A sync with a side inside a vault that was unlocked to skip unreadable entries does not run either (§10.4). It waits, saying so, and runs once the vault is unlocked the ordinary way.
