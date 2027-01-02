@@ -1137,7 +1137,7 @@ What they are is SPEC §28.15. `mk/package.mk` and `scripts/cli/` make and try t
 | Target | Does |
 |---|---|
 | `make cli-package` | The four packages, the checksums, the install script and the formula, into `dist/cli/`. `ONLY="linux-arm64"` makes some |
-| `make cli-package-check` | Gets each from a web server with the install script, in an empty account: on this Mac, and in containers of Ubuntu 20.04, Debian 12 and 13 and Fedora for both processors (the other one emulated). Installs, updates while the daemon runs, refuses a damaged download, removes. Then `check-package.sh`, below. `STORES=1` also syncs a folder to the SSH, SMB, WebDAV and S3 servers of `make stores-up` |
+| `make cli-package-check` | Gets each from a web server with the install script, in an empty account: on this Mac, and in containers of Ubuntu 20.04, Debian 12 and 13 for both processors (the other one emulated), and of Fedora for this machine's own. Installs, updates while the daemon runs, refuses a damaged download, removes. Then `check-package.sh`, below. `STORES=1` also syncs a folder to the SSH, SMB, WebDAV and S3 servers of `make stores-up` |
 | `make cli-formula-check` | Style, install, test and removal of the formula, in Homebrew's own container |
 
 - **Built the way it is shipped:** `-p ferry-cli` alone, with its own features. `check-package.sh` names the five kinds of storage itself, so that one left out of the program's list is missed too, and has each go as far as the network or Google's page.

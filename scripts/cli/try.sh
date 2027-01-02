@@ -97,6 +97,13 @@ packages() {
         [ "$platform" = linux/arm64 ] || processor=x86_64
         for image in ubuntu:20.04 debian:12 debian:13 fedora:latest; do
             say "$image, $processor"
+            # Fedora's tar uses a call (openat2) that the emulator does not know.
+            case "$image $processor $(uname -m)" in
+            "fedora:latest x86_64 arm64" | "fedora:latest x86_64 aarch64" | "fedora:latest arm64 x86_64")
+                printf '%sSKIP%s Fedora cannot be tried emulated: its tar fails there.\n' "$YELLOW" "$RESET"
+                continue
+                ;;
+            esac
             case "$image" in
             fedora*) ready='command -v curl >/dev/null; dnf -q -y install tar gzip util-linux >/dev/null 2>&1' ;;
             *) ready='{ apt-get update -qq && apt-get install -qq -y --no-install-recommends curl; } >/dev/null 2>&1' ;;
