@@ -4,7 +4,7 @@
     walk_syncs_more.py SERIAL APK PACKAGE FAILED.png PICTURES
 
 A new sync with all its options, the preview in place, Don't Sync This with Undo and Remove Copies, a hidden folder
-shown to other apps, New Vault and Add Existing Vault, Unlock and Sync. All of it on the phone alone. The helpers are
+shown to other apps and hidden again with Ferry ended in the middle (FILES=<how many files it has>), New Vault and Add Existing Vault, Unlock and Sync. All of it on the phone alone. The helpers are
 walk.py's. It uninstalls PACKAGE first.
 """
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -108,12 +109,13 @@ def left_out() -> None:
     mark = f"{TOP}/Work/Films/.syncignore"
     walk.button_of("Films", "More")
     tap("Don’t Sync This")
-    see("“Films” is not synced now. The copies stay.")
-    picture("06-left-out")
+    # It stands for ten seconds, and a look at the screen of a busy emulator takes some of them.
     tap("Undo")
     wait("the folder to sync again", lambda: not there(mark))
     walk.button_of("Films", "More")
     tap("Don’t Sync This")
+    see("“Films” is not synced now. The copies stay.")
+    picture("06-left-out")
     wait("the file that skips the folder", lambda: there(mark))
     walk.tab("Syncs")
     tap("Work")
@@ -145,6 +147,63 @@ def moved() -> None:
     picture("10-moved")
     if content(f"{TOP}/Work/a.txt") != "changed":
         raise Stopped("the first folder was changed")
+
+
+HIDDEN = "files/support/Private/Work"
+SHOWN = "/sdcard/Ferry/Work"
+
+
+def own(command: str) -> str:
+    """As Ferry itself, which a debug build allows: nobody else sees its folders."""
+    return shell(f"run-as {walk.PACKAGE} sh -c {shlex.quote(command)}")
+
+
+def sums(folder: str) -> list[str]:
+    look = f"cd {folder} && find . -type f ! -path './.sync*' -exec md5sum {{}} +"
+    return sorted((own if folder == HIDDEN else shell)(look).split("\n"))
+
+
+def cut_off() -> None:
+    """Hidden and shown again, and Ferry's process ended while it copies and while it empties the old place."""
+    many = int(os.environ.get("FILES") or 300)
+    shell(f"mkdir -p {TOP}/Work/Many; cd {TOP}/Work/Many; for i in $(seq {many}); do echo $i $RANDOM$RANDOM >$i.txt; done; head -c 12000000 /dev/urandom >big.bin")
+    first = sums(f"{TOP}/Work")
+    for hides, empties in ((True, False), (False, True), (True, True), (False, False)):
+        walk.tab("Syncs")
+        tap("Work")
+        up()
+        if hides and not empties:
+            tap("Sync Now")
+            # Not all of them: one folder was left out of the sync.
+            wait("the files in the other folder", lambda: len(sums(SHOWN + "/Many")) > many + 1)
+        see("Up to date", part=True)
+        reach("Hide from Other Apps" if hides else "Show to Other Apps")
+        see("Move this folder", part=True) if not hides else see("Hide this folder", part=True)
+        old, new = (SHOWN, HIDDEN) if hides else (HIDDEN, SHOWN)
+        whole = sums(old)
+        count = "$(ls {}/Many 2>/dev/null | wc -l)"
+        until = f"{count.format(old)} -gt {many // 2}" if empties else f"{count.format(new)} -lt {many // 2}"
+        # Waiting on the phone itself: from here it would be over before the answer came.
+        loop = f"while [ {until} ]; do :; done"
+        end = f"run-as {walk.PACKAGE} sh -c 'kill -9 $(pidof {walk.PACKAGE})'"
+        # Ferry's own folder is seen by Ferry alone, and the phone's storage not by what runs in its name from here.
+        seen = f"{loop}; {end}" if HIDDEN not in until else f"run-as {walk.PACKAGE} sh -c {shlex.quote(loop)}; {end}"
+        phone = subprocess.Popen(["adb", "-s", walk.SERIAL, "shell", seen])
+        tap("Hide It" if hides else "Move It")
+        phone.wait(timeout=240)
+        left = [len(sums(folder)) - 1 for folder in (old, new)]
+        print(f"        ended with {left[0]} files in the old place and {left[1]} in the new one", flush=True)
+        walk.launch()
+        gone = (lambda: own(f"ls -d {HIDDEN} 2>/dev/null").strip() == "") if not hides else (lambda: not there(SHOWN))
+        wait("the old place to be gone", gone)
+        walk.tab("Syncs")
+        tap("Work")
+        up()
+        see("Up to date", part=True)
+        if sums(new) != whole or sums(f"{TOP}/Work") != first:
+            raise Stopped("not every file is the same after the move")
+        if own("ls files/support | grep folder-move").strip():
+            raise Stopped("the move is not over")
 
 
 def new_vault() -> None:
@@ -229,12 +288,39 @@ def existing_vault() -> None:
     see("m.txt")
 
 
+def while_closed() -> None:
+    """With Ferry ended, a change goes into a vault that is locked: its kept password opens it for the sync."""
+    walk.locations()
+    tap("Add Location")
+    reach("New Vault")
+    walk.fill("Name", "KeptVault")
+    walk.fill("Password", PASSWORD)
+    walk.fill("Password again", PASSWORD)
+    reach("Keep the Password on This Phone")
+    reach("Use It for Syncs While Ferry Is Closed")
+    picture("17-kept")
+    reach("Create Vault")
+    see("KeptVault is ready")
+    new_sync("Letters", "KeptVault")
+    tap("Start Syncing")
+    see("Up to date", part=True)
+    files = f"ls -R /sdcard/Ferry/KeptVault | grep -c '[.]c9r$'"
+    before = int(shell(files))
+    walk.leave()
+    shell(f"echo while closed >{TOP}/Letters/closed.txt")
+    wait("the change in the vault, with Ferry closed", lambda: int(shell(files)) > before)
+    walk.launch()
+    walk.locations()
+    see("KeptVault")
+    picture("18-after")
+
+
 def main() -> int:
     if shell("getprop ro.boot.qemu").strip() != "1":
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
-    steps = [options_first, preview, left_out, moved, new_vault, locked_vault, unlock_and_sync, vault_screen, existing_vault]
+    steps = [options_first, preview, left_out, moved, cut_off, new_vault, locked_vault, unlock_and_sync, vault_screen, existing_vault, while_closed]
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]
