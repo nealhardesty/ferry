@@ -1177,16 +1177,39 @@ impl Driver {
             if pair.result == RunResult::StoppedByGuard {
                 continue;
             }
-            let removes = if side == 0 {
-                pair.summary.removes_on_target
+            // Files that went, and nothing in their place. A file that was
+            // replaced is not among them (the plan's own sum counts both):
+            // once another target has filled an emptied hub again, two
+            // versions may meet there, and the sync's rule settles them.
+            let other = if side == 0 {
+                ferry_db::Side::Target
             } else {
-                pair.summary.removes_on_hub
+                ferry_db::Side::Hub
             };
-            if removes > 0 {
+            let carried: Vec<String> = self
+                .w
+                .db
+                .run_items(
+                    report.run.id,
+                    ferry_db::ItemFilter::default(),
+                    ferry_db::PageRequest::first(1000),
+                )
+                .unwrap()
+                .items
+                .into_iter()
+                .filter(|item| {
+                    item.pair_id == self.w.pairs[i]
+                        && item.side == Some(other)
+                        && item.action == ferry_db::ItemAction::Trash
+                })
+                .map(|item| item.path)
+                .collect();
+            if !carried.is_empty() {
                 fail!(
                     self,
                     round,
-                    "side {side} was emptied and pair {i} carried {removes} deletions across unasked"
+                    "side {side} was emptied and pair {i} carried deletions across unasked: \
+                     {carried:?}"
                 );
             }
         }
@@ -2497,6 +2520,15 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         "a `.syncignore` with `*` and `!a.txt`, and `a.txt` edited on both sides: the conflict \
          copy's own name is left out, and it went to the hub all the same, unless the run was \
          cut before that (SPEC §6.14)",
+    ),
+    (
+        1_798_992_744,
+        Cut::Outage { side: 0, calls: 12 },
+        "the hub emptied, with a `.syncignore` that had left everything out. The first target \
+         filled it again, and the second had another version of one file: the hub's won by the \
+         rule, and the old one went to the trash. The check called that a deletion carried \
+         across; a file that is replaced is not one. The check was wrong, not the engine \
+         (SPEC §6.9, §6.15)",
     ),
     (
         1_798_999_935,
