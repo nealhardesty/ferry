@@ -45,9 +45,9 @@ do; the Mac looks into it. The linker ran out of memory once: `CARGO_BUILD_JOBS=
 On the branch **`ssh-shell-files`** (not `daemon`, not `master`), pushed on 2027-01-02 at `a1b16d54`. Its `docs/handoff/ssh-shell-files.md` says what
 there is. The owner has called this the most important work now. A worktree of its own again.
 
-**Known, and being mended on the Mac:** when a computer stops offering SFTP, Ferry goes over to the commands by itself, and the same path may then be
-another folder; a move between two Btrfs subvolumes is not seen as one between two disks; a private file can be read by others of that computer
-while it is being sent. So use made-up files only, and do not report these three again.
+**Mended since, take `e34f1825`:** the way to the files is kept with the connection and never changes in silence between SFTP and the other two; Btrfs
+subvolumes count as different disks; a private file cannot be read by others while it is sent. What was tried on `a1b16d54` counts, except what touches these.
+**If this machine can make a Btrfs disk without root or in a container with no extra rights, try a move between two subvolumes:** it was tried with a stand-in only.
 
 | | Job | It passes when | Result |
 |---|---|---|---|
