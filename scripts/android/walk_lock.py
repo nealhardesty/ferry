@@ -253,7 +253,7 @@ def waits() -> None:
     time.sleep(60)
     see("That is not the PIN.", part=True) if shown("That is not the PIN.") else see("Enter your PIN.")
     enter(PIN)
-    see("secret-name.txt")
+    see("This Phone")  # in the folder it was left in
 
 
 def pin_changes() -> None:

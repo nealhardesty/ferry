@@ -47,6 +47,8 @@ file is gone; and pictures of the screens on their side, with the largest letter
   folder it came from. It was an ordinary name there.
 - An import into a vault that is cut off by the end of Ferry does not go on: the copy Ferry was given is deleted at the
   next start, and Transfers says it could not be finished. The original is not touched.
+- Show in Folder looks in the list of last time first, and says that a file is gone only when the place has answered.
+- `RESUMED=` of a walk uses the app that is on the phone: after somebody else's walk that is another build.
 - The emulator's decoder plays no film the emulator recorded, so the walk's film is sound without a picture.
 
 ## For the Mac
