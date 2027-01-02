@@ -256,20 +256,15 @@ fun SyncScreen(
             (state.refused[id]?.problem() ?: (status as? SyncStatus.Failed)?.code?.let(::failure))?.let {
                 item { ProblemRow(it) }
             }
-            // While its folder moves there is nothing to press, and the line above says why.
-            if (start.isOffered) {
-                item {
-                    val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("sync-now")
-                    val press = { if (start == SyncStart.Review) onReview(id) else act(sync, start) }
-                    if (start == SyncStart.Stop) {
-                        OutlinedButton(press, wide) { Text(start.words()) }
-                    } else {
-                        // Kept in its place while the folder moves, so that nothing below it jumps under the finger.
-                        Button(
-                            press,
-                            wide,
-                            enabled = start.isOffered,
-                        ) { Text(start.words(), textAlign = TextAlign.Center) }
+            item {
+                val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("sync-now")
+                val press = { if (start == SyncStart.Review) onReview(id) else act(sync, start) }
+                if (start == SyncStart.Stop) {
+                    OutlinedButton(press, wide) { Text(start.words()) }
+                } else {
+                    // It keeps its place while the folder moves: nothing below it jumps under the finger.
+                    Button(press, wide, enabled = start.isOffered) {
+                        Text(start.words(), textAlign = TextAlign.Center)
                     }
                 }
             }
