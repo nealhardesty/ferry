@@ -11,9 +11,8 @@ internal object SvgPage {
             <meta name="viewport" content="width=device-width">
             <meta name="color-scheme" content="light dark">
             <style>
-            html,body{height:100%;margin:0}
-            body{display:flex;align-items:center;justify-content:center}
-            img{max-width:100%;max-height:100%;min-width:30%}
+            body{margin:0}
+            img{display:block;box-sizing:border-box;width:100vw;height:100vh;padding:16px;object-fit:contain}
             </style></head>
             <body><img alt="" src="data:image/svg+xml;base64,$picture"></body></html>
             """.trimIndent()

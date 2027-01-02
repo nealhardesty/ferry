@@ -14,11 +14,14 @@ import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import com.roadwaffle.ferry.ui.editor.color.Coloring
 import com.roadwaffle.ferry.ui.editor.color.Language
@@ -133,10 +136,32 @@ internal class EditorView(
         if (top > 0) post { jumpTo(top) }
     }
 
+    private var waitsForWindow = false
+
+    /** With the keyboard, as soon as a dialog that is just closing has let go of the window. */
     fun beginTyping() {
-        if (!isEditable) return
         requestFocus()
-        showSoftInput()
+        waitsForWindow = !hasWindowFocus()
+        if (!waitsForWindow) showKeyboard(KEYBOARD_TRIES)
+    }
+
+    /**
+     * Asked for a moment long: a view just made can take no focus before it has its place, and the keyboard that is
+     * there can still be that of the dialog, and go with it. Once the focus was here and went on, it is left alone.
+     */
+    private fun showKeyboard(
+        tries: Int,
+        wasHere: Boolean = false,
+    ) {
+        if (!isEditable || (wasHere && !isFocused)) return
+        val isHere = isFocused || requestFocus()
+        if (isHere && rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true) showSoftInput()
+        if (tries > 1) postDelayed({ showKeyboard(tries - 1, isHere) }, KEYBOARD_AFTER_MS)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus && waitsForWindow) post { beginTyping() }
     }
 
     private var letters = 0f to 0f
@@ -319,10 +344,34 @@ internal class EditorView(
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val connection = super.onCreateInputConnection(outAttrs) ?: return null
-        outAttrs.inputType = TYPED
+        outAttrs.inputType = if (mustCompose()) TYPED else TYPED or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN or
             EditorInfo.IME_ACTION_NONE or if (isSecret) EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING else 0
-        return connection
+        return Keyboard(connection)
+    }
+
+    /**
+     * Gboard corrects and suggests although it is asked not to (2027-01-02), and stops only in a field for a password
+     * that can be seen. There it has no Japanese or Chinese, so whoever has such a keyboard keeps the plain field.
+     */
+    private fun mustCompose(): Boolean {
+        val keyboards = context.getSystemService(InputMethodManager::class.java)
+        return keyboards.getEnabledInputMethodSubtypeList(null, true).any { Typing.isComposed(it.languageTag) }
+    }
+
+    private inner class Keyboard(
+        connection: InputConnection,
+    ) : InputConnectionWrapper(connection, false) {
+        /** Sora sends Enter round by the window, and the next letter can come before it. */
+        override fun commitText(
+            text: CharSequence?,
+            newCursorPosition: Int,
+        ): Boolean {
+            if (text?.toString() != "\n" || !isEditable) return super.commitText(text, newCursorPosition)
+            finishComposingText()
+            press("\n")
+            return true
+        }
     }
 
     private fun hearChange(event: ContentChangeEvent) {
@@ -372,8 +421,18 @@ internal class EditorView(
     ) {
         val from = folded.position(start)
         val to = folded.position(end)
+        // Sora takes the focus with every selection. Here it is in the field where the words are written.
+        leavesFocus = true
         setSelectionRegion(from.line, from.column, to.line, to.column, true, SelectionChangeEvent.CAUSE_SEARCH)
+        leavesFocus = false
     }
+
+    private var leavesFocus = false
+
+    override fun requestFocus(
+        direction: Int,
+        previouslyFocusedRect: Rect?,
+    ): Boolean = !leavesFocus && super.requestFocus(direction, previouslyFocusedRect)
 
     /** The place of the selection in the file. */
     val selected: IntRange
@@ -699,6 +758,8 @@ internal class EditorView(
         /** As much as one app can hand another at once, with room for the rest of the message. */
         private const val CLIPBOARD_MOST = 400 * 1024
         private const val LETTERS = 14f
+        private const val KEYBOARD_TRIES = 4
+        private const val KEYBOARD_AFTER_MS = 250L
         private const val MARGIN = 6f
         private const val LINE_SPACING = 1.15f
         private const val LINES_ABOVE = 3

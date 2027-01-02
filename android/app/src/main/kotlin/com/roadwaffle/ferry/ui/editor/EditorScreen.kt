@@ -121,19 +121,13 @@ private fun Editor(
         // In the other pane nothing is lost: it has the same text.
         if (text.isDirty && !text.isShownTwice) leaving = then else then()
     }
-    val edit = {
-        model.showsSource = true
-        text.edit(model)
-        model.view?.post { model.view?.beginTyping() }
-        Unit
-    }
     BackHandler(text.isDirty && !text.isShownTwice) { leave(onBack) }
     BackHandler(model.isFinding) { model.endFinding() }
     val isThere = text.phase == Phase.Whole || text.phase is Phase.Page
-    OnKey(Key.EDIT, text.canEdit && !model.isEditing && text.offer == null, edit)
+    OnKey(Key.EDIT, text.canEdit && !model.isEditing && text.offer == null, model::edit)
     OnKey(Key.SAVE, model.isEditing) { text.save() }
     OnKey(Key.FIND, isThere) { model.find(replacing = false) }
-    OnKey(Key.GO_TO_LINE, isThere) {
+    OnKey(Key.GO_TO_LINE, model.countsLines) {
         model.showsSource = true
         goesToLine = true
     }
@@ -162,7 +156,7 @@ private fun Editor(
                 }
 
                 !(isLow && hasKeys) -> {
-                    EditorBar(model, { leave(onBack) }, edit) { onDone ->
+                    EditorBar(model, { leave(onBack) }, model::edit) { onDone ->
                         TextEntries(model, looks, onDone) {
                             model.showsSource = true
                             goesToLine = true
@@ -396,7 +390,7 @@ private fun TextArea(
             EditorView(it, isSecret, isKeyOfText).apply {
                 colorScheme = colors
                 isEditable = mayType
-                isLineNumberEnabled = looks.numbers
+                isLineNumberEnabled = looks.numbers && model.countsLines
                 isWordwrap = looks.wraps
                 show(content, model.language, isSameFile = false)
                 keep(model.top)
@@ -408,18 +402,22 @@ private fun TextArea(
                 setOnFocusChangeListener { _, has -> focus(has) }
                 matches = model.matches
                 model.view = this
-                if (mayType) post { beginTyping() }
             }
         },
         modifier = modifier.testTag("text"),
         update = { view ->
             if (view.colorScheme !== colors) view.colorScheme = colors
-            if (view.isLineNumberEnabled != looks.numbers) view.isLineNumberEnabled = looks.numbers
+            val hasNumbers = looks.numbers && model.countsLines
+            if (view.isLineNumberEnabled != hasNumbers) view.isLineNumberEnabled = hasNumbers
             if (view.isWordwrap != looks.wraps) view.isWordwrap = looks.wraps
             view.setLetters(density.density, density.fontScale)
             view.show(content, model.language, isSameFile = true)
             if (view.isEditable != mayType) view.isEditable = mayType
             view.isHighlightCurrentLine = mayType
+            if (mayType && model.wantsKeyboard) {
+                model.wantsKeyboard = false
+                view.post { view.beginTyping() }
+            }
         },
         onRelease = { view ->
             model.top = view.firstVisibleLine

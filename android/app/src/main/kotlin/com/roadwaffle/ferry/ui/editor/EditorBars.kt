@@ -182,12 +182,16 @@ internal fun TextEntries(
             model.find(replacing = true)
         }
     }
-    Entry(R.string.editor_go_to_menu, R.drawable.ic_go_to_line) {
-        onDone()
-        onGoTo()
+    if (model.countsLines) {
+        Entry(R.string.editor_go_to_menu, R.drawable.ic_go_to_line) {
+            onDone()
+            onGoTo()
+        }
     }
     HorizontalDivider()
-    Switched(R.string.editor_numbers, R.drawable.ic_line_numbers, looks.numbers, looks::showNumbers)
+    if (model.countsLines) {
+        Switched(R.string.editor_numbers, R.drawable.ic_line_numbers, looks.numbers, looks::showNumbers)
+    }
     Switched(R.string.editor_wrap, R.drawable.ic_wrap_text, looks.wraps, looks::wrap)
     HorizontalDivider()
     if (model.isEditing) {

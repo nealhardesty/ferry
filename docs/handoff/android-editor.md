@@ -20,3 +20,17 @@ Written from SPEC §22.2 and the iPhone's editor. Everything is in `android/app/
 
 - `make android-test` has the rules, the saves and the vault against the real core (`OpenTextTest`).
 - `make android-walk-editor DEVICE=<serial> APK=<debug file>` uninstalls Ferry in that emulator and walks through it. `ONLY=vault,draft` does some steps. `server` needs `make stores-up`.
+
+## What surprised
+
+- **Gboard corrects although it is asked not to.** With "no suggestions" it still made "recieve" into "receive". Only in a field for a password that can be seen does it write what was typed, so the editor is one. Such a field has no Japanese or Chinese, and no dictation: whoever has a keyboard for a language that is composed keeps the plain field (`Typing.isComposed`).
+- `adb shell input text` goes past all of that: the keyboard is only tried by tapping its keys. After an injected Ctrl, Gboard holds Ctrl for pressed, and its Backspace takes whole words. That is the test, not the editor.
+- Sora sends Enter from the keyboard round by the window, and the next letter can overtake it. `EditorView.Keyboard` writes it at once.
+- Sora's Undo takes a replacement of nothing together with the deletion before it, and brings back both. `FoldedText.replace` makes an insertion of it.
+- Sora takes the focus with every selection, also from the field one is searching in (`leavesFocus`).
+- A WebView in Compose wraps its page unless it is told otherwise, and then `100vh` is zero.
+
+## Not done
+
+- Nobody has listened to it with TalkBack; what TalkBack is told is checked.
+- It was not tried with Google Drive, nor on a phone that is not an emulator.

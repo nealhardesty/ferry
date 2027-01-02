@@ -7,6 +7,14 @@ internal object Typing {
     private const val CLOSES = ")]}"
     private const val QUOTE = '"'
 
+    /** Languages whose letters are put together from several keys, which only a keyboard that composes can do. */
+    private val COMPOSED =
+        ("zh ja ko vi yue wuu nan hak hi bn as ta te kn ml mr gu pa or ne si sa ks sd ur th lo km my am ti bo dz")
+            .split(' ')
+            .toSet()
+
+    fun isComposed(language: String): Boolean = language.lowercase().split('-', '_').first() in COMPOSED
+
     /** What a typed text becomes. */
     sealed interface Key {
         /** As it was typed. */

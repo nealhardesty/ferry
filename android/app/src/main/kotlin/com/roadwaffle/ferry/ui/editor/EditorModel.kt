@@ -83,8 +83,17 @@ internal class EditorModel(
             ferry.texts.inArchive(locationId, path, this, inArchive)
         }
 
+    /** The keyboard is to come, once the text can be typed in. */
+    var wantsKeyboard = editing
+
     init {
         if (editing) text.edit(this)
+    }
+
+    fun edit() {
+        showsSource = true
+        wantsKeyboard = true
+        text.edit(this)
     }
 
     val isEditing: Boolean get() = text.pen === this
@@ -95,6 +104,9 @@ internal class EditorModel(
     val preview: Preview? get() = Preview.of(text.path)
     var showsSource by mutableStateOf(false)
     var may by mutableStateOf(PageMay())
+
+    /** In a page of a larger file nobody knows which line of the file one is. */
+    val countsLines: Boolean get() = text.phase == Phase.Whole
 
     val language: Language get() = Language.of(text.path)
 

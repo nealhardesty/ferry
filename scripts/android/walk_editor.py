@@ -45,8 +45,14 @@ fn longest(all: &[Crossing]) -> Option<u32> {
 
 
 def put(name: str, content: bytes) -> None:
-    subprocess.run(["adb", "-s", walk.SERIAL, "exec-in", "cat >/sdcard/new.bin"], input=content, check=True, timeout=60)
-    wait(f"all of {name}", lambda: shell("stat -c %s /sdcard/new.bin").strip() == str(len(content)))
+    """A file on the phone. On a busy computer `exec-in` can end before all of it is there: then it is sent again."""
+
+    def sent() -> bool:
+        subprocess.run(["adb", "-s", walk.SERIAL, "exec-in", "cat >/sdcard/new.bin"], input=content, check=True, timeout=60)
+        time.sleep(0.2)
+        return shell("stat -c %s /sdcard/new.bin").strip() == str(len(content))
+
+    wait(f"all of {name}", sent)
     shell(f"mkdir -p '{os.path.dirname(f'{HOME}/{name}')}'; mv /sdcard/new.bin '{HOME}/{name}'")
 
 
@@ -144,7 +150,7 @@ def begin() -> None:
     put("latin.txt", "Fähre\r".encode("latin-1"))
     put("read me.md", b"# The Ferry\n\nIt is **late**.\n\n```rust\nfn main() {}\n```\n")
     put("sign.svg", b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90"><circle cx="45" cy="45" r="40" fill="teal"/></svg>\n')
-    put("long.log", b"".join(b"%07d the ferry left\n" % n for n in range(220_000)))
+    put("long.log", b"".join(b"%07d the ferry left\n" % n for n in range(240_000)))
     put("one line.json", b'{"all":[' + b",".join(b'{"n":%d}' % n for n in range(90_000)) + b"]}")
     put("other.txt", b"The other.\n")
     walk.allow_files()
@@ -198,9 +204,10 @@ def typing() -> None:
 def find() -> None:
     ctrl("f")
     walk.typed("one")
-    see(" of ", part=True)
+    see("1 of 3")
     picture("03-find")
     keys("ENTER")
+    see("2 of 3")
     keys("ESCAPE")
     see("Edit")
     menu("Go to Line…")
@@ -314,6 +321,7 @@ def previews() -> None:
     leave()
     reach("sign.svg")
     see("Source")
+    time.sleep(2)
     picture("11-svg")
     leave()
 
@@ -331,7 +339,9 @@ def large() -> None:
     picture("13-one-line")
     began = content("one line.json")
     tap("Edit")
-    write("x")
+    # Its end is beyond what is read aloud, so only the bytes tell.
+    shell("input keycombination 113 123; input text x")
+    wait("something to save", lambda: enabled("Save"))
     save()
     saved("one line.json", began + b"x")
     leave()

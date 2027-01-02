@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -73,6 +75,8 @@ internal fun PageView(
     AndroidView(
         factory = { context ->
             WebView(context).apply {
+                // One that wraps its page tells the page a height of zero, and whatever is as high as the view is gone.
+                layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                 settings.apply {
                     javaScriptEnabled = may.scripts
                     javaScriptCanOpenWindowsAutomatically = false

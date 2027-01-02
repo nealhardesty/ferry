@@ -79,4 +79,15 @@ class TypingTest {
         assertEquals(0 to near.length - 1, BracketMatch.at(near, 1))
         assertNull(BracketMatch.at("(x" + near.drop(1), 1))
     }
+
+    @Test(timeout = 30_000)
+    fun `a keyboard that has to compose is known by its language`() {
+        for (language in listOf("ja", "ja-JP", "zh_CN", "zh-Hant-TW", "ko", "vi", "hi-IN")) {
+            assertTrue(language, Typing.isComposed(language))
+        }
+        // One without a language is an English one of old.
+        for (language in listOf("", "en-US", "de", "fr_CA", "ru", "el", "ar")) {
+            assertFalse(language, Typing.isComposed(language))
+        }
+    }
 }
