@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""The app itself on Android (SPEC §16.1, §16.2, §21.2, §22.7): a right click with a mouse, the keys, About and
+Diagnostics, the strip of running syncs, and what another app may ask for: a vault, a folder, a file to keep.
+
+    walk_app_more.py SERIAL APK PACKAGE FAILED.png PICTURES
+
+A fresh install in an emulator. The mouse is one that Android's own `uinput` makes, since `input mouse` has no right
+button. Nothing here needs a server.
+"""
+
+from __future__ import annotations
+
+import atexit
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+import walk
+from walk import Stopped, button_of, fill, go_back, launch, nodes, press, reach, see, shell, tab, tap, wait, words
+
+PICTURES = sys.argv[5]
+HOME = "/sdcard/Ferry"
+KEY: list[str] = []
+
+
+def picture(name: str) -> None:
+    shot = subprocess.run(["adb", "-s", walk.SERIAL, "exec-out", "screencap", "-p"], capture_output=True)
+    with open(os.path.join(PICTURES, f"{name}.png"), "wb") as file:
+        file.write(shot.stdout)
+
+
+def shown(text: str) -> bool:
+    return any(words(n) == text for n in nodes())
+
+
+def middle(node) -> tuple[int, int]:
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    return (left + right) // 2, (top + bottom) // 2
+
+
+class Mouse:
+    """EV_KEY with the left and the right button, EV_REL with x and y."""
+
+    RIGHT = 273
+
+    def __init__(self) -> None:
+        self.pipe = subprocess.Popen(
+            ["adb", "-s", walk.SERIAL, "shell", "uinput", "-"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True
+        )
+        atexit.register(self.close)
+        self.send(
+            command="register",
+            name="Walk Mouse",
+            vid=0x18D1,
+            pid=0x0001,
+            bus="usb",
+            configuration=[{"type": 100, "data": [1, 2]}, {"type": 101, "data": [272, 273]}, {"type": 102, "data": [0, 1]}],
+        )
+        time.sleep(3)
+
+    def send(self, **what) -> None:
+        self.pipe.stdin.write(json.dumps({"id": 1, **what}) + "\n")
+        self.pipe.stdin.flush()
+
+    def move(self, x: int, y: int) -> None:
+        self.send(command="inject", events=[2, 0, x, 2, 1, y, 0, 0, 0])
+        time.sleep(0.03)
+
+    def at(self) -> tuple[int, int]:
+        found = re.findall(r"source=MOUSE.*xCursorPosition=([\d.]+), yCursorPosition=([\d.]+)", shell("dumpsys input"))
+        if not found:
+            raise Stopped("Android does not say where the mouse is")
+        return int(float(found[-1][0])), int(float(found[-1][1]))
+
+    def to(self, x: int, y: int) -> None:
+        """Android makes a fast mouse faster, so it goes there in steps and looks."""
+        self.move(1, 1)
+        time.sleep(0.2)
+        for _ in range(40):
+            now = self.at()
+            off = (x - now[0], y - now[1])
+            if max(map(abs, off)) <= 6:
+                return
+            self.move(*(max(-200, min(200, int(d * 0.5) or d)) for d in off))
+            time.sleep(0.1)
+        raise Stopped(f"the mouse did not get to {x}, {y}")
+
+    def right_click(self, node) -> None:
+        self.to(*middle(node))
+        for down in (1, 0):
+            self.send(command="inject", events=[1, self.RIGHT, down, 0, 0, 0])
+            time.sleep(0.15)
+        time.sleep(1)
+
+    def close(self) -> None:
+        if self.pipe.poll() is None:
+            self.pipe.stdin.close()
+            self.pipe.wait(10)
+
+
+walk.WAIT = 60  # seconds: no server and no long run is waited for here
+
+
+def begin() -> None:
+    shell(f"rm -rf {HOME}; cmd uimode night no; settings put system font_scale 1.0")
+    walk.fresh_install()
+    shell(f"mkdir -p {HOME}/Room/Inner/Deep {HOME}/Kept; echo one >{HOME}/Room/one.txt; echo two >{HOME}/Room/two.txt")
+    walk.allow_files()
+
+
+def room() -> None:
+    launch()
+    walk.locations()
+    for name in ("This Phone", "Ferry", "Room"):
+        reach(name)
+    see("one.txt")
+
+
+def view(name: str) -> None:
+    press(walk.top_button("More"))
+    tap(name)
+    go_back()  # the menu stays, for a second choice
+    see("two.txt")
+
+
+def right_click() -> None:
+    """The menu of a file, an icon and a tree row, and neither opened nor ticked."""
+    room()
+    mouse = Mouse()
+    for name in ("List", "Icons", "Tree"):
+        if name != "List":
+            view(name)
+        mouse.right_click(see("one.txt"))
+        see("Get Info")
+        picture(f"01-right-click-{name.lower()}")
+        go_back()
+        see("two.txt")
+    view("List")
+    mouse.close()
+
+
+def keys() -> None:
+    """Ctrl Shift for Refresh and Transfers, Ctrl Alt for the tabs by number."""
+    room()
+    shell(f"echo three >{HOME}/Room/three.txt")
+    shell("input keycombination 113 59 46")  # Ctrl Shift R
+    see("three.txt")
+    shell("input keycombination 113 59 48")  # Ctrl Shift T
+    see("Copies and Moves")
+    go_back()
+    for number, name in ((9, "Syncs"), (10, "Recents"), (8, "Browse")):
+        shell(f"input keycombination 113 57 {number}")
+        wait(f"the tab {name}", lambda: [n for n in nodes() if n.get("selected") == "true" and name in everything(n)])
+
+
+def everything(node) -> str:
+    return " ".join(words(n) for n in node.iter("node"))
+
+
+def about() -> None:
+    tab("Settings")
+    reach("About Ferry")
+    see("Version")
+    see("has not been audited", part=True)
+    picture("02-about")
+    go_back()
+    reach("Diagnostics")
+    reach("Last start")
+    picture("03-last-start")
+    go_back()
+    reach("Notifications")
+    reach("Learn More in Help")
+    go_back()
+    go_back()
+    reach("Appearance")
+    tap("Default view")
+    tap("Tree")
+    wait("Tree as what a folder starts with", lambda: shown("Tree"))
+    tap("Tree")
+    tap("List")
+
+
+def strip() -> None:
+    """Two syncs at once, seen from deep in a folder: one line, a list, and Stop for one of them."""
+    shell(f"rm -rf /sdcard/Left /sdcard/Right; mkdir -p {HOME}/Left; cd {HOME}/Left; i=0; "
+          "while [ $i -lt 6000 ]; do echo $i >$i.txt; i=$((i+1)); done; cp -r ../Left ../Right")
+    walk.locations()
+    for name in ("This Phone", "Ferry"):
+        reach(name)
+    for name in ("Left", "Right"):
+        button_of(name, "More")
+        tap("Sync to This Phone")
+        see(f"Syncing {name} to This Phone › {name}")
+    reach("Room")
+    reach("Inner")
+    reach("Deep")
+    wait("the strip, with both", lambda: any("2 syncs" in words(n) for n in nodes()))
+    picture("04-strip")
+    press(next(n for n in nodes() if "2 syncs" in words(n)))
+    see("Syncing Now")
+    picture("05-running")
+    press(next(n for n in nodes() if words(n).startswith("Stop ")))
+    wait("one sync left", lambda: len([n for n in nodes() if words(n).startswith("Stop ")]) == 1)
+    go_back()
+
+
+def ask(action: str, *extras: str) -> None:
+    shell(f"am broadcast -p {walk.PACKAGE} -a com.roadwaffle.ferry.action.{action} {' '.join(extras)}")
+
+
+def automation_page() -> None:
+    launch()
+    tab("Settings")
+    reach("Automation")
+
+
+def copied_key() -> str:
+    """Only Ferry can read the key, so it is copied there and put into its own search field."""
+    tap("Key")
+    see("Copied")
+    room()
+    press(walk.top_button("Search"))
+    press(wait("the field", lambda: [n for n in nodes() if n.get("class") == "android.widget.EditText"])[0])
+    shell("input keyevent 279")
+    found = wait("the key", lambda: [m for n in nodes() if (m := re.fullmatch(r"[0-9a-f]{32}", n.get("text", "")))])
+    shell("input keyevent BACK")
+    return f"--es key {found[0].group(0)}"
+
+
+def number_of(name: str) -> str:
+    """Under its name on the page; the last, since a sync further up can be called the same. A tap would copy it."""
+    for _ in range(8):
+        said = [words(n) for n in nodes()]
+        if name in said:
+            at = len(said) - 1 - said[::-1].index(name)
+            number = next((m for w in said[at + 1 : at + 3] if (m := re.search(r"\d+", w))), None)
+            if number:
+                return number.group(0)
+        shell("input swipe 540 1700 540 1100 400")
+        time.sleep(1)
+    raise Stopped(f"“{name}” has no number on the page")
+
+
+def notices() -> str:
+    return shell("dumpsys notification --noredact")
+
+
+def automation() -> None:
+    """A file to a favorite, a folder and a vault to go to, and nothing opened by itself."""
+    shell(f"pm grant {walk.PACKAGE} android.permission.POST_NOTIFICATIONS")
+    launch()
+    walk.locations()
+    for name in ("This Phone", "Ferry"):
+        reach(name)
+    button_of("Kept", "More")
+    tap("Add to Favorites")
+    walk.locations()
+    tap("Add Location")
+    reach("New Vault")
+    fill("Name", "Safe")
+    fill("Password", "walk-the-plank")
+    fill("Password again", "walk-the-plank")
+    reach("Create Vault")
+    see("Safe")
+    automation_page()
+    tap("Let Other Apps Start Syncs")
+    KEY.append(copied_key())
+    automation_page()
+    vault, favorite = number_of("Safe"), number_of("Kept")
+    picture("06-numbers")
+    shell("input keyevent HOME")
+    shell("echo new >/sdcard/Download/list.txt")
+    save = (f"--el favorite {favorite}", "--es path /sdcard/Download/list.txt")
+    ask("SAVE", *save)
+    time.sleep(3)
+    if shell(f"ls {HOME}/Kept").strip():
+        raise Stopped("a request without the key saved a file")
+    ask("SAVE", *save, KEY[0])
+    wait("the file in the favorite", lambda: shell(f"cat {HOME}/Kept/list.txt 2>/dev/null").strip() == "new")
+    shell("echo newer >/sdcard/Download/list.txt")
+    ask("SAVE", *save, KEY[0])
+    wait("the question, as a notification", lambda: "Ferry has a question" in notices())
+    if shell(f"cat {HOME}/Kept/list.txt").strip() != "new" or shell("cat /sdcard/Download/list.txt").strip() != "newer":
+        raise Stopped("a name that was taken was replaced")
+    ask("LOCK_VAULT", f"--el vault {vault}", KEY[0])
+    time.sleep(3)
+    ask("UNLOCK_VAULT", f"--el vault {vault}", KEY[0])
+    wait("the vault, as a notification", lambda: "Unlock “Safe”?" in notices())
+    door = f"am start -W -n {walk.PACKAGE}/com.roadwaffle.ferry.runtime.AutomationDoor -a com.roadwaffle.ferry.action."
+    shell(f"{door}UNLOCK_VAULT --el vault {vault}")
+    time.sleep(3)
+    if shown("Password"):
+        raise Stopped("a request without the key brought up the vault")
+    shell(f"{door}UNLOCK_VAULT --el vault {vault} {KEY[0]}")
+    see("Password")
+    picture("07-vault-asked")
+    go_back()
+    shell(f"{door}OPEN_FOLDER --el favorite {favorite} {KEY[0]}")
+    see("list.txt")
+
+
+STEPS = [right_click, keys, about, strip, automation]
+
+
+def main() -> int:
+    os.makedirs(PICTURES, exist_ok=True)
+    wanted = os.environ.get("ONLY", "").split()
+    started = time.time()
+    failed = []
+    print("  begin", flush=True)
+    begin()
+    for step in STEPS:
+        if wanted and step.__name__ not in wanted:
+            continue
+        print(f"  {step.__name__}", flush=True)
+        try:
+            shell(f"am force-stop {walk.PACKAGE}")
+            launch()
+            step()
+        except Stopped as why:  # each step starts Ferry anew, so it can still be tried
+            shot = subprocess.run(["adb", "-s", walk.SERIAL, "exec-out", "screencap", "-p"], capture_output=True)
+            at = f"{PICTURES}/failed-{step.__name__}.png"
+            for path in (at, sys.argv[4]):
+                with open(path, "wb") as file:
+                    file.write(shot.stdout)
+            print(f"  Failed: {why}. The screen is in {at}", flush=True)
+            failed.append(step.__name__)
+    if failed:
+        print(f"Stopped: {', '.join(failed)} did not pass", flush=True)
+        return 1
+    print(f"Done in {time.time() - started:.0f} s. Pictures: {PICTURES}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

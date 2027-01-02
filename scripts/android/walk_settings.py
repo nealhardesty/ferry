@@ -84,7 +84,7 @@ def whole() -> None:
     for _ in range(2):
         shell("input swipe 540 1700 540 500 300")
     picture("02-settings-end")
-    for row in ("Appearance", "App Lock and Vaults", "Files and Transfers", "Notifications", "Device name", "Version", "Acknowledgments"):
+    for row in ("Appearance", "App Lock and Vaults", "Files and Transfers", "Notifications", "Device name", "About Ferry"):
         see(row)
 
 

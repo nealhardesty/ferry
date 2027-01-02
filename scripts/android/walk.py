@@ -626,11 +626,13 @@ def viewers() -> None:
 def acknowledgments() -> None:
     """The licences of what Ferry is built with: the list, and the text behind a row."""
     tab("Settings")
+    reach("About Ferry")
     reach("Acknowledgments")
     see("The App")
     press(see("androidx.activity:activity", part=True))
     see("Source code: https://", part=True)
     see("TERMS AND CONDITIONS FOR USE", part=True)
+    go_back()
     go_back()
     go_back()
 
