@@ -7,6 +7,7 @@ import com.roadwaffle.ferry.ui.viewers.pdf.ReadingOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -19,6 +20,7 @@ import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.EventListener
 import uniffi.ferry_ffi.EventSubscription
+import uniffi.ferry_ffi.ItemPlace
 import java.io.File
 import java.util.TimeZone
 
@@ -64,6 +66,9 @@ class Ferry(
         )
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
+
+    /** A file that was opened from a list of Ferry's and is not there any more. The list offers to take it out. */
+    val gone = MutableStateFlow<ItemPlace?>(null)
     val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)
     private val secrets = KeystoreSecretStore(folders.secrets, KeystoreKey())
     val drive = DriveSignIns(core, secrets, scope, context.packageName)

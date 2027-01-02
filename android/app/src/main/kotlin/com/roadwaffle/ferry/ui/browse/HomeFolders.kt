@@ -40,6 +40,7 @@ import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.FavouritePlace
+import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.RecentPlace
 
 /** The folders somebody was in last, read again whenever this list comes back to the screen. */
@@ -160,12 +161,13 @@ internal fun FavoriteMenu(
             }
         }
     }
+    val showInFolder = rememberShowInFolder(onOpen)
     val ids = places.favourites.map { it.id }
     DropdownMenu(shown, onDismiss) {
-        if (!favorite.isFolder) {
+        if (!favorite.isFolder && places.canOpen(favorite.locationId)) {
             MenuItem(R.string.show_in_folder, R.drawable.ic_folder_open) {
                 onDismiss()
-                onOpen(favorite.locationId, parentPath(favorite.path))
+                showInFolder(ItemPlace(favorite.locationId, favorite.path))
             }
         }
         for ((words, icon, by) in MOVES) {

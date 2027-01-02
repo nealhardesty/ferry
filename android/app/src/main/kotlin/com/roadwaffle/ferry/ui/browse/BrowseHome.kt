@@ -63,6 +63,7 @@ import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ConnectionState
+import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LocationRecord
 import uniffi.ferry_ffi.VaultStatus
@@ -76,7 +77,7 @@ fun BrowseHome(
     onView: (Long, String) -> Unit,
     onAdd: () -> Unit,
 ) {
-    val open = rememberPathOpener(ferry, onView, onOpen)
+    val open = rememberRowOpener(ferry, onView, onOpen)
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     Scaffold(
@@ -105,7 +106,7 @@ fun BrowseHome(
                     if (favorite.isFolder) {
                         onOpen(favorite.locationId, favorite.path)
                     } else {
-                        open(favorite.locationId, favorite.path)
+                        open(ItemPlace(favorite.locationId, favorite.path))
                     }
                 }
             }
@@ -148,6 +149,15 @@ fun BrowseHome(
             }
             recentFolders(places, recent, onOpen)
         }
+    }
+    GoneRow(
+        ferry,
+        places,
+        R.string.folder_unfavorite,
+        isListed = { gone -> places.favourites.any { it.locationId == gone.locationId && it.path == gone.path } },
+    ) {
+        ferry.core.removeFavourite(it.locationId, it.path)
+        ferry.places.reload()
     }
 }
 

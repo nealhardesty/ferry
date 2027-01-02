@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,6 +139,8 @@ fun Row(
     /** In the symbol's place, such as a picture of what the row is. */
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** In heavier letters, for the one that was looked for. */
+    strong: Boolean = false,
 ) = ListItem(
     modifier =
         if (onClick == null) {
@@ -149,7 +152,14 @@ fun Row(
     leadingContent = leading ?: { Symbol(icon, tint = tint) },
     trailingContent = trailing,
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-) { Text(title, maxLines = lines, overflow = TextOverflow.Ellipsis) }
+) {
+    Text(
+        title,
+        fontWeight = FontWeight.Bold.takeIf { strong },
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
 
 /** What an empty list says, with the one button that fills it. */
 @Composable

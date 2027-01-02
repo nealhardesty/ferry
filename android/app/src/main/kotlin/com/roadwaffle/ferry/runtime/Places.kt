@@ -150,6 +150,13 @@ data class PlacesState(
         return above.isNotEmpty() && above.none { it.kind == LocationKind.VAULT || it.vaultId != null }
     }
 
+    /** Whether a folder of this place can be opened: it is there, its card is in, and no vault around it is locked. */
+    fun canOpen(id: Long): Boolean {
+        val around = generateSequence(location(id)) { it.parentLocationId?.let(::location) }.take(all.size + 1).toList()
+        return around.isNotEmpty() && id !in away &&
+            vaults.none { vault -> !vault.unlocked && around.any { it.id == vault.vault.locationId } }
+    }
+
     /** How a location is named everywhere: "NAS", "NAS › Photos/2026". */
     fun name(
         id: Long,

@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -125,6 +126,8 @@ internal class Shown(
     val syncing: Boolean = false,
     /** Whether the folder is known to hold a vault. */
     val vault: Boolean = false,
+    /** Whether it is the one that Show in Folder led to. */
+    val marked: Boolean = false,
 ) {
     /** Whether it can be renamed, moved away and deleted from here. */
     val isChangeable: Boolean get() = onOpenSource == null && !item.isShare && !item.readOnly
@@ -169,6 +172,7 @@ internal fun ItemRow(
                 }
             }
         },
+        strong = shown.marked,
     )
 }
 
@@ -254,6 +258,7 @@ internal fun ItemCell(
         }
         Text(
             item.name,
+            fontWeight = FontWeight.Bold.takeIf { shown.marked },
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

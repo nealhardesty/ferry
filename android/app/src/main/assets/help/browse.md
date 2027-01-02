@@ -17,7 +17,9 @@ Long-press an item, or tap the button at the end of its row, for its menu. In a 
 
 The menu at the top of the folder has **Add from Files…** and **Add from Photos…**, which bring files in from other apps, and new files. **Paste** is there while files, a picture or text are on the clipboard. The same menu adds the folder itself to Favorites.
 
-**Search** finds files and folders by name, here and in every folder below. Choose **This Folder** or the whole location. Long-press what it finds for its menu, with **Show in Folder**.
+**Search** finds files and folders by name, here and in every folder below. Choose **This Folder** or the whole location. Long-press what it finds for its menu.
+
+To see where a file is that you found, or that is in **Recents** or **Favorites**, long-press it and choose **Show in Folder**. Its folder opens with the file in sight and marked.
 
 > **Caution:** **Delete** cannot be undone. Only Google Drive has a trash of its own, and only a sync keeps what it removes.
 

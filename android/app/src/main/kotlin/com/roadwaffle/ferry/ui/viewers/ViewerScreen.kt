@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -376,6 +377,12 @@ internal fun Page(
                 failed?.let { stringResource(it.advice) },
                 space,
                 stringResource(R.string.viewer_other_app),
+                below =
+                    if (failed?.retryable == true) {
+                        { TextButton({ problem = null }) { Text(stringResource(R.string.try_again)) } }
+                    } else {
+                        null
+                    },
                 onAction = onOther,
             )
         }

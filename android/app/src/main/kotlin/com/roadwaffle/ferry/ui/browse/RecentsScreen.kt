@@ -76,14 +76,14 @@ fun RecentsScreen(
     onOpen: (Long, String) -> Unit,
     onView: (Long, String) -> Unit,
 ) {
-    val open = rememberPathOpener(ferry, onView, onOpen)
+    val open = rememberRowOpener(ferry, onView, onOpen)
+    val showInFolder = rememberShowInFolder(onOpen)
     val places by ferry.places.state.collectAsStateWithLifecycle()
     // A document was left, in the other pane too.
     val news by ferry.readingCaches.news.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var lists by remember { mutableStateOf<RecentsLists?>(null) }
-    var gone by remember { mutableStateOf<ItemPlace?>(null) }
 
     val loading = remember { Mutex() }
 
@@ -106,27 +106,6 @@ fun RecentsScreen(
         }
     }
 
-    fun view(place: ItemPlace) {
-        scope.launch {
-            // Only the phone answers at once. Of a server the viewer says what is the matter.
-            val near = places.location(place.locationId)?.kind == LocationKind.DEVICE
-            try {
-                if (near) ferry.core.stat(place.locationId, place.path)
-            } catch (_: FerryException.NotFound) {
-                gone = place
-                return@launch
-            } catch (_: FerryException) {
-                // The viewer says it, and what to do.
-            }
-            open(place.locationId, place.path)
-        }
-    }
-
-    fun forget(place: ItemPlace) =
-        change {
-            ferry.core.removeRecent(place.locationId, place.path)
-            ferry.core.removeReadingUnderWay(place.locationId, place.path)
-        }
     val settings by ferry.settings.state.collectAsStateWithLifecycle()
     val kept = settings.values.filterKeys { it.startsWith("recents.") || it == Keys.CONTINUE_READING }
     LaunchedEffect(places, news, kept) { load() }
@@ -172,14 +151,14 @@ fun RecentsScreen(
                     val place = ItemPlace(one.locationId, one.path)
                     Removable(
                         R.string.remove,
-                        onFolder = { onOpen(one.locationId, parentPath(one.path)) },
+                        onFolder = { showInFolder(place) }.takeIf { places.canOpen(place.locationId) },
                         onRemove = {
                             change { ferry.core.removeReadingUnderWay(one.locationId, one.path) }
                         },
                     ) { onMenu ->
                         val above = parentPath(one.path)
                         val name = places.name(one.locationId)
-                        ReadingRow(ferry, one, if (above.isEmpty()) name else "$name/$above", onMenu) { view(place) }
+                        ReadingRow(ferry, one, if (above.isEmpty()) name else "$name/$above", onMenu) { open(place) }
                     }
                 }
             }
@@ -187,7 +166,7 @@ fun RecentsScreen(
                 val place = ItemPlace(recent.locationId, recent.path)
                 Removable(
                     R.string.recents_remove,
-                    onFolder = { onOpen(recent.locationId, parentPath(recent.path)) },
+                    onFolder = { showInFolder(place) }.takeIf { places.canOpen(place.locationId) },
                     onRemove = { change { ferry.core.removeRecent(recent.locationId, recent.path) } },
                 ) { onMenu ->
                     Row(
@@ -201,7 +180,7 @@ fun RecentsScreen(
                                 ago(context, recent.openedMs),
                             ),
                         onLongClick = onMenu,
-                        onClick = { view(place) },
+                        onClick = { open(place) },
                     )
                 }
             }
@@ -224,13 +203,22 @@ fun RecentsScreen(
             }
         }
     }
-    gone?.let { place ->
-        ConfirmDialog(
-            title = stringResource(R.string.recents_gone),
-            body = "${places.name(place.locationId)}/${place.path}",
-            confirm = stringResource(R.string.recents_remove),
-            onDismiss = { gone = null },
-        ) { forget(place) }
+    GoneRow(
+        ferry,
+        places,
+        R.string.recents_remove,
+        isListed = { gone ->
+            now != null &&
+                (
+                    now.files.any { it.locationId == gone.locationId && it.path == gone.path } ||
+                        now.underWay.any { it.locationId == gone.locationId && it.path == gone.path }
+                )
+        },
+    ) {
+        ferry.core.removeRecent(it.locationId, it.path)
+        ferry.core.removeReadingUnderWay(it.locationId, it.path)
+        load()
+        ferry.readingCaches.sweep()
     }
 }
 
@@ -257,6 +245,7 @@ internal fun LazyItemScope.Removable(
     val swipe = rememberSwipeToDismissBoxState()
     val scope = rememberCoroutineScope()
     val remove = stringResource(words)
+    val show = stringResource(R.string.show_in_folder)
     SwipeToDismissBox(
         swipe,
         backgroundContent = {
@@ -273,7 +262,13 @@ internal fun LazyItemScope.Removable(
         modifier =
             Modifier.animateItem().semantics {
                 customActions =
-                    listOf(
+                    listOfNotNull(
+                        onFolder?.let {
+                            CustomAccessibilityAction(show) {
+                                it()
+                                true
+                            }
+                        },
                         CustomAccessibilityAction(remove) {
                             onRemove()
                             true

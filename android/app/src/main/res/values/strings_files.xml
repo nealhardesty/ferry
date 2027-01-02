@@ -93,6 +93,13 @@
     <!-- Looking at a file -->
     <string name="fetched_of">%1$s of %2$s</string>
 
+    <!-- Show in Folder -->
+    <string name="folder_not_there">“%1$s” is no longer in this folder.</string>
+
+    <!-- Pages of a PDF -->
+    <string name="pdf_take_too_large">These pages are too large to take out together.</string>
+    <string name="pdf_take_too_large_advice">Take fewer pages at a time.</string>
+
     <!-- Home -->
     <string name="home_recent_folders">Recent Folders</string>
     <string name="favorite_up">Move Up</string>

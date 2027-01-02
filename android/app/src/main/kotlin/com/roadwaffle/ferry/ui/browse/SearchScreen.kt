@@ -202,6 +202,7 @@ private fun rememberFoundDeeds(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val opener = rememberFileOpener(ferry, onView)
+    val showInFolder = rememberShowInFolder { _, folder -> onFolder(folder) }
     val share = rememberSharer(ferry)
     val withNetwork = rememberLocalNetwork()
     var acts by remember { mutableStateOf<Act?>(null) }
@@ -251,7 +252,8 @@ private fun rememberFoundDeeds(
             onRename = { renames = item },
             favors = places.mayFavor(locationId, item.path),
             where = parentPath(item.path).replace("/", " › ").ifEmpty { places.name(locationId) },
-            onFolder = { onFolder(parentPath(item.path)) },
+            onFolder =
+                { showInFolder(ItemPlace(locationId, item.path)) }.takeIf { places.canOpen(locationId) },
         )
     }
 }

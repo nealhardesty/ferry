@@ -7,7 +7,6 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -156,19 +155,6 @@ fun rememberPathOpener(
 
             else -> fetch(listOf(ItemPlace(location, path)))
         }
-    }
-}
-
-/** What a long press on a file in Favorites or Recents offers: the folder it is in, with all that can be done to it. */
-@Composable
-fun ShowInFolder(
-    shown: Boolean,
-    onDismiss: () -> Unit,
-    onFolder: () -> Unit,
-) = DropdownMenu(shown, onDismiss) {
-    MenuItem(R.string.show_in_folder, R.drawable.ic_folder_open) {
-        onDismiss()
-        onFolder()
     }
 }
 

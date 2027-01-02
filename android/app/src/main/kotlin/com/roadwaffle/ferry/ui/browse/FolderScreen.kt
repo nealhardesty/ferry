@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -100,6 +101,7 @@ import com.roadwaffle.ferry.ui.transfers.Placing
 import com.roadwaffle.ferry.ui.vaults.VaultHere
 import com.roadwaffle.ferry.ui.vaults.VaultSigns
 import com.roadwaffle.ferry.ui.viewers.Viewer
+import com.roadwaffle.ferry.ui.viewers.slidesOf
 import com.roadwaffle.ferry.ui.wide.Card
 import com.roadwaffle.ferry.ui.wide.Carrying
 import com.roadwaffle.ferry.ui.wide.DropPlan
@@ -191,7 +193,10 @@ fun FolderScreen(
     var removes by remember { mutableStateOf<Removing?>(null) }
     val swiped = remember { SwipedRow() }
     // A damaged file is never read (SPEC §10.4): tapping it says what it is and what can be done.
-    val open = { item: BrowseItem -> if (item.isDamaged) info = item else opener(item) }
+    val open = { item: BrowseItem ->
+        model.unmark()
+        if (item.isDamaged) info = item else opener(item)
+    }
 
     val shell = LocalShell.current
     val area = LocalArea.current ?: shell.active
@@ -273,6 +278,7 @@ fun FolderScreen(
             if (picked != null) {
                 selected = if (item.path in picked) picked - item.path else picked + item.path
             } else if (item.kind == ItemKind.FOLDER) {
+                model.unmark()
                 item.opensFrom.let { onOpen(it.locationId, it.path) }
             } else {
                 open(item)
@@ -381,12 +387,19 @@ fun FolderScreen(
         favors = places.mayFavor(locationId, item.path),
         syncing = item.kind == ItemKind.FOLDER && syncs.isRunningOn(places, locationId, item.path),
         vault = item.kind == ItemKind.FOLDER && item.path in vaults,
+        marked = item.path == state.marked && selected == null,
     )
+
+    val found = remember { FocusRequester() }
 
     @Composable
     fun lit(item: BrowseItem): Modifier {
         val held = drops.overRow && drops.over == area to Place.Folder(item.locationId, item.path)
-        return if (held) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier
+        return when {
+            held -> Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+            item.path == state.marked && selected == null -> Modifier.marked(found)
+            else -> Modifier
+        }
     }
     val kind = state.view?.view.takeIf { !onlyShares }
     val isTree = kind == ViewKind.TREE
@@ -394,7 +407,16 @@ fun FolderScreen(
     var focused by remember { mutableStateOf<String?>(null) }
     val slides = rememberSlideshow(ferry)
     // What is wrong, or still to come, is said by the list.
-    val isSlideshow = !isAway && kind == ViewKind.SLIDESHOW && state.loaded && (state.problem == null || state.isOld)
+    val isSlideshow =
+        !isAway && kind == ViewKind.SLIDESHOW && state.loaded && (state.problem == null || state.isOld) &&
+            // One that was looked for and is no slide is shown by a list.
+            (state.marked == null || slidesOf(state.items).any { it.path == state.marked })
+    Seeks(model, state.notThere)
+    if (!isSlideshow) {
+        val keys =
+            remember(isTree, state.items, lines) { if (isTree) lines.map { it.key } else state.items.map { it.path } }
+        BringsIntoSight(list, state.sight, keys) { found.requestFocus() }
+    }
     val full = isSlideshow && slides.full
 
     Scaffold(
@@ -527,8 +549,12 @@ fun FolderScreen(
                     ferry,
                     locationId,
                     state.items,
+                    state.sight?.takeIf { it.path == state.marked },
                     onList = { state.view?.let { model.setView(it.copy(view = ViewKind.LIST)) } },
-                    onViewer = { onView(locationId, it) },
+                    onViewer = {
+                        model.unmark()
+                        onView(locationId, it)
+                    },
                     Modifier.fillMaxWidth().weight(1f),
                 )
                 return@Column

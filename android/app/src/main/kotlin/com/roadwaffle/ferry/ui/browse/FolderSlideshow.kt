@@ -101,6 +101,8 @@ internal fun FolderSlideshow(
     ferry: Ferry,
     locationId: Long,
     items: List<BrowseItem>,
+    /** The picture it was opened for. */
+    sight: Sight?,
     onList: () -> Unit,
     onViewer: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -135,6 +137,7 @@ internal fun FolderSlideshow(
             }
         }
     }
+    LaunchedEffect(sight) { sight?.let { files.indexOf(it.path) }?.takeIf { it >= 0 }?.let { pager.scrollToPage(it) } }
     val scope = rememberCoroutineScope()
 
     suspend fun step(by: Int) {

@@ -1,0 +1,78 @@
+package com.roadwaffle.ferry.ui.browse
+
+import com.roadwaffle.ferry.runtime.CoreFixture
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Show in Folder: the folder finds the file, wherever in its list it is (SPEC §16.2). */
+class SightTest : CoreFixture() {
+    /** A folder of the phone, whose switch for hidden files is off. */
+    private fun folder(vararg names: String): FolderModel {
+        val made = File(storage.root, "Box").apply { mkdirs() }
+        names.forEach { File(made, it).writeText(it) }
+        val phone = runBlocking { places.phone().id.also { core.setShowHidden(it, false) } }
+        return FolderModel(core, events, phone, "Box")
+    }
+
+    private suspend fun FolderModel.until(what: (FolderState) -> Boolean) = withTimeout(20_000) { state.first(what) }
+
+    @Test
+    fun `a file is marked until something is opened`() =
+        runBlocking {
+            val model = folder("a.txt", "b.txt")
+            model.bring("Box/b.txt")
+            val then = model.until { it.marked != null }
+            assertEquals("Box/b.txt", then.sight?.path)
+            model.bring("Box/b.txt")
+            assertTrue(
+                "it comes into sight again",
+                model.until { it.marked != null }.sight!!.count > then.sight!!.count,
+            )
+            model.unmark()
+            assertNull(model.state.value.marked)
+        }
+
+    @Test
+    fun `one behind more than a page is found`() =
+        runBlocking {
+            val model = folder(*Array(1100) { "%04d.txt".format(it) })
+            model.bring("Box/1099.txt")
+            assertEquals("Box/1099.txt", model.until { it.marked != null }.marked)
+        }
+
+    @Test
+    fun `for a hidden one the hidden files are listed, and the switch stays`() =
+        runBlocking {
+            val model = folder("a.txt", ".secret")
+            model.bring("Box/.secret")
+            val then = model.until { it.marked != null }
+            assertTrue(then.items.any { it.name == ".secret" })
+            assertFalse(then.showHidden)
+            val again = FolderModel(core, events, places.phone().id, "Box")
+            assertTrue(again.until { it.loaded }.items.none { it.name == ".secret" })
+        }
+
+    @Test
+    fun `one that is gone is said, and the hidden files are hidden again`() =
+        runBlocking {
+            val model = folder("a.txt", ".secret")
+            model.bring("Box/gone.txt")
+            assertEquals("Box/gone.txt", model.until { it.notThere != null }.notThere)
+            val then = model.until { now -> now.items.none { it.name == ".secret" } }
+            assertNull(then.marked)
+        }
+
+    @Test
+    fun `the files end the list but for its foot`() {
+        // Three lines above, ten files, the foot.
+        assertEquals(3, indexOfRow(0, 10, 14))
+        assertEquals(12, indexOfRow(9, 10, 14))
+    }
+}
