@@ -117,6 +117,8 @@ struct Here<'a> {
     db_locations: Vec<ferry_db::Location>,
     db_vaults: Vec<ferry_db::Vault>,
     mark: String,
+    /// Ferry's own folder, when it is a location.
+    own_folder: Option<i64>,
 }
 
 impl Here<'_> {
@@ -236,12 +238,17 @@ fn in_order(here: &Here<'_>) -> Vec<u32> {
 impl Shared {
     /// Looks at every item of a file. Changes nothing.
     pub(super) fn look_at(&self, setup: &Setup) -> Result<Look, FerryError> {
+        let db_locations = self.db.locations()?;
         let here = Here {
             setup,
+            own_folder: db_locations
+                .iter()
+                .find(|row| self.is_own_folder(row))
+                .map(|row| row.id.0),
             locations: setup.locations.iter().map(|item| (item.id, item)).collect(),
             vaults: setup.vaults.iter().map(|item| (item.id, item)).collect(),
             db_connections: self.db.connections()?,
-            db_locations: self.db.locations()?,
+            db_locations,
             db_vaults: self.db.vaults()?,
             mark: self.backup_mark()?,
         };
@@ -947,7 +954,14 @@ fn find_location(here: &Here<'_>, look: &Look, location: &ferry_backup::Location
                         && matches!(row.kind, LocationKind::Device | LocationKind::ICloud)
                         && location.origin.as_deref() == Some(&gather::origin(row, &here.mark))
                 })
-                .map_or(Found::New, |row| Found::Here(row.id.0));
+                .map(|row| row.id.0)
+                // Ferry's own folder is another one on every device, and
+                // does the same there: nothing to pick.
+                .or_else(|| {
+                    here.own_folder
+                        .filter(|_| location.was.as_deref() == Some(gather::OWN))
+                })
+                .map_or(Found::New, Found::Here);
         }
     };
     match on {

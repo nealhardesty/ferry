@@ -1011,6 +1011,73 @@ fn picking_a_folder_takes_its_sync_folders_along_and_is_done_once() {
     pick(done.to_pick[1].id, "xy").unwrap();
 }
 
+/// An app starts with Ferry's own folder as a location, and may name it
+/// with a `/` at its end.
+fn with_own_folder(name: &str) -> (Device, i64) {
+    let (mut config, dir) = config();
+    let documents = PathBuf::from(&config.documents_dir);
+    config.documents_dir.push('/');
+    let secrets = Arc::new(Store::default());
+    let core = start(&config, &secrets);
+    let device = Device {
+        core,
+        secrets,
+        config,
+        dir,
+    };
+    let own = run(device
+        .core
+        .add_location(device_draft(name, &documents, true)))
+    .unwrap()
+    .id;
+    (device, own)
+}
+
+#[test]
+fn ferrys_own_folder_is_the_one_that_is_here() {
+    let (old, own) = with_own_folder("Ferry on the old one");
+    let core = Arc::clone(&old.core);
+    let away = old.path("away");
+    run(async move {
+        let photos = core.add_sync_folder(own, "a/photos".into(), true).await?.id;
+        let away = core.add_location(device_draft("Away", &away, true)).await?;
+        core.add_sync(new_sync_draft(
+            "Photos".into(),
+            photos,
+            vec![away.id],
+            SyncMode::TwoWay,
+        ))
+        .await
+    })
+    .unwrap();
+    let (path, _) = old.write("backup.json", false, None);
+
+    let (new, here) = with_own_folder("Ferry on the new one");
+    let file = new.open(&path, None).unwrap();
+    let all = contents(&file);
+    let item = item_named(&all, BackupItemKind::Location, "Ferry on the old one");
+    assert_eq!(item.standing, BackupStanding::Here);
+    assert_eq!(item.detail.as_deref(), Some("Ferry"));
+    assert!(!item.must_be_picked && !item.suggested);
+    let done = restore(&file, suggested(&file)).unwrap();
+    let waiting: Vec<_> = done.to_pick.iter().map(|at| at.name.as_str()).collect();
+    assert_eq!(waiting, ["Away"]);
+    // One location for it, with its own name, and the sync's folder in it.
+    let folders = run(new.core.sync_folders(here)).unwrap();
+    assert_eq!(folders[0].parent_path.as_deref(), Some("a/photos"));
+    assert!(!folders[0].waits_to_be_picked);
+    let documents = Path::new(&new.config.documents_dir);
+    assert_eq!(Path::new(&folders[0].path), documents.join("a/photos"));
+    assert!(documents.join("a/photos").is_dir());
+    assert!(!new.core.database().syncs().unwrap()[0].enabled);
+
+    // Where it is no location, it waits like any other folder.
+    let without = Device::new();
+    let all = contents(&without.open(&path, None).unwrap());
+    let item = item_named(&all, BackupItemKind::Location, "Ferry on the old one");
+    assert!(item.must_be_picked && item.suggested);
+}
+
 #[test]
 fn a_passphrase_is_asked_for_checked_and_kept() {
     let old = filled();

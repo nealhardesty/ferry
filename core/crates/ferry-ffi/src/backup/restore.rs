@@ -676,7 +676,34 @@ impl Shared {
             self.remove_secrets(&note).await;
             return Err(error);
         }
+        self.make_own_folders(&out).await;
         self.restored(&items, &chosen, &out)
+    }
+
+    /// Makes the folders in Ferry's own folder that the new syncs use.
+    /// Those in a folder that is picked are made when it is. One that
+    /// cannot be made is no failure: the sync says that it is not there.
+    async fn make_own_folders(&self, out: &RestoredSetup) {
+        let folders: Vec<std::path::PathBuf> = out
+            .locations
+            .iter()
+            .filter(|location| location.waits_for.is_none())
+            .filter_map(|location| {
+                let (parent, _) = location.inside.as_ref()?;
+                let above = self.db.location(*parent).ok()?;
+                self.is_own_folder(&above)
+                    .then(|| location.spec.root_path.clone().into())
+            })
+            .collect();
+        if folders.is_empty() {
+            return;
+        }
+        let _ = tokio::task::spawn_blocking(move || {
+            for folder in folders {
+                let _ = std::fs::create_dir_all(folder);
+            }
+        })
+        .await;
     }
 
     fn add_client_ids(

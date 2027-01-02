@@ -16,6 +16,10 @@ use crate::drive::client_secret_name;
 use crate::error::FerryError;
 use crate::ssh::SshSignIn;
 
+/// What the file says of Ferry's own folder, which has another path on
+/// every device. A folder in it has its path behind this.
+pub(super) const OWN: &str = "Ferry";
+
 /// Where a secret goes in the file.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Slot {
@@ -76,10 +80,26 @@ impl Shared {
         }
         // Ferry's own folder has a path that says nothing and is another
         // one on every device.
-        match location.root_path.strip_prefix(&self.config.documents_dir) {
-            Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("Ferry{rest}"),
+        match location.root_path.strip_prefix(self.own_folder()) {
+            Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{OWN}{rest}"),
             _ => location.root_path.clone(),
         }
+    }
+
+    /// Ferry's own folder, as a location has it: the app may have named it
+    /// with a `/` at its end.
+    fn own_folder(&self) -> &str {
+        self.config.documents_dir.trim_end_matches('/')
+    }
+
+    /// Whether a location is the whole of Ferry's own folder: the one that
+    /// every installation has, and nobody picks.
+    pub(super) fn is_own_folder(&self, location: &ferry_db::Location) -> bool {
+        matches!(location.kind, LocationKind::Device)
+            && !location.hidden
+            && location.bookmark.is_none()
+            && location.waits_for.is_none()
+            && location.root_path.trim_end_matches('/') == self.own_folder()
     }
 
     /// Everything but the secrets, and which secrets there are.
