@@ -967,9 +967,15 @@ impl<'a> Applier<'a> {
                 Ok(written) => written,
                 Err(error) => {
                     if let Some(path) = trash_copy {
-                        // The overwrite did not happen, so nothing was
-                        // trashed after all.
-                        let _ = dst_store.delete(&path).await;
+                        if self.is_untouched(dst_store, dest, replaces, &error).await {
+                            // The overwrite did not happen, so nothing was
+                            // trashed after all.
+                            let _ = dst_store.delete(&path).await;
+                        } else {
+                            // It may have happened, and then the copy is all
+                            // there is of the old file (SPEC §6.8).
+                            self.note_trashed(trashed)?;
+                        }
                     } else if partial_visible {
                         if matches!(error.kind(), ErrorKind::Conflict) {
                             // Something else is there, and it is not ours.
@@ -1035,6 +1041,24 @@ impl<'a> Applier<'a> {
             (Some(old), Some(current)) => still(old, &current),
             _ => false,
         })
+    }
+
+    /// Whether a failed overwrite has surely left the old file where it was.
+    /// After silence nobody knows, and what was sent may still arrive after a
+    /// look. After any other answer it is looked at: a store that tries again
+    /// by itself can refuse because its first attempt had gone through.
+    async fn is_untouched(
+        &self,
+        store: &Arc<dyn Store>,
+        dest: &RelPath,
+        replaces: Option<&Entry>,
+        error: &ferry_store::Error,
+    ) -> bool {
+        let silent = matches!(
+            error.kind(),
+            ErrorKind::Unreachable | ErrorKind::Cancelled | ErrorKind::Internal
+        );
+        !silent && matches!(self.dest_is(store, dest, replaces).await, Ok(true))
     }
 
     /// Streams `src` to `path` on `dst` and verifies what arrived

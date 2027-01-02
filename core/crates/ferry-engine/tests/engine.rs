@@ -13,7 +13,7 @@ use ferry_db::{
 };
 use ferry_engine::plan::Guard;
 use ferry_engine::{Approval, ConflictChoice, Engine, Event, Presence, RunOptions, RunReport};
-use ferry_store::backend::sim::{Fault, Op, OpSet};
+use ferry_store::backend::sim::{Fault, Op, OpSet, When};
 use ferry_store::{Abilities, Ability, CancelToken, Error as StoreError, RelPath};
 
 fn done(report: &ferry_engine::RunReport) -> bool {
@@ -1896,6 +1896,101 @@ async fn spec_6_6_a_file_that_changes_before_it_is_replaced_is_not_replaced() {
 }
 
 // ---- SPEC §6.8: trash ----------------------------------------------------------
+
+/// A store replaces a file and its answer is lost: nobody knows whether the
+/// old one is still there. Its copy in the trash is then the only one that is
+/// sure to be, and it stays and is listed (P1). Whichever way the run hears of
+/// it: as silence, as a retry that meets its own first attempt and calls it
+/// somebody else's, or as a file that did not arrive as it was sent.
+#[tokio::test(start_paused = true)]
+async fn spec_6_8_the_replaced_version_survives_a_lost_answer() {
+    let losses = [
+        ("silence", StoreError::unreachable("no answer"), None),
+        (
+            "its own retry",
+            StoreError::unreachable("no answer"),
+            Some(1),
+        ),
+        ("conflict", StoreError::conflict("changed"), None),
+        ("damage", StoreError::corrupt("the hash differs"), None),
+        ("cancelled", StoreError::cancelled(), Some(1)),
+        ("a fault of ours", StoreError::internal("?"), Some(1)),
+    ];
+    for rule in [ConflictRule::HubWins, ConflictRule::KeepBoth] {
+        for (what, error, times) in &losses {
+            let w = Setup::new(SyncMode::TwoWay)
+                .target(Abilities::all())
+                .rule(rule)
+                .build();
+            put(&w.hub, "doc.txt", "original");
+            put(&w.hub, "pad.txt", "pad");
+            w.first_run().await;
+            put(&w.hub, "doc.txt", "edited on the hub");
+            // With the hub winning, this edit exists nowhere else.
+            let old = if rule == ConflictRule::HubWins {
+                put(w.target(), "doc.txt", "only on the target");
+                "only on the target"
+            } else {
+                "original"
+            };
+            let mut fault = Fault::fail(error.clone())
+                .on(Op::Write)
+                .at(&p("doc.txt"))
+                .when(When::After);
+            if let Some(times) = times {
+                fault = fault.times(*times);
+            }
+            w.target().inject(fault);
+            w.run().await;
+            w.target().clear_faults();
+            for _ in 0..2 {
+                w.run().await;
+            }
+            let trash = trash_files(w.target());
+            let kept = trash.iter().find(|(_, bytes)| &bytes[..] == old.as_bytes());
+            let (path, _) = kept.unwrap_or_else(|| panic!("{rule:?}, {what}: lost: {trash:?}"));
+            assert!(
+                w.trash(w.pair()).iter().any(|row| &row.trash_path == path),
+                "{rule:?}, {what}: it is not listed"
+            );
+            assert_eq!(
+                text(w.target(), "doc.txt").as_deref(),
+                Some("edited on the hub")
+            );
+            assert_eq!(
+                user_files(&w.hub),
+                user_files(w.target()),
+                "{rule:?}, {what}"
+            );
+        }
+    }
+}
+
+/// A store that says no has replaced nothing, and the copy made for it is
+/// taken away again: a refusal at every run fills no trash.
+#[tokio::test(start_paused = true)]
+async fn spec_6_8_a_refused_replacement_leaves_no_copy_in_the_trash() {
+    for error in [
+        StoreError::permission("read-only"),
+        StoreError::conflict("open elsewhere").with_retryable(true),
+    ] {
+        let w = Setup::new(SyncMode::TwoWay)
+            .target(Abilities::all())
+            .build();
+        put(&w.hub, "doc.txt", "original");
+        put(&w.hub, "pad.txt", "pad");
+        w.first_run().await;
+        put(&w.hub, "doc.txt", "edited on the hub");
+        w.target()
+            .inject(Fault::fail(error).on(Op::Write).at(&p("doc.txt")));
+        for _ in 0..3 {
+            w.run().await;
+        }
+        assert!(trash_files(w.target()).is_empty());
+        assert!(w.trash(w.pair()).is_empty());
+        assert_eq!(text(w.target(), "doc.txt").as_deref(), Some("original"));
+    }
+}
 
 #[tokio::test]
 async fn spec_6_8_trash_keeps_the_path_and_expires() {
