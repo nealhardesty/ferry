@@ -37,7 +37,7 @@ final class SSHForm {
     var signIn: SshSignIn = .password
     var start: Start = .home
     var folder = ""
-    var mosh = false
+    var terminal = SshTerminal.automatic
 
     /// The public half of the key that is signed in with.
     private(set) var publicKey: String?
@@ -72,7 +72,7 @@ final class SSHForm {
         signIn = saved.signIn
         publicKey = saved.publicKey
         hostKey = saved.hostKey
-        mosh = saved.mosh
+        terminal = saved.terminal
         resetStart()
     }
 
@@ -87,7 +87,7 @@ final class SSHForm {
 
     /// For the form's "has anything been typed".
     var fields: [String] {
-        [address, user, port, away, "\(signIn)", "\(start)", folder, "\(mosh)", publicKey ?? ""]
+        [address, user, port, away, "\(signIn)", "\(start)", folder, "\(terminal)", publicKey ?? ""]
     }
 
     // MARK: The address, taken apart
@@ -147,7 +147,7 @@ final class SSHForm {
             ssh: SshSettings(
                 host: host, awayHost: away.isEmpty ? nil : SSHAddress(away).host, port: effectivePort ?? 22,
                 user: effectiveUser, signIn: signIn, publicKey: signIn == .key ? publicKey : nil,
-                hostKey: acceptedHostKey, folder: folder, mosh: mosh))
+                hostKey: acceptedHostKey, folder: folder, terminal: terminal))
     }
 
     /// What goes to the Keychain. Nothing when what is there stays.

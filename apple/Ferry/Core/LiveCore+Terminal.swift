@@ -23,9 +23,9 @@ extension LiveCore {
         try await running().terminalSupport(connectionId: connectionId)
     }
 
-    func openTerminal(connectionId: Int64, folder: String?, size: TerminalSize) async throws
+    func openTerminal(connectionId: Int64, folder: String?, start: TerminalStart, size: TerminalSize) async throws
         -> any TerminalSessionProtocol
     {
-        try await running().openTerminal(connectionId: connectionId, folder: folder, size: size)
+        try await running().openTerminal(connectionId: connectionId, folder: folder, start: start, size: size)
     }
 }

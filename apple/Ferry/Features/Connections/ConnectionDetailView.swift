@@ -262,7 +262,7 @@ private struct SSHDetailRows: View {
             case let folder: Text(verbatim: folder)
             }
         }
-        LabeledContent("Terminal") { Text(ssh.mosh ? "Over mosh where the computer has it" : "Over SSH") }
+        LabeledContent("Terminal") { Text(ssh.terminal.name) }
         if let line = ssh.hostKey, let shown = HostKeyShown(line: line) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Fingerprint")

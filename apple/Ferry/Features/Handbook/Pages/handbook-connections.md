@@ -71,9 +71,15 @@ For a Linux computer, a server, or a Mac with **Remote Login** switched on (Syst
 
 **A key instead of a password.** Choose **Key**, then **Make a New Key**. Choose **Copy the Line That Adds It**, paste it into a terminal on the computer and press Return there. From then on the key opens it. The private half stays in this device's Keychain and is never shown.
 
-**The terminal.** Long-press the location and choose **Open Terminal**, or **Open Terminal Here** in a folder's menu. Going back leaves it running; **Close Terminal**, in its menu, ends it. With two panes, a folder and a terminal stand side by side.
+**The terminal.** Long-press the location and choose **Open Terminal**, or **Open Terminal Here** in a folder's menu. Going back leaves it running. With two panes, a folder and a terminal stand side by side.
 
-> **Note:** iOS stops an app's connections soon after you leave it, and a terminal ends with them. To keep a program running, start `tmux` on the computer and run it inside: after **Connect Again**, `tmux attach` leads back to it. Or install mosh on the computer and switch on **Use mosh in the terminal**.
+**What keeps running.** iOS stops an app's connections soon after you leave it. With mosh or `tmux` on the computer the terminal lives through that, and Ferry uses them by itself: mosh first, then `tmux`, then a plain shell. The small letters under the title say which it is.
+
+- With `tmux`, **Open Terminal** goes on with the session you used last, also one you left on another computer. **Sessions…** in the terminal's menu shows the others. **Leave It Running** closes the terminal here, and **End Session…** ends what runs in it. A finger scrolls back.
+- With mosh the terminal stays open through sleep and a change of network, as long as Ferry is not closed. There is no scrolling back.
+- With neither, what runs in the terminal ends with the connection.
+
+To use only one of them, choose it under **Options**, **Terminal uses**.
 
 ## S3 and compatible services
 

@@ -121,7 +121,7 @@ struct SSHFormTests {
             return
         }
         #expect(ssh.hostKey == PreviewTerminal.hostKey.key)
-        #expect(ssh.folder == nil && ssh.port == 22 && !ssh.mosh)
+        #expect(ssh.folder == nil && ssh.port == 22 && ssh.terminal == .automatic)
         #expect(model.secret.isEmpty)
         #expect(model.location != nil)
     }

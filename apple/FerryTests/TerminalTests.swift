@@ -173,40 +173,115 @@ struct TerminalTests {
         #expect(model.control == .off)
     }
 
-    // MARK: mosh
+    // MARK: mosh, tmux, a plain shell
 
-    /// Offered once for a connection; taken, it counts from the next on.
-    @Test func moshIsOfferedOnceWhereTheComputerHasIt() async throws {
-        let store = try #require(UserDefaults(suiteName: "ferry.tests.mosh"))
-        store.removePersistentDomain(forName: "ferry.tests.mosh")
+    private func store(_ name: String) throws -> UserDefaults {
+        let store = try #require(UserDefaults(suiteName: "ferry.tests.\(name)"))
+        store.removePersistentDomain(forName: "ferry.tests.\(name)")
+        return store
+    }
+
+    /// Why the computer's terminal is a plain shell: said once for a
+    /// connection, and each time where the person chose mosh or tmux.
+    @Test func whatIsMissingIsSaidOnceWhereNothingWasChosen() async throws {
+        let store = try store("without")
         let core = PreviewCore(setup: PreviewSetup(scenario: .ssh, delay: .zero))
-        let keeper = TerminalKeeper(core: core, deck: PaneDeck())
-        keeper.learn(try await core.locations(), try await core.connections())
-        func open(mosh: Bool = false) -> TerminalModel {
+        func open(_ chosen: SshTerminal = .automatic) async throws -> TerminalModel {
             let model = TerminalModel(
                 core: core, place: TerminalPlace(connectionId: 7, locationId: 11, name: "Mac mini", folder: nil),
-                prefersMosh: mosh, store: store)
+                chosen: chosen, store: store)
             model.laidOut(columns: 80, rows: 24)
+            try await until("open") { model.phase == .open && model.carrier != nil }
             return model
         }
-        let first = open()
-        try await until("offered") { first.note == .offersMosh }
-        let second = open()
-        try await until("open") { second.phase == .open }
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(second.note == nil, "offered a second time")
+        let codes = ["terminal.mosh.missing", SshCode.noTmux]
+        let first = try await open()
+        #expect(first.note == .without(codes) && first.carrier == "SSH")
+        for code in codes { #expect(errorWords(code: code) != nil) }
+        #expect(try await open().note == nil, "said a second time")
+        #expect(try await open(.tmux).note == .without(codes))
+    }
 
-        try await keeper.useMosh(for: first)
-        #expect(first.note == .moshNext && first.isOpen)
-        guard case .ssh(let ssh)? = keeper.computers[11]?.settings else {
-            Issue.record("not SSH")
-            return
-        }
-        #expect(ssh.mosh && ssh.hostKey == PreviewTerminal.hostKey.key)
+    private func studio(_ core: PreviewCore, _ start: TerminalStart = .goOn, folder: String? = nil) throws
+        -> TerminalModel
+    {
+        let model = TerminalModel(
+            core: core, place: TerminalPlace(connectionId: 30, locationId: 31, name: "Studio", folder: folder),
+            start: start, store: try store("studio"))
+        model.laidOut(columns: 80, rows: 24)
+        return model
+    }
 
-        // The stand-in's sessions go over SSH: wanted and not had, said so.
-        let third = open(mosh: true)
-        try await until("said") { third.note == .overSSH("terminal.mosh.no-answer") }
+    @Test func aTerminalGoesOnWithTheSessionThatWasLeft() async throws {
+        let core = PreviewCore(setup: PreviewSetup(scenario: .ssh, delay: .zero))
+        let model = try studio(core)
+        try await until("the session") { model.surface.visibleText.contains("step 41 of 96") }
+        #expect(model.carrier == "tmux · build")
+        #expect(model.surface.scrollsAtComputer)
+        #expect(model.surface.terminalInputStateSnapshot()?.isAlternateBuffer == true)
+        model.surface.scrolls?(12)
+        try await until("scrolled") { model.surface.visibleText.contains("12 lines back") }
+
+        type("drop\r", in: model)
+        try await until("trying") { if case .reconnecting(_, true) = model.phase { true } else { false } }
+        #expect(model.isLive && model.isOpen)
+        try await until("back") { model.phase == .open }
+        type("away\r", in: model)
+        try await until("waits") { if case .reconnecting(_, false) = model.phase { true } else { false } }
+        model.connectNow()
+        try await until("back") { model.phase == .open }
+
+        // Closed here it goes on, and is gone back to.
+        type("echo kept\r", in: model)
+        try await until("kept") { model.surface.visibleText.contains("\nkept") }
+        model.end()
+        let again = try studio(core)
+        try await until("what was there") { again.surface.visibleText.contains("\nkept") }
+        again.end()
+    }
+
+    @Test func sessionsAreSwitchedMadeLeftAndEnded() async throws {
+        let core = PreviewCore(setup: PreviewSetup(scenario: .ssh, delay: .zero))
+        let model = try studio(core)
+        try await until("open") { model.carrier == "tmux · build" && model.phase == .open }
+        let listed = try await model.sessions()
+        #expect(Set(listed.map(\.name)) == ["build", "logs"])
+        let logs = try #require(listed.first { $0.name == "logs" })
+        #expect(logs.openElsewhere && !logs.shownHere)
+        model.switchTo(logs.key)
+        try await until("switched") { model.carrier == "tmux · logs" }
+        #expect(model.details.session?.fits == false, "it keeps the size it has elsewhere")
+        model.fit(true)
+        try await until("fits") { model.details.session?.fits == true }
+        model.newSession()
+        try await until("new") { model.carrier == "tmux · ferry" }
+        type("detach\r", in: model)
+        try await until("left") { !model.isLive }
+        guard case .ended(let left) = model.phase else { return }
+        #expect(left.leftRunning && TerminalEndWords(left).headline.key == "You left the session.")
+        model.connectAgain()
+        try await until("back in it") { model.carrier == "tmux · ferry" && model.phase == .open }
+        model.endShownSession()
+        try await until("ended") { !model.isLive }
+        // It has ended, so Connect Again does not look for it.
+        model.connectAgain()
+        try await until("a new one") { model.carrier == "tmux · ferry" && model.phase == .open }
+        #expect(model.note != .said("terminal.tmux.was-gone"))
+        model.switchTo("no-such")
+        try await until("said") { model.problem?.error?.code == "terminal.tmux.gone" }
+        model.end()
+    }
+
+    @Test func aSessionThatIsGoneIsReplacedAndSaidSo() async throws {
+        let core = PreviewCore(setup: PreviewSetup(scenario: .ssh, delay: .zero))
+        let model = try studio(core, .session(key: "77.1"))
+        try await until("said") { model.note == .said("terminal.tmux.was-gone") }
+        #expect(model.carrier == "tmux · ferry")
+        #expect(model.details.notice == nil, "it would be said again")
+        let here = try studio(core, .inFolder, folder: "Projects/site")
+        try await until("the folder's") { here.carrier == "tmux · ferry-site" }
+        model.end()
+        here.end()
     }
 
     // MARK: How it ends
@@ -287,7 +362,7 @@ struct TerminalTests {
     @Test func openTerminalHereStartsInTheFolder() async throws {
         let (keeper, deck, mac, _) = try await keeper()
         deck.main.show(FolderRef(locationId: mac.id, path: "Drawings", locationName: mac.name))
-        keeper.start(mac, folder: "Drawings", in: deck.main)
+        keeper.start(mac, .inFolder, folder: "Drawings", in: deck.main)
         #expect(keeper.terminals.first?.place.folder == "Drawings")
         // Above the folder it was opened from, and no part of what a window
         // remembers.

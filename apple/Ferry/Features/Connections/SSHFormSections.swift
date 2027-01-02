@@ -204,8 +204,13 @@ struct SSHFormSections<Test: View>: View {
                         .disabled(!model.canChangeShares)
                         .accessibilityIdentifier("connection.ssh.folder")
                 }
-                Toggle("Use mosh in the terminal", isOn: $ssh.mosh)
-                    .accessibilityIdentifier("connection.ssh.mosh")
+                Picker("Terminal uses", selection: $ssh.terminal) {
+                    Text("Automatic").tag(SshTerminal.automatic)
+                    Text(verbatim: "mosh").tag(SshTerminal.mosh)
+                    Text(verbatim: "tmux").tag(SshTerminal.tmux)
+                    Text("A plain shell").tag(SshTerminal.plain)
+                }
+                .accessibilityIdentifier("connection.ssh.terminal")
             }
             .accessibilityIdentifier("connection.ssh.more")
         } footer: {
@@ -220,13 +225,8 @@ struct SSHFormSections<Test: View>: View {
                     Text(
                         "The away address is tried when the first does not answer: a Tailscale name works from anywhere."
                     )
-                    Text(
-                        "mosh keeps a terminal open when the network changes or the device sleeps. The computer needs mosh installed; without it the terminal uses SSH."
-                    )
-                    Text(
-                        "mosh sends the screen, not what went before it. tmux on the computer keeps the history."
-                    )
-                    .accessibilityIdentifier("connection.ssh.mosh.history")
+                    Text(ssh.terminal.explanation)
+                        .accessibilityIdentifier("connection.ssh.terminal.about")
                 }
             }
         }
@@ -425,3 +425,28 @@ struct HostKeySheet: View {
                 known: HostKeyShown(PreviewTerminal.hostKey)), decide: { _ in })
     }
 #endif
+
+extension SshTerminal {
+    /// What the choice does, in the form.
+    var explanation: LocalizedStringResource {
+        switch self {
+        case .automatic:
+            "The terminal uses the first that the computer has: mosh, tmux, a plain shell. mosh stays open when the network changes. With tmux what runs goes on while you are away, and Ferry comes back to it."
+        case .mosh:
+            "mosh stays open when the network changes or the device sleeps. It sends the screen, not what went before it. Without mosh on the computer the terminal uses tmux or a plain shell."
+        case .tmux:
+            "What runs in tmux goes on while you are away, and Ferry comes back to it. Without tmux on the computer the terminal is a plain shell."
+        case .plain: "Every terminal is a new shell. What runs in it ends with the connection."
+        }
+    }
+
+    /// The choice, in the connection's details.
+    var name: LocalizedStringResource {
+        switch self {
+        case .automatic: "Automatic"
+        case .mosh: "mosh"
+        case .tmux: "tmux"
+        case .plain: "A plain shell"
+        }
+    }
+}

@@ -17,8 +17,10 @@ protocol TerminalCore: Sendable {
     /// What a terminal on this connection's computer can be.
     func terminalSupport(connectionId: Int64) async throws -> TerminalSupport
     /// Opens a terminal. Comes back at once, with the session connecting.
-    /// - Parameter folder: a path of the connection, as Browse has it.
-    func openTerminal(connectionId: Int64, folder: String?, size: TerminalSize) async throws
+    /// - Parameters:
+    ///   - folder: a path of the connection, as Browse has it.
+    ///   - start: which session it shows where tmux carries it.
+    func openTerminal(connectionId: Int64, folder: String?, start: TerminalStart, size: TerminalSize) async throws
         -> any TerminalSessionProtocol
 }
 
@@ -40,6 +42,7 @@ enum SshCode {
     static let folderInUse = "connection.ssh.folder.in-use"
     static let noTerminal = "connection.terminal.unsupported"
     static let ended = "terminal.ended"
+    static let noTmux = "terminal.tmux.missing"
 
     /// The computer's key was not accepted yet, or is another than the one
     /// that was: the way on is to compare it, never to sign in.
