@@ -344,7 +344,7 @@ async fn not_found_everywhere(replies: &[(String, Reply)]) {
 #[tokio::test]
 async fn forged_expired_and_revoked_tokens_all_get_the_same_404() {
     let mut config = config();
-    config.idle_lifetime = Duration::from_millis(150);
+    config.idle_lifetime = Duration::from_secs(60);
     let store = Watched::new();
     for name in ["a.mp4", "b.mp4", "c.mp4"] {
         store.sim.put(&path(name), pattern(1_000)).unwrap();
@@ -368,11 +368,14 @@ async fn forged_expired_and_revoked_tokens_all_get_the_same_404() {
     assert!(player.revoke(revoked.id));
 
     // Keep one registration alive so the listener stays up while the
-    // other expires.
-    for _ in 0..8 {
-        tokio::time::sleep(Duration::from_millis(40)).await;
+    // other expires. The test moves the clock itself, so that no delay of
+    // the computer's counts.
+    tokio::time::pause();
+    for _ in 0..2 {
+        tokio::time::advance(Duration::from_secs(40)).await;
         player.renew(keeper.id).unwrap();
     }
+    tokio::time::resume();
     let live = Target::of(&keeper.url);
     let mut forged = live.clone();
     let mut token: Vec<char> = live.token().chars().collect();
