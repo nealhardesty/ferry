@@ -7,7 +7,7 @@ use git2::{Delta, Diff, DiffDelta, DiffFindOptions, DiffLineType, DiffOptions, O
 
 use crate::error::{Error, Kind, Result};
 use crate::repo::Repo;
-use crate::status::{ChangeKind, count};
+use crate::status::{ChangeKind, count, look_at_files};
 
 /// A file above this is not compared.
 const FILE_LIMIT: u64 = 1024 * 1024;
@@ -309,6 +309,10 @@ impl Repo {
     ///
     /// `NotFound`, `git.branch.missing`, for a commit that is not there.
     pub fn diff_files(&self, scope: &Scope) -> Result<(Vec<DiffFile>, u32)> {
+        look_at_files(|| self.diff_files_now(scope))
+    }
+
+    fn diff_files_now(&self, scope: &Scope) -> Result<(Vec<DiffFile>, u32)> {
         let diff = self.diff(scope, 0)?;
         let mut files = Vec::new();
         for (n, delta) in diff.deltas().enumerate().take(FILES_LIMIT) {
@@ -344,6 +348,10 @@ impl Repo {
     ///
     /// As [`diff_files`](Self::diff_files).
     pub fn diff_file(&self, scope: &Scope, path: &str, context: u32) -> Result<FileDiff> {
+        look_at_files(|| self.diff_file_now(scope, path, context))
+    }
+
+    fn diff_file_now(&self, scope: &Scope, path: &str, context: u32) -> Result<FileDiff> {
         let diff = self.diff(scope, context)?;
         // A file that became a link can be two entries; the later one
         // holds what is there now.

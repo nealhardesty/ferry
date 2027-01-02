@@ -16,12 +16,13 @@
 //! work by now: `git commit -a` holds `index.lock` for as long as its editor is
 //! open. So Ferry marks the moments in which it writes the index itself. An
 //! `index.lock` from such a moment is Ferry's; any other is only taken for
-//! a dead one after an hour. The locks of references are held for
+//! a dead one after an hour. The same with `shallow.lock`. The locks of references are held for
 //! milliseconds, so one that stands still for two seconds is dead.
 //!
 //! Whoever only looks ([`Repo::finish_cut_off`]) removes no lock at all, and
 //! does nothing while one is there.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{ErrorKind as Io, Write as _};
@@ -68,6 +69,12 @@ const ONE_FILE: u64 = 64 * 1024;
 const TRIES: u32 = 5;
 const BETWEEN: Duration = Duration::from_millis(20);
 const SHALLOW_LOCK: &str = "shallow.lock";
+/// Is there while a fetch of Ferry's may write `.git/shallow`, and is renewed
+/// until it does.
+const WRITING_SHALLOW: &str = "writing-shallow";
+const RENEWED: Duration = Duration::from_secs(1);
+/// A `shallow.lock` made so soon after that mark is Ferry's.
+const SOON: Duration = Duration::from_secs(10);
 /// What libgit2 locks for Ferry at the top of `.git`: by a change, and for
 /// the last two by a fetch.
 const OWN_LOCKS: [&str; 6] = [
@@ -308,8 +315,11 @@ impl Repo {
             if repo.is_locked() {
                 return Err(busy());
             }
-        } else if let Some(since) = left {
-            repo.remove_stale_locks(since);
+        } else {
+            if let Some(since) = left {
+                repo.remove_stale_locks(since);
+            }
+            repo.remove_shallow_lock();
         }
         let locked = repo.git.path().join(INDEX_LOCK);
         if fs::symlink_metadata(&locked).is_ok() {
@@ -612,12 +622,12 @@ impl Repo {
             let _ = fs::remove_file(&index);
         }
         let others = self.locks_since(since);
-        // Git may hold this one through a whole fetch.
+        // Git may hold this one through a whole fetch: `remove_shallow_lock`.
         let shallow = self.git.path().join(SHALLOW_LOCK);
         let others = || {
-            others.iter().filter(|(path, locked)| {
-                *path != index && (*path != shallow || age(*locked) > LEFT)
-            })
+            others
+                .iter()
+                .filter(|(path, _)| *path != index && *path != shallow)
         };
         if others().any(|(_, locked)| age(*locked) < STILL) {
             std::thread::sleep(STILL);
@@ -627,6 +637,35 @@ impl Repo {
                 let _ = fs::remove_file(path);
             }
         }
+    }
+
+    /// Removes the `shallow.lock` of a fetch of Ferry's that was cut off, and
+    /// one of anybody's that is older than any fetch. Until it is gone no
+    /// fetch that receives something succeeds, and nobody else removes it:
+    /// git leaves that to a person, who on a phone cannot.
+    fn remove_shallow_lock(&self) {
+        let lock = self.git.path().join(SHALLOW_LOCK);
+        let mark = self.git.path().join(OWN).join(WRITING_SHALLOW);
+        if let Some(locked) = made(&lock) {
+            let is_ours = made(&mark).is_some_and(|marked| {
+                locked
+                    .duration_since(marked)
+                    .is_ok_and(|after| after <= SOON)
+            });
+            if is_ours || age(locked) > LEFT {
+                let _ = fs::remove_file(&lock);
+            }
+        }
+        let _ = fs::remove_file(&mark);
+    }
+
+    /// For one fetch, by whoever holds the repository.
+    pub(crate) fn shallow_mark(&self) -> Result<ShallowMark> {
+        Ok(ShallowMark {
+            mark: self.own_folder()?.join(WRITING_SHALLOW),
+            lock: self.git.path().join(SHALLOW_LOCK),
+            renewed: Cell::new(None),
+        })
     }
 
     /// The lock files Ferry can have left, made since a time, and when. An
@@ -989,6 +1028,33 @@ fn write_changes(index: &Index, file: &Path) -> Result<()> {
         there.add(entry)?;
     }
     Ok(there.write()?)
+}
+
+/// Says that the next `shallow.lock` is Ferry's. Gone when it is dropped.
+pub(crate) struct ShallowMark {
+    mark: PathBuf,
+    lock: PathBuf,
+    renewed: Cell<Option<Instant>>,
+}
+
+impl ShallowMark {
+    /// Best effort: without it the lock is only taken for a dead one later.
+    pub(crate) fn set(&self) {
+        if fs::symlink_metadata(&self.lock).is_ok() {
+            // Another git's: libgit2 makes its own only after this.
+            let _ = fs::remove_file(&self.mark);
+            self.renewed.set(None);
+        } else if self.renewed.get().is_none_or(|at| at.elapsed() > RENEWED) {
+            let _ = fs::write(&self.mark, "here");
+            self.renewed.set(Some(Instant::now()));
+        }
+    }
+}
+
+impl Drop for ShallowMark {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.mark);
+    }
 }
 
 /// What a file holds. `None`: it is not there.
