@@ -449,7 +449,7 @@ def files_in_browse() -> None:
     tap("Select All")
     tap("Copy To…")
     tap("ferry")
-    tap(NAME)
+    reach(NAME)
     tap("Kept")
     tap("Copy Here")
     see("“two.txt” is already there")
@@ -488,7 +488,7 @@ def shared_in() -> None:
     )
     see("Save 1 file to…")
     tap("ferry")
-    tap(NAME)
+    reach(NAME)
     tap("Kept")
     tap("Save Here")
     wait("the shared file on the server", lambda: server(f"cat {SHARE}/Kept/walk-shared.txt").strip() == "shared")
@@ -606,7 +606,7 @@ def viewers() -> None:
     samples()
     tab("Browse")
     tap("ferry")
-    tap(NAME)
+    reach(NAME)  # other walks leave folders beside it
     tap("Shown")
     # Android describes no screen that keeps changing, so the sound is seen when it has played to its end:
     # then the place in it reads the same as its length.

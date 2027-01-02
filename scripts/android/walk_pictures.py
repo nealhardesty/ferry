@@ -123,7 +123,7 @@ def pictures():
     walk.server(f"chown -R ferry {walk.SHARE}/Pictures")
     walk.tab("Browse")
     walk.tap("ferry")
-    walk.tap(walk.NAME)
+    walk.reach(walk.NAME)
     walk.tap("Pictures")
     shows("red.png", RED)
     shows("blue.png", BLUE)
