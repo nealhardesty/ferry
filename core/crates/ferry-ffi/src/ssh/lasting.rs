@@ -725,6 +725,17 @@ fn a_finger_scrolls_back_and_typing_is_not_swallowed() {
             let mode = "tmux display-message -p -t theirs \"#{pane_in_mode}\"";
             assert_eq!(bench.sh(mode).await, "0", "{user}");
 
+            // Typed while lines still wait to be scrolled: those are not
+            // scrolled after it, where they would hide what it did.
+            for round in 0..8 {
+                shown.forget();
+                terminal.scroll(30);
+                typed(&terminal, &format!("echo at-once-$((40+{round}))\n")).await;
+                shown.until(&format!("at-once-{}", 40 + round)).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                assert_eq!(bench.sh(mode).await, "0", "{user}, round {round}");
+            }
+
             // Down to the end it is over by itself.
             terminal.scroll(60);
             until("looks back", || async { bench.sh(mode).await == "1" }).await;

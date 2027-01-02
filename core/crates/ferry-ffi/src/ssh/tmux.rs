@@ -885,6 +885,7 @@ async fn tell(tell: Tell<'_>) {
             }
             bytes = typed.recv() => {
                 let Some(bytes) = bytes else { return };
+                rest = 0;
                 if std::mem::take(looks_back) {
                     scroll(desk, &mut scroller, 0).await;
                 }

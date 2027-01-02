@@ -507,6 +507,11 @@ impl TerminalSession {
         if self.pane.done.is_cancelled() || self.pane.state.borrow().is_ended() {
             return Err(ended());
         }
+        // Lines that still wait to be scrolled would be scrolled after this
+        // and hide what it does. All text comes through here: keys, pasted
+        // text, dictation. A new size drops nothing: who looks back then
+        // goes on looking back.
+        self.pane.scroll.store(0, Ordering::SeqCst);
         self.input.send(bytes).await.map_err(|_| ended())
     }
 
