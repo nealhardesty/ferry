@@ -472,6 +472,27 @@ phone or a deleted app.
 - **When it is built:** first after 0.13.0, beside the daemon (§4.4), decided by the owner on 2027-01-01. The core's half,
   writing and reading the export, comes first; the daemon uses the same for copying a setup (SPEC 28.11 on the branch `daemon`).
 
+### 4.10 SSH on computers without SFTP, and sessions that last: next
+
+Required by the owner on 2027-01-02, ahead of everything else for SSH: "most of these machines have no SFTP, but scp and the
+other shell commands should almost always be available."
+
+**Files without SFTP.** Ferry takes the first way that works, by itself, and says in the connection's details which one it is:
+
+1. SFTP, as now.
+2. The computer's `sftp-server` program started directly, where it is installed and only not switched on.
+3. The computer's own commands: listing, moving and deleting with what every shell has, and copying with `scp`, or with `cat`
+   where there is no `scp`. GNU, BusyBox, BSD and macOS; nothing is installed there, and no Python or Perl is needed.
+
+Browsing, viewing, copying, renaming, deleting and syncing. The promises of SPEC §7 hold as everywhere: a file is written beside the
+old one, checked and moved into place. What a computer's commands cannot do safely is refused in words, never guessed.
+
+**Sessions that last.** A terminal tries, in this order, without a question: mosh; `tmux`, going on with the session that was
+left or starting one; a plain shell. Coming back to Ferry after iOS ended the connection connects again and is in the same
+`tmux` session. One setting for each connection: Automatic, mosh, tmux, or Plain.
+
+Both in the core, then iPhone and iPad, then Android on the PC.
+
 ## 5. Ideas
 
 Proposed and not committed.
