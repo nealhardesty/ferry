@@ -25,8 +25,8 @@ class AcknowledgementsTest {
             for (library in all.crates) {
                 assertTrue(library.title, all.paragraphs(library.title).isNotEmpty())
                 assertTrue(library.title, library.source.startsWith("http"))
-                // libgit2 alone, for its authors' permission to link it into any program.
-                assertTrue(library.title, "GPL" !in library.licence || library.name == "libgit2")
+                // libgit2, for its authors' permission to link it into any program, and the editor, whose duties are met.
+                assertTrue(library.title, "GPL" !in library.licence || library.name in listOf("libgit2", SORA))
             }
         }
     }
@@ -53,5 +53,18 @@ class AcknowledgementsTest {
                 "Material Symbols",
             )
         assertEquals(emptyList<String>(), wanted - app.toSet())
+    }
+
+    @Test
+    fun whoeverChangesTheEditorIsToldHowToUseIt() {
+        val all = list(Acknowledgements.LIBRARIES)
+        val words = all.paragraphs(all.crates.single { it.name == SORA }.title)
+        for (part in listOf("Copyright (C) 2020-2026 Rosemoe", "libs.versions.toml", "GNU LESSER GENERAL PUBLIC LICENSE")) {
+            assertTrue(part, words.any { part in it })
+        }
+    }
+
+    private companion object {
+        const val SORA = "io.github.rosemoe:editor"
     }
 }

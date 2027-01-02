@@ -36,7 +36,10 @@ LIBFFI = {
     "licence": "MIT",
     "source": "https://github.com/libffi/libffi",
 }
-
+# The one library under the LGPL (SPEC §22.2). Its licence asks for its whole text, for a word that the library is
+# there, and for a way to use the app with a changed one.
+SORA = "io.github.rosemoe:editor"
+LGPL = "LGPL-2.1"
 
 # The GPL alone is never linked (ARCHITECTURE §14). libgit2's authors add a permission to link it into any program.
 EXCEPTION = "GPL-2.0 with a linking exception"
@@ -106,6 +109,17 @@ def write(tsv, licences, out):
             source = source or said(root, "scm", "url") or said(root, "url")
             if offered:
                 break
+        if name == SORA and any(re.search(r"LGPL|Lesser", one) for one in offered):
+            listed.append(
+                {
+                    "name": name,
+                    "version": version,
+                    "licence": LGPL,
+                    "source": "https://github.com/Rosemoe/sora-editor",
+                    "texts": [place(LGPL, "Notice", standard("sora")), place(LGPL, "LGPL 2.1", standard(LGPL))],
+                }
+            )
+            continue
         # Several are a choice, and Apache-2.0 is the one taken: JNA offers it beside the LGPL.
         if not any(APACHE.search(one) for one in offered):
             die("%s %s is under %s, which nobody has decided about" % (name, version, offered or "no stated licence"))
@@ -169,8 +183,15 @@ def wrong(name, notices):
         shown = "".join(texts[i]["text"] for one in found for i in one["texts"])
         if "LINKING EXCEPTION" not in shown or "GNU GENERAL PUBLIC LICENSE" not in shown:
             return "core.json does not have libgit2's whole licence"
+    for one in entries:
+        if one.get("licence") == LGPL:
+            shown = "".join(texts[i]["text"] for i in one["texts"])
+            if one["name"] != SORA or "use Ferry with your own version" not in shown or "END OF TERMS" not in shown:
+                return "%s: %s is not under the LGPL as it asks to be" % (name, one["name"])
     for text in texts:
         if text.get("licence") == EXCEPTION and "LINKING EXCEPTION" in text["text"]:
+            continue
+        if text.get("licence") == LGPL:
             continue
         if re.search(r"GPL|SSPL", text.get("licence", "")):
             return "%s holds a %s notice" % (name, text["licence"])
