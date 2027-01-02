@@ -372,7 +372,7 @@ def refused_name() -> None:
     see("Cancel")
     walk.typed("what?")
     tap("New Folder", last=True)
-    see("That name cannot be used there.")
+    see("That name cannot be used there.", part=True)
     picture("12-refused-name")
     if "what" in shell(f"ls {path_of(volume()[2])}"):
         raise Stopped("a folder with another name was made")

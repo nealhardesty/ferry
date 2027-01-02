@@ -165,6 +165,11 @@ private fun Wrong(
                 stringResource(fault.words)
             }
 
+            // All there is to know of it. A code under it would only be in the way.
+            failed?.headline == R.string.error_name -> {
+                "${stringResource(failed.headline)} ${stringResource(failed.advice)}"
+            }
+
             failed != null -> {
                 "${stringResource(failed.headline)} ${stringResource(failed.advice)}\n" +
                     stringResource(R.string.details, failed.code)
