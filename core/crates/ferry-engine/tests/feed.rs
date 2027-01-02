@@ -257,3 +257,30 @@ async fn spec_6_23_a_folder_removed_by_another_spelling_is_gone() {
     assert_eq!(text(w.target(), "docs/a.txt"), None, "{report:?}");
     assert_eq!(user_files(&w.hub), user_files(w.target()));
 }
+
+/// A store that holds no empty folders loses one with the last thing in it,
+/// and its feed speaks of the thing alone. A file that then has the folder's
+/// name meets no folder (in an add-only sync, which would not remove one).
+#[tokio::test]
+async fn spec_6_23_a_folder_that_lost_its_last_file_is_gone() {
+    let bare = Abilities::all().without(Ability::EmptyFolders);
+    let w = Setup::new(SyncMode::AddOnly)
+        .hub(bare)
+        .target(bare)
+        .remote()
+        .build();
+    put(&w.hub, "thing/inner.txt", "a");
+    for n in 0..8 {
+        put(&w.hub, &format!("{n}.txt"), &format!("file {n}"));
+    }
+    w.first_run().await;
+    assert!(done(&w.run_yes().await));
+    assert!(done(&w.run_yes().await));
+    for side in [&w.hub, w.target()] {
+        side.remove(&p("thing/inner.txt"));
+    }
+    put(&w.hub, "thing", "a file now");
+    let report = w.run_yes().await;
+    assert_eq!(report.run.result, Some(RunResult::Done), "{report:?}");
+    assert_eq!(text(w.target(), "thing").as_deref(), Some("a file now"));
+}

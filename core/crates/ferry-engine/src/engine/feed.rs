@@ -17,8 +17,8 @@
 //!   (an item that found its file changed, a failed item), after a week,
 //!   and after fifty uses, so an error cannot outlive those.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry as MapEntry;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ferry_db::{Location, LocationKind, ScanRow};
@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Engine;
 use crate::filter::is_internal_path;
+use crate::names::split_parent;
 use crate::plan::key_of;
 
 /// How a listing was made.
@@ -447,6 +448,31 @@ impl Listing {
         Ok(())
     }
 
+    /// The same for a store that holds no empty folders: one that lost the
+    /// last thing in it is gone, and no change says so.
+    fn check_emptied(&self) -> Result<(), Refusal> {
+        let left: HashSet<&str> = self
+            .removed
+            .iter()
+            .filter(|path| !is_internal_path(path))
+            .map(|path| split_parent(path).0)
+            .filter(|folder| !folder.is_empty() && self.by_path.contains_key(*folder))
+            .collect();
+        if left.is_empty() {
+            return Ok(());
+        }
+        let filled: HashSet<&str> = self
+            .by_path
+            .keys()
+            .map(|path| split_parent(path).0)
+            .collect();
+        if left.is_subset(&filled) {
+            Ok(())
+        } else {
+            Err(Refusal::DoesNotFit)
+        }
+    }
+
     fn rows(&self, paths: &[String]) -> Option<Vec<ScanRow>> {
         paths
             .iter()
@@ -552,7 +578,12 @@ impl Engine {
                 break;
             }
         }
-        if let Err(refusal) = listing.check(store.abilities().has(Ability::CaseSensitive)) {
+        let can = store.abilities();
+        let mut fits = listing.check(can.has(Ability::CaseSensitive));
+        if fits.is_ok() && !can.has(Ability::EmptyFolders) {
+            fits = listing.check_emptied();
+        }
+        if let Err(refusal) = fits {
             return Ok(Err(refusal));
         }
         let Some(put) = listing.rows(&listing.put) else {
@@ -919,7 +950,7 @@ mod tests {
     /// is the listing a full walk gives, entry for entry; and so is what
     /// is kept for next time. Seeds alternate between a store with
     /// stable IDs and one without, every fifth store takes one spelling of
-    /// a name for another, and rounds are calm (files only) or wild
+    /// a name for another, every third holds no empty folders, and rounds are calm (files only) or wild
     /// (folders moved, removed, replaced).
     #[tokio::test]
     async fn spec_6_23_a_listing_from_the_feed_is_the_listing_from_a_walk() {
@@ -935,6 +966,9 @@ mod tests {
             let loose = seed % 5 == 0;
             if loose {
                 abilities = abilities.without(Ability::CaseSensitive);
+            }
+            if seed % 3 == 0 {
+                abilities = abilities.without(Ability::EmptyFolders);
             }
             let sim = SimStore::with_abilities(abilities);
             sim.set_feed_page(1 + rng.below(7) as usize);

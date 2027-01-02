@@ -2023,19 +2023,8 @@ impl Driver {
                     || !top_is_out
                         && (outer.is_empty()
                             || !(rules.out(outer, true) || views[0].is_excluded(outer)));
-                // A store that gives no folders, read from its change
-                // feed, does not say that a folder was renamed
-                // (SPEC §6.23): what is in it is seen by the next full
-                // listing, and nothing is removed before that.
-                let of = if *side == 0 {
-                    &self.shape.hub
-                } else {
-                    &self.shape.targets[i]
-                };
-                let unseen = self.shape.remote && !of.has(Ability::EmptyFolders);
                 if whole(lines)
                     && reached
-                    && !unseen
                     && !views[0].is_excluded(dir)
                     && !known.contains(&(*side, dir.clone()))
                 {
@@ -2925,6 +2914,23 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         },
         "one target brought a new `.syncignore` and another a file it leaves out: the third \
          got the file or not, by the order in which the pairs met the hub (SPEC §6.20, 22)",
+    ),
+    (
+        1_798_998_720,
+        Cut::Outage { side: 0, calls: 12 },
+        "a store that holds no empty folders, read by its change feed: the last file of `thing/` \
+         went, and with it the folder, of which the feed said nothing. A file `thing` was then \
+         taken for a conflict with a folder that was not there (SPEC §6.23)",
+    ),
+    (
+        36531,
+        Cut::Outage { side: 1, calls: 8 },
+        "the same, in an add-only sync",
+    ),
+    (
+        55215,
+        Cut::Outage { side: 1, calls: 8 },
+        "the same, and the run had said that it was done",
     ),
 ];
 
