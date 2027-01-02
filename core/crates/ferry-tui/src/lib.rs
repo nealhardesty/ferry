@@ -69,6 +69,9 @@ async fn run(host: &Arc<dyn Host>, terminal: &mut ratatui::DefaultTerminal) -> i
     let mut stops: BTreeMap<u64, oneshot::Sender<()>> = BTreeMap::new();
     let mut ended = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut gone = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())?;
+    // A key while the screen is there. What a Ctrl-C stops while another
+    // program has the terminal is that program alone.
+    let _interrupts = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     loop {
         terminal.draw(|frame| draw(&mut app, frame))?;
         tokio::select! {
@@ -209,8 +212,8 @@ async fn away<T>(
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::try_restore()?;
     let result = what.await;
+    // All of it is new, so the next picture is drawn whole.
     *terminal = ratatui::try_init()?;
     let _ = execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste);
-    terminal.clear()?;
     Ok(result)
 }
