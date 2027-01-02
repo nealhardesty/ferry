@@ -10,6 +10,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 struct Heard {
     all: Mutex<Vec<(i64, Option<Vec<String>>)>>,
     away: Mutex<Vec<Vec<i64>>>,
+    exchanged: Mutex<Vec<i64>>,
 }
 
 impl Tell for Heard {
@@ -18,6 +19,9 @@ impl Tell for Heard {
     }
     fn away(&self, locations: BTreeSet<i64>) {
         lock(&self.away).push(locations.into_iter().collect());
+    }
+    fn exchanged(&self, location: i64) {
+        lock(&self.exchanged).push(location);
     }
 }
 
@@ -194,13 +198,18 @@ fn a_disk_that_goes_away_and_comes_back_is_noticed() {
     bench.folders.want(vec![wanted(1, &disk)]);
     bench.heard.until_anything(1);
     assert_eq!(*lock(&bench.heard.away), [vec![1], vec![]]);
-    assert_eq!(*lock(&bench.system.watched), [disk.clone()]);
+    assert_eq!(
+        lock(&bench.system.watched).as_slice(),
+        std::slice::from_ref(&disk)
+    );
 
     // Another disk in its place: a watch on the first one tells nothing.
     std::fs::rename(&disk, &aside).unwrap();
     std::fs::create_dir(&disk).unwrap();
+    assert!(lock(&bench.heard.exchanged).is_empty());
     bench.folders.want(vec![wanted(1, &disk)]);
     bench.heard.until_anything(1);
+    assert_eq!(*lock(&bench.heard.exchanged), [1]);
     assert_eq!(bench.how(1), How::Watched);
 }
 

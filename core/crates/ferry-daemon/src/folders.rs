@@ -96,6 +96,9 @@ pub trait Tell: Send + Sync + 'static {
     /// These folders are not there, and all others are. Told when it
     /// changes.
     fn away(&self, locations: BTreeSet<i64>);
+    /// Another folder is in the place of one: a disk went, and the empty
+    /// folder it was in is seen, or it is back.
+    fn exchanged(&self, location: i64);
 }
 
 /// The folders that are kept an eye on, until this is dropped.
@@ -318,7 +321,7 @@ impl Keeping {
             .map(|wanted| (wanted.location, wanted))
             .collect();
         let mut let_go = Vec::new();
-        let mut anew = Vec::new();
+        let (mut anew, mut exchanged) = (Vec::new(), Vec::new());
         let mut before = std::mem::take(&mut self.kept);
         for (location, wanted) in wanted {
             let was = before.remove(&location);
@@ -347,6 +350,9 @@ impl Keeping {
                         }
                         if was.how == How::Watched {
                             let_go.push(was.real);
+                        }
+                        if !was_away && found.as_ref().is_some_and(|found| found.1 != was.which) {
+                            exchanged.push(location);
                         }
                         found
                     }
@@ -398,6 +404,9 @@ impl Keeping {
         // Only now, when nothing that happens from here on is missed.
         if was != is {
             self.tell.away(is);
+        }
+        for location in exchanged {
+            self.tell.exchanged(location);
         }
         for location in anew {
             // It was not watched until now, or another one was.
@@ -490,9 +499,15 @@ impl Keeping {
         std::thread::Builder::new()
             .name("folder-look".to_owned())
             .spawn(move || {
-                let mut before = seen_in(&real);
+                let which = || find(&real).map(|(_, which)| which);
+                let (mut before, mut was) = (seen_in(&real), which());
                 while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(every) {
-                    let now = seen_in(&real);
+                    let (now, is) = (seen_in(&real), which());
+                    if let (Some(was), Some(is)) = (was, is)
+                        && was != is
+                    {
+                        tell.exchanged(location);
+                    }
                     let changed = match (&before, &now) {
                         (Some(before), Some(now)) => differs(before, now),
                         (None, None) => Some(Vec::new()),
@@ -510,7 +525,7 @@ impl Keeping {
                     if changed.as_ref().is_none_or(|paths| !paths.is_empty()) {
                         tell.changed(location, changed.filter(|_| by_name));
                     }
-                    before = now;
+                    (before, was) = (now, is);
                 }
             })
             .ok()

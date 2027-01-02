@@ -3453,12 +3453,12 @@ The rules are those of §5.3 to §5.7. What a computer adds:
 - **A folder that is never quiet** gets its run all the same, after 60 times the delay: five minutes. A file that is still being written is taken by a later run.
 - **What a sync writes does not start it again.** After a run, each reported path is compared with what that run left there. Only a difference counts, so a change that somebody makes during the run is not lost.
 - **Folders that cannot be watched are looked at on a timer**, every 5 minutes: Windows folders seen from WSL2 (`/mnt/c`), network mounts, and any folder once the system has no watches left. The sync says so: "Checked every 5 minutes: Windows folders cannot be watched from here."
-- **The other end** is looked at every 15 minutes, and through Google Drive's list of changes, which costs almost nothing.
+- **The other end** is looked at every 15 minutes, by comparing all of it. Google Drive has a list of changes that would make this cost almost nothing; using it is not built yet.
 - **A new sync** therefore has `when = ["change", "every 15 minutes"]` unless it is given something else. Times (`"02:00"`), intervals and cron expressions (`"cron 0 3 * * 0"`) can be mixed.
 - **After sleep or a restart**, whatever was missed is one run, not one for each time missed. A server that did not answer before is tried again at once.
 - **A time of day is the local one**, also on the nights the clocks change: a time that comes twice runs once, and one that is left out runs at the next moment there is. A clock that is set back or ahead costs one run at most.
 - **Conditions** start out empty: any network, on battery too. `only_on_power = true` and `only_on_networks = [...]` exist for laptops.
-- **A disk that is not plugged in** makes its syncs wait, and nothing is tried until it is back. Within a minute of that they run once. An empty folder where the disk should be is stopped by the guard for an empty side (§6.9).
+- **A disk that is not plugged in** makes its syncs wait until it is back; only a run that was the first to find it gone has failed. Within a minute of its return they run once. An empty folder where the disk should be stops the run, which then needs approval (§6.9, §6.19); when the disk is back, that run is made again and nobody needs to answer.
 - **Up to three syncs run at once**, and never two that share a folder.
 
 `ferry pause [<sync>] [for 2h]` holds all syncs, or one, until the time is up or `ferry resume`. A pause outlasts a restart, and the screen and `ferry status` always show it. A run under way ends first, and `ferry sync run` still works. The pause belongs to this computer and is not in the setup file. While all are paused, one alone cannot go on.

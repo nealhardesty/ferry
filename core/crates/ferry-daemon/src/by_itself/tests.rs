@@ -189,6 +189,48 @@ fn a_change_is_synced_and_a_disk_that_was_away_is_synced_when_it_is_back() {
     });
 }
 
+/// Where a disk was there may be an empty folder, which a mount leaves.
+#[test]
+fn an_empty_folder_in_a_disks_place_deletes_nothing_and_the_disk_settles_it() {
+    run(async {
+        let bench = Bench::new().await;
+        let (a, b) = (bench.dir.path().join("a"), bench.dir.path().join("b"));
+        let sync = bench.sync(ON_CHANGE, None).await;
+        for name in 0..30 {
+            std::fs::write(a.join(name.to_string()), "1").unwrap();
+        }
+        bench.start(Duration::from_millis(200));
+        until("the files", || async { b.join("29").exists() }).await;
+        until("rest", || async { bench.core.running_syncs().is_empty() }).await;
+
+        let aside = bench.dir.path().join("aside");
+        std::fs::rename(&b, &aside).unwrap();
+        std::fs::create_dir(&b).unwrap();
+        let standing = || async { bench.core.sync_standing(sync).await.unwrap().state };
+        until("it asks", || async {
+            standing().await == StandingState::NeedsApproval
+        })
+        .await;
+        // However often something happens, it only waits.
+        for name in ["x", "y", "z"] {
+            std::fs::write(a.join(name), "2").unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        assert_eq!(std::fs::read_dir(&a).unwrap().count(), 33);
+        assert_eq!(standing().await, StandingState::NeedsApproval);
+
+        std::fs::remove_dir_all(&b).unwrap();
+        std::fs::rename(&aside, &b).unwrap();
+        until("all is well", || async { b.join("z").exists() }).await;
+        until("nobody is asked", || async {
+            standing().await == StandingState::Idle
+        })
+        .await;
+        assert_eq!(std::fs::read_dir(&a).unwrap().count(), 33);
+        bench.core.stop().await;
+    });
+}
+
 #[test]
 fn a_computer_that_slept_looks_again_at_once_and_asks_only_for_what_is_wanted() {
     run(async {

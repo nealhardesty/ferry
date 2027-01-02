@@ -127,7 +127,7 @@ struct Happened {
     setup: bool,
     /// A run ended.
     run_ended: bool,
-    /// The locations whose folder is there again.
+    /// The locations whose folder is there again, or is another one.
     back: BTreeSet<i64>,
     /// Those whose folder is not there.
     away: BTreeSet<i64>,
@@ -157,6 +157,11 @@ impl Tell for Inbox {
         happened.back.extend(back);
         happened.away = locations;
         drop(happened);
+        self.something.notify_one();
+    }
+
+    fn exchanged(&self, location: i64) {
+        self.happened().back.insert(location);
         self.something.notify_one();
     }
 }
@@ -364,13 +369,14 @@ impl ByItself {
         let standings = self.core.sync_standings().await?;
         for standing in &standings {
             let id = standing.sync_id;
-            if pauses.of(id).is_some() || standing.state == StandingState::NeedsApproval {
+            if pauses.of(id).is_some() {
                 continue;
             }
             let Some(sync) = self.syncs.iter().find(|sync| sync.sync.id == id) else {
                 continue;
             };
-            // A disk is back: one run, for whatever it missed.
+            // A disk is back: one run, for whatever it missed. That also
+            // answers a run that stopped because its folder was empty.
             if runs_by_itself(sync) && sides(sync).any(|side| back.contains(&side)) {
                 self.missed.insert(id);
             }

@@ -88,7 +88,6 @@ fn a_change_reaches_a_server_in_under_ten_seconds_and_starts_one_run() {
     until("the server has it", || there.exists());
     let took = saved.elapsed();
     assert!(took < Duration::from_secs(10), "{took:?}");
-    println!("a change reached the server in {took:?}");
 
     // What the run wrote, on either side, starts no other.
     std::thread::sleep(Duration::from_secs(9));

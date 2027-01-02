@@ -236,16 +236,20 @@ fn why_says_what_leaves_a_file_out_and_what_was_last_done() {
                 pattern: "*.tmp".into()
             })
         );
-        assert_eq!(
-            why(made.other, "sub/secret.txt").await.left_out,
-            Some(WhyNot::File {
-                at: "sub/secret.txt".into(),
-                location_id: made.first,
-                file: "sub/.syncignore".into(),
-                line: 2,
-                pattern: "secret*".into()
-            })
-        );
+        // The file with the rules is synced itself: the copy where it was
+        // asked about is the one that is named.
+        for side in [made.first, made.other] {
+            assert_eq!(
+                why(side, "sub/secret.txt").await.left_out,
+                Some(WhyNot::File {
+                    at: "sub/secret.txt".into(),
+                    location_id: side,
+                    file: "sub/.syncignore".into(),
+                    line: 2,
+                    pattern: "secret*".into()
+                })
+            );
+        }
         std::fs::write(a.join("one.txt"), "changed since").unwrap();
         assert!(!why(made.first, "one.txt").await.unchanged);
         let never = why(made.first, "no such file").await;
