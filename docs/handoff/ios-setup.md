@@ -196,7 +196,8 @@ A WebDAV container with TLS in `make stores-up` would make this permanent (not m
 
 ### Still seams that say "not built"
 
-1. **Log export, configuration export**: buttons exist, the core has no call; they say so.
+1. **Log export**: the button exists, the core has no call; it says so. (The configuration export became
+   Settings › Backup: [ios-backup.md](ios-backup.md).)
 2. **Ferry PIN** as the app lock's fallback: no core call for the salted hash. Device passcode only.
 3. **iCloud Drive**: not offered; Welcome says it arrives later.
 4. **Tailscale addresses** are not reported by the environment monitor; the away address is a

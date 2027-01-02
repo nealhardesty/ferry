@@ -2261,7 +2261,7 @@ Platform requirements in this section were checked against Apple's documentation
 | Background mode: audio | Read Aloud only (§22.10): it goes on with the screen locked. Ferry's own player pauses when Ferry is left, but for a film in picture in picture (§22.1). Nothing ever plays silence to stay alive |
 | File sharing enabled, and open documents in place | Ferry's folders appear in the Files app |
 | Document types: any file and folder | Ferry appears under Open In. Today two types, each as an alternate handler: a property list, the file Google offers for a client ID (§8.5), and a file ending in `.age`, a backup with a passphrase (§13.3) |
-| An exported type for Ferry's configuration file | Opening an export imports it |
+| An imported type for a file ending in `.age` | Opening a backup with a passphrase shows what it holds (§13.3) |
 | A link scheme, `ferry` | Links into the app |
 | The export-compliance key | §19.7 |
 | The iCloud container, declared public | Ferry's folder appears in iCloud Drive |
@@ -3403,3 +3403,5 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | scrypt built without optimization takes so long that a test looks hung. The packages it is made of are built with `opt-level = 3` in the development profile too | `core/Cargo.toml` |
 | 2027-01-01 | A device location with an empty path is the top of the disk, or the folder the program runs in, to all code that joins paths. A folder that waits to be picked has a path below `/dev/null`, where nothing can be and nothing can be made | `ferry_db::unpicked_root` |
 | 2027-01-01 | `serde_json` can change the last digit of a fraction when it is read back. A round-trip test over random fractions fails by chance | `ferry-backup/tests/file.rs` |
+| 2027-01-02 | The app gives the core its `Documents` folder with a `/` at the end, and its path is another one on each installation. A backup that compared paths as they are wrote the whole container path into the file and asked for Ferry's own folder to be chosen | A wipe and restore on a simulator; `ferry-ffi/src/backup/gather.rs` |
+| 2027-01-02 | On iOS 27, `accessibilityIdentifier` on a list takes the place of the identifiers of what `safeAreaInset` puts under it: a button there cannot be found by its own | `BackupFlowTests`, `restore.go` |
