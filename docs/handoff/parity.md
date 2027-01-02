@@ -51,6 +51,10 @@ stand for several there; keep the two in agreement.
 | PDF: Recognize Text in pages that are pictures | SPEC §22.10. Google's recognizer reports its use to Google and cannot be told not to; another would add 13 MB of somebody's prebuilt code. One in the shared core would serve both apps | iPhone and iPad | Waits for the owner: left out until then, SPEC §20.5 |
 | PDF: Notes Beside It | SPEC §22.10 | iPhone and iPad | Waits for the text editor, rank 24 |
 | PDF: a selection over more than one page; Read Aloud from Here in Show as Text | SPEC §22.10 | iPhone and iPad | Open, small |
+| A text in the editor is not saved over a file of another place. `FileVersion.place` is kept with what was read and given back with the save, a `null` there is not checked; a draft keeps it too (one without it is of place 0), and one put back from another place saves with the draft's own version, not through the working copy of the file that is there now. **Can lose data** | SPEC §6.19, §9.3; `EditorModel.restoreDraft` | iPhone and iPad, 2027-01-02, not looked at in Android's code | Open, first |
+| A folder chosen for something shared is forgotten when its location leads elsewhere, and Ferry asks. Keep `LocationRecord.placeNumber` with the choice (`runtime/Inbox.kt`) and compare it before filing, in the background too | SPEC §6.19, §21.6; `ShareInboxModel.swift` | iPhone and iPad, 2027-01-02 | Open |
+| A paused import with the code `led_elsewhere` says why it waits and what Resume and Cancel do | SPEC §6.19; `TransferWords.whyItWaits` | iPhone and iPad, 2027-01-02 | Open, small |
+| Working copies lie in `filesDir/support/Working`, no longer in the cache. The core does it and moves those that are there; the backup rules leave out all of Ferry's data already. To check on a device: an edited copy from 0.13.0 is there after the update | SPEC §9.3 | The core, 2027-01-02 | Open, a check |
 
 ## Wanted on both, built on neither
 

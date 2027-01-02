@@ -268,7 +268,9 @@ extension LiveCore {
         if location.kind == .vault, let size = item.size, size <= LiveBrowse.memoryLimit {
             let entry = try await core.stat(locationId: item.locationId, path: item.path)
             let data = try await readWhole(core: core, item: item, size: entry.size, progress: progress)
-            return OpenedFile(item: item, content: .memory(data), inPlace: false, seen: FileStamp(entry))
+            return OpenedFile(
+                item: item, content: .memory(data), inPlace: false,
+                seen: FileStamp(entry, place: location.placeNumber))
         }
         let job = try core.openFile(locationId: item.locationId, path: item.path)
         let id = job.id()
@@ -309,7 +311,8 @@ extension LiveCore {
             result = try await core.saveWorkingCopy(id: id, mode: mode)
         } else {
             let opened = FileVersion(
-                size: file.seen.size, modifiedMs: file.seen.modifiedMs, version: file.seen.version)
+                size: file.seen.size, modifiedMs: file.seen.modifiedMs, version: file.seen.version,
+                place: file.seen.place)
             if content.count <= LiveBrowse.smallLimit, !(await isInsideVault(file.item.locationId, core: core)) {
                 result = try await core.saveSmall(
                     locationId: file.item.locationId, path: file.item.path, bytes: content, opened: opened, mode: mode)
@@ -471,7 +474,8 @@ extension LiveCore {
 
 extension FileStamp {
     init(_ version: FileVersion) {
-        self.init(size: version.size, modifiedMs: version.modifiedMs, version: version.version)
+        self.init(
+            size: version.size, modifiedMs: version.modifiedMs, version: version.version, place: version.place)
     }
 }
 

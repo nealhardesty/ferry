@@ -78,9 +78,9 @@ works, which may be another place than the one that was backed up. That is safe 
   not part of `make stores-up`. OpenWrt lacks `stty`, so one terminal test that asks for it cannot pass there.
 - **Times with plain `ls`**: where there is neither `stat` nor an `ls` with full times, no exact time is known, and the store says so.
 - **Transfers of a connection that is led elsewhere** end with the code `led_elsewhere` (SPEC §6.19), for every kind of connection.
-  For the apps: a paused import with this code should say why it waits (`error_words`); today its row says only Paused. Files that another app
-  shared and that are still in the app's own inbox, with a folder chosen, are filed at the new place without a question: when a
-  connection's or a folder's change leads elsewhere, the app should forget the folder chosen for them, so that it asks.
+  Since the branch `kept-edits` the iPhone says why a paused import waits, and asks again about shared files whose folder was
+  chosen before the change. `LocationRecord.place_number` is what an app keeps with such a choice, and `FileVersion.place` what
+  it gives back with a save. Android owes both (`parity.md`).
 - **Parts of one Btrfs disk on a computer without `stat`** look like one disk, since `df` shows one. `mv` would copy between them.
 - **Placing a new file without hard links** goes through `mv -n`, which looks and then moves. Another program that makes the same
   name in between could lose its file. With hard links (nearly everywhere but FAT) there is no such gap.

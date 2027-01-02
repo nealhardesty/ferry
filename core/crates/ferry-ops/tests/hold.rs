@@ -192,7 +192,7 @@ async fn an_import_is_kept_and_waits_for_a_person() {
 
 /// What was changed in an open file stays, and is never saved over the file
 /// of that name at the new place without asking, be it the same in size and
-/// time.
+/// time. However the app holds it: as a working copy, or in memory.
 #[tokio::test]
 async fn an_edit_that_was_not_saved_is_kept_and_overwrites_nothing() {
     let w = World::new();
@@ -200,32 +200,46 @@ async fn an_edit_that_was_not_saved_is_kept_and_overwrites_nothing() {
     put(&w.sb, "b.txt", "other");
     let edited = w.ops.open_file(w.b, "a.txt").finish().await.unwrap();
     std::fs::write(&edited.local_path, "edited by me").unwrap();
-    let seen = w.ops.open_file(w.b, "b.txt").finish().await.unwrap();
-    w.ops.part_working_copies(&[w.a]).await.unwrap();
-    assert_eq!(w.ops.working_copy(&seen.id).await.unwrap(), seen);
+    w.ops.open_file(w.b, "b.txt").finish().await.unwrap();
+    let small = w.ops.read_small(w.b, "a.txt").await.unwrap().stamp;
+    lead_elsewhere(&w);
 
-    w.ops.part_working_copies(&[w.b]).await.unwrap();
     let now = w.ops.working_copy(&edited.id).await.unwrap();
     assert!(now.edited);
     assert_eq!(
         std::fs::read_to_string(&now.local_path).unwrap(),
         "edited by me"
     );
-    let saved = w
+    let asked = SaveMode::IfUnchanged;
+    let whole = w.ops.save_working_copy(&edited.id, asked).await.unwrap();
+    let bytes = || b"from memory".to_vec();
+    let from_memory = w
         .ops
-        .save_working_copy(&edited.id, SaveMode::IfUnchanged)
+        .write_small(w.b, "a.txt", bytes(), &small, asked)
         .await
         .unwrap();
-    assert!(
-        matches!(saved, SaveOutcome::Changed { current: Some(_) }),
-        "{saved:?}"
-    );
+    for saved in [whole, from_memory] {
+        assert!(
+            matches!(saved, SaveOutcome::Changed { current: Some(_) }),
+            "{saved:?}"
+        );
+    }
+    let stream = w
+        .ops
+        .begin_save(w.b, "a.txt", Some(&small), asked, None)
+        .await
+        .unwrap();
+    assert!(stream.changed());
     assert_eq!(text(&w.sb, "a.txt").as_deref(), Some("first"));
-    w.ops
-        .save_working_copy(&edited.id, SaveMode::ConflictCopy)
-        .await
-        .unwrap();
+    let kept = SaveMode::ConflictCopy;
+    w.ops.save_working_copy(&edited.id, kept).await.unwrap();
     assert_eq!(files(&w.sb).len(), 3);
+    // The person said to save over it: from then on it is a file like any.
+    let over = SaveMode::Overwrite;
+    w.ops.save_working_copy(&edited.id, over).await.unwrap();
+    std::fs::write(&edited.local_path, "once more").unwrap();
+    let again = w.ops.save_working_copy(&edited.id, asked).await.unwrap();
+    assert!(matches!(again, SaveOutcome::Saved(_)), "{again:?}");
     // One only looked at is fetched again.
     w.sb.take_log();
     w.ops.open_file(w.b, "b.txt").finish().await.unwrap();

@@ -553,6 +553,7 @@ impl Ops {
         for id in was_running {
             self.emit(OpsEvent::JobChanged(self.job(id)?));
         }
+        self.move_working_copies();
         let _ = self.clean_working_copies();
         let _ = self.sweep_thumbnails();
         self.pump();

@@ -266,12 +266,13 @@ impl Ops {
         size: Option<u64>,
     ) -> Result<SaveStream> {
         let store = self.store(location).await?;
+        let place = self.place_of(location)?;
         let current = store.try_stat(path).await?;
         if current.as_ref().is_some_and(|entry| !entry.is_file()) {
             return Err(Error::conflict("a folder now has this name").with_path(path));
         }
         let unchanged = match (&current, opened) {
-            (Some(now), Some(then)) => then.matches(now),
+            (Some(now), Some(then)) => then.matches_at(now, place),
             (_, None) => true,
             (None, Some(_)) => false,
         };

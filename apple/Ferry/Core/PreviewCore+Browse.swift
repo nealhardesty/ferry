@@ -277,7 +277,7 @@
                 }
             }
             progress(1)
-            let seen = FileStamp(entry)
+            let seen = FileStamp(entry, place: placeNumber(item.locationId))
             if world.isVault(item.locationId) {
                 return OpenedFile(item: item, content: .memory(data), inPlace: false, seen: seen)
             }
@@ -285,10 +285,14 @@
             return OpenedFile(item: item, content: .file(url), inPlace: false, seen: seen)
         }
 
+        private func placeNumber(_ location: Int64) -> Int64 {
+            setup.read { state in state.locations.first { $0.id == location }?.placeNumber ?? 0 }
+        }
+
         func saveFile(_ file: OpenedFile, content: Data, rule: SaveRule) async throws -> OpenedFile {
             var place = ItemPlace(locationId: file.item.locationId, path: file.item.path)
             let current = try? files.stat(place)
-            if let current, !file.seen.matches(FileStamp(current)) {
+            if let current, !file.seen.matches(FileStamp(current, place: placeNumber(place.locationId))) {
                 switch rule {
                 case .ifUnchanged:
                     throw FerryError.Conflict(
@@ -307,7 +311,7 @@
             let entry = try files.write(place, content: content, replace: true)
             var saved = file
             saved.item = LiveBrowse.item(entry, locationId: place.locationId)
-            saved.seen = FileStamp(entry)
+            saved.seen = FileStamp(entry, place: placeNumber(place.locationId))
             switch file.content {
             case .memory: saved.content = .memory(content)
             case .file(let url): try? content.write(to: url, options: .atomic)

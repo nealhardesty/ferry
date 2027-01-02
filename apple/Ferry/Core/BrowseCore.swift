@@ -242,24 +242,36 @@ struct FileStamp: Sendable, Equatable {
     var size: UInt64?
     var modifiedMs: Int64?
     var version: String?
+    /// `LocationRecord.placeNumber` when it was read. `nil`: not known.
+    var place: Int64?
 
-    init(size: UInt64?, modifiedMs: Int64?, version: String?) {
+    init(size: UInt64?, modifiedMs: Int64?, version: String?, place: Int64? = nil) {
         self.size = size
         self.modifiedMs = modifiedMs
         self.version = version
+        self.place = place
     }
 
     init(_ item: BrowseItem) {
         self.init(size: item.size, modifiedMs: item.modifiedMs, version: item.version)
     }
 
-    init(_ entry: FileEntry) {
-        self.init(size: entry.size, modifiedMs: entry.modifiedMs, version: entry.version)
+    init(_ entry: FileEntry, place: Int64? = nil) {
+        self.init(size: entry.size, modifiedMs: entry.modifiedMs, version: entry.version, place: place)
+    }
+
+    /// Whether both were read at the same place. A location that was led
+    /// elsewhere in between shows other files, however alike (SPEC §6.19).
+    func isSamePlace(as other: FileStamp) -> Bool {
+        guard let place, let theirs = other.place else { return true }
+        return place == theirs
     }
 
     /// Whether `other` is the same version. A version tag decides when both
-    /// have one; otherwise size and modified time do.
+    /// have one; otherwise size and modified time do. Neither says anything
+    /// between two places.
     func matches(_ other: FileStamp) -> Bool {
+        guard isSamePlace(as: other) else { return false }
         if let version, let theirs = other.version { return version == theirs }
         return size == other.size && modifiedMs == other.modifiedMs
     }

@@ -833,12 +833,10 @@ mod imp {
             shared.db.update_account(account.id, &spec, now_ms())?;
             drop(still);
         } else {
-            shared
-                .lead_elsewhere(still, through, || {
-                    locked(&shared.drive.connections).insert(id, connection.clone());
-                    Ok(shared.db.redirect_account(account.id, &spec, now_ms())?)
-                })
-                .await?;
+            shared.lead_elsewhere(still, through, || {
+                locked(&shared.drive.connections).insert(id, connection.clone());
+                Ok(shared.db.redirect_account(account.id, &spec, now_ms())?)
+            })?;
         }
         if !created {
             shared.db.set_meta(&signing_in(id), "")?;

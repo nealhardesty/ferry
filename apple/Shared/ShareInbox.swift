@@ -34,6 +34,11 @@ enum ShareInbox {
         var path: String
         /// What the extension showed for it, for the app to say back.
         var label: String
+        /// The location's `placeNumber` when it was offered. The location
+        /// may be led elsewhere before the app files this, and the folder
+        /// chosen is then another one. Missing in what an older version
+        /// wrote: the first place.
+        var place: Int64?
     }
 
     struct Item: Codable, Equatable, Sendable {
@@ -75,8 +80,12 @@ enum ShareInbox {
         var detail: String?
         var symbol: String
         var isFavourite: Bool
+        /// As in `Destination`.
+        var place: Int64?
         var id: String { "\(locationId):\(path)" }
-        var destination: Destination { Destination(locationId: locationId, path: path, label: name) }
+        var destination: Destination {
+            Destination(locationId: locationId, path: path, label: name, place: place)
+        }
     }
 
     /// The places the app last offered.

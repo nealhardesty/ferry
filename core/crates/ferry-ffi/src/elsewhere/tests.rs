@@ -22,6 +22,7 @@ use crate::ssh::{SshSettings, SshSignIn};
 use crate::sync_runs::{RunOutcome, RunResult, RunTrigger};
 use crate::syncs::{SyncMode, new_sync_draft};
 use crate::vaults::{VaultCipher, VaultCreateRequest};
+use crate::working::SaveMode;
 
 /// Enough files that two missing ones are well under the limit of a sync
 /// (SPEC §6.9): no other guard would stop the run.
@@ -1022,5 +1023,63 @@ fn a_failed_deletion_is_not_resumed_in_another_folder() {
         core.resume_transfer(job).unwrap_err();
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(other.join("a").exists());
+    });
+}
+
+/// A text in the editor was read at the old place. The file of that name at
+/// the new one may be the same in size, time and tag, and is another file
+/// all the same: a save asks.
+#[test]
+fn a_text_from_the_old_place_is_not_saved_over_a_file_of_the_new() {
+    block_on(async {
+        let (core, dir) = begun();
+        let there = filled();
+        let (connection, location) =
+            on_connection(&core, webdav("https://a.example/"), &there).await;
+        let path = || "file-01.txt".to_owned();
+        let text = || b"my own words".to_vec();
+        let mode = SaveMode::IfUnchanged;
+        let copy = core.open_file(location, path()).unwrap();
+        let copy = copy.wait().await.unwrap();
+        let support = dir.path().join("Library/Application Support");
+        assert!(Path::new(&copy.local_path).starts_with(support));
+        let read = core.read_small(location, path()).await.unwrap().version;
+        let number = core.location(location).await.unwrap().place_number;
+        assert_eq!(
+            (read.place, copy.opened.place),
+            (Some(number), Some(number))
+        );
+
+        answers(&core, location, &there);
+        core.update_connection(connection, webdav("https://b.example/"))
+            .await
+            .unwrap();
+        let now = core.location(location).await.unwrap().place_number;
+        assert_eq!(now, number + 1);
+        let then = on_server(&there);
+        std::fs::write(&copy.local_path, "my own words").unwrap();
+        let whole = core.save_working_copy(copy.id, mode).await.unwrap();
+        let small = core
+            .save_small(location, path(), text(), read.clone(), mode)
+            .await
+            .unwrap();
+        assert!(whole.changed && small.changed);
+        let stream = core
+            .begin_save(location, path(), Some(read.clone()), mode, None)
+            .await
+            .unwrap();
+        assert!(stream.changed());
+        assert_eq!(on_server(&there), then);
+        // Said by a person, and then it is known where it was saved.
+        let saved = core
+            .save_small(location, path(), text(), read, SaveMode::Overwrite)
+            .await
+            .unwrap();
+        assert_eq!(saved.version.clone().unwrap().place, Some(now));
+        let again = core
+            .save_small(location, path(), text(), saved.version.unwrap(), mode)
+            .await
+            .unwrap();
+        assert!(again.saved);
     });
 }

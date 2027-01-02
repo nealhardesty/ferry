@@ -199,13 +199,15 @@ enum IntentActions {
                     code: "share.no_container", retryable: false, path: nil,
                     message: "This build has no shared container to put files in."))
         }
+        // Without the number it is taken for the first place: then the app asks.
+        let place = try? await core.locations().first { $0.id == favourite.locationId }?.placeNumber
         var draft = try ShareInbox.begin(in: container)
         do {
             for file in files { try draft.add(data: file.data, named: file.name) }
             try ShareInbox.seal(
                 draft,
                 destination: ShareInbox.Destination(
-                    locationId: favourite.locationId, path: favourite.path, label: favourite.name),
+                    locationId: favourite.locationId, path: favourite.path, label: favourite.name, place: place),
                 in: container)
         } catch {
             ShareInbox.abandon(draft)

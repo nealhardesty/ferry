@@ -582,7 +582,7 @@ The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app'
 
 | Table | One row per | Main columns |
 |---|---|---|
-| `meta` | Key | Device ID (random, made with the database), creation time |
+| `meta` | Key | Device ID (random, made with the database), creation time; `place.<location>`: how often a location came to lead elsewhere (SPEC §6.19), read as `Location::place_number`; absent is 0 |
 | `account` | Signed-in account | Kind (Google, GitHub), display name, login, `secret_ref`, scopes, state |
 | `connection` | Server or bucket | Kind, name, settings as JSON, `secret_ref`, account, home address, away address, last success, state and its error code |
 | `location` | Root folder | Kind (device, iCloud, remote, vault), name, connection, root path, platform bookmark, vault it is the inside of, probed abilities as JSON, the stable ID of its top folder as last read, and from schema 2: hidden, the location it is a folder of and the path there (SPEC §6.21) |
@@ -929,7 +929,7 @@ What follows for the code:
 - **The database** lives in Application Support, never in the app group container (§8).
 - **The app group container** is used only to pass small files between the app and its extensions.
 - **Synced files never live in `Caches` or `tmp`.** Thumbnails do.
-- **Working copies** of remote files go where the system does not purge them.
+- **Working copies** of remote files go where the system does not purge them: `Working` in Application Support, excluded from the backup (`Config::work_dir`). A vault's are decrypted and stay in `Caches` (`Config::scratch_dir`), with what is unpacked from archives.
 - **File protection** stays at the system default, readable after the first unlock following a restart, which is what a 02:00 sync on a locked phone needs.
 - **Reaching an outside folder** is three steps: the user picks it, the app opens a window of access around each use, and the app saves a bookmark. The third step is where the trouble is; SPEC §19.6 lists each limit and what Ferry does about it.
 - **Reading remote stores through Ferry's own network clients and writing into Ferry's own storage avoids every one of those limits.** That is why "In Ferry" is the recommended target.

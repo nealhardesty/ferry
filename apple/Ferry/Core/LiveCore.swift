@@ -39,6 +39,7 @@ actor LiveCore: CoreClient {
 
     private func startOnce() async throws {
         let folders = try AppFolders.standard()
+        folders.leaveWorkingCopiesOutOfBackup()
         let services = Services(secrets: KeychainSecretStore(), platformStores: [])
         let core = try await Core.start(config: folders.config, services: services)
         // Before anything lists a folder or runs a sync: without it a file
@@ -105,6 +106,25 @@ actor LiveCore: CoreClient {
 /// The app's own folders (ARCHITECTURE §10.1), as the core wants them.
 struct AppFolders: Sendable {
     let config: CoreConfig
+
+    /// Where the core keeps its working copies (SPEC §9.3): with the app's
+    /// own data, since they hold what a person changed and the system may
+    /// clear the caches.
+    var workingCopies: URL {
+        URL(filePath: config.supportDir, directoryHint: .isDirectory)
+            .appending(path: "Working", directoryHint: .isDirectory)
+    }
+
+    /// A working copy is a file of a server a second time: it does not go
+    /// into the device's backup, as a draft does not. The mark is on the
+    /// folder, so it is made before the core puts anything there.
+    func leaveWorkingCopiesOutOfBackup() {
+        var folder = workingCopies
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+    }
 
     /// The app container's folders. The core creates any that are missing.
     static func standard(fileManager: FileManager = .default) throws -> AppFolders {

@@ -897,13 +897,11 @@ impl Shared {
         spec.bookmark = bookmark;
         let through = Through::Location(existing.id);
         let still = self.still_through(through).await?;
-        let picked = self
-            .lead_elsewhere(still, through, || {
-                Ok(self
-                    .db
-                    .redirect_location(existing.id, &spec, &folders, now_ms())?)
-            })
-            .await?;
+        let picked = self.lead_elsewhere(still, through, || {
+            Ok(self
+                .db
+                .redirect_location(existing.id, &spec, &folders, now_ms())?)
+        })?;
         self.bus.emit(Event::DefinitionsChanged {
             what: Definition::Locations,
         });
