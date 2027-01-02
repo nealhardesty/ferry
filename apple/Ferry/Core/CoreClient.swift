@@ -18,9 +18,10 @@ import FerryCore
 /// unattended sync needs (what is due, standing, notices, the log, the
 /// system's own transfers) is in `BackgroundCore`; git and GitHub are in
 /// `GitCore`, which has value types of its own; a computer over SSH, its
-/// keys and its terminal are in `TerminalCore`.
+/// keys and its terminal are in `TerminalCore`; the backup of the
+/// configuration is in `BackupCore`.
 protocol CoreClient: SetupCore, VaultCore, BrowseCore, SyncCore, CompareCore, BackgroundCore, GitCore, TerminalCore,
-    Sendable
+    BackupCore, Sendable
 {
     /// The build the app linked. Needs no running core.
     var build: BuildInfo { get }

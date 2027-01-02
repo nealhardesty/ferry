@@ -10,6 +10,9 @@ protocol FolderAsking: Sendable {
     /// The system's folder picker, opened at a folder when it can be.
     /// `nil` when it was closed without choosing.
     func pick(startingAt: URL?) async -> URL?
+    /// The system's picker for one file of any kind, opened at a folder when
+    /// it can be. `nil` when it was closed without choosing.
+    func pickFile(startingAt: URL?) async -> URL?
     /// What to call a folder that nothing names. `nil` when it could not
     /// be asked.
     func name(suggesting: String) async -> String?
@@ -21,9 +24,16 @@ final class SystemFolderAsking: NSObject, FolderAsking, UIDocumentPickerDelegate
 
     nonisolated override init() { super.init() }
 
-    func pick(startingAt start: URL?) async -> URL? {
+    func pick(startingAt start: URL?) async -> URL? { await ask(for: .folder, startingAt: start) }
+
+    func pickFile(startingAt start: URL?) async -> URL? { await ask(for: .data, startingAt: start) }
+
+    private func ask(for type: UTType, startingAt start: URL?) async -> URL? {
+        #if DEBUG
+            if let answer = ScriptedPicks.answer(for: type) { return answer }
+        #endif
         guard picked == nil, let front = await Self.front() else { return nil }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [type])
         picker.delegate = self
         picker.directoryURL = start
         return await withCheckedContinuation { done in
@@ -100,6 +110,29 @@ final class SystemFolderAsking: NSObject, FolderAsking, UIDocumentPickerDelegate
 }
 
 #if DEBUG
+    /// `-FerryPicks folder|backups`: what the system's picker would answer,
+    /// for the interface tests over the real core, which cannot use the
+    /// picker. A folder is `Picked` or `Backups` in the temporary files; a
+    /// file is the newest backup in `Backups`. The folders are then opened by
+    /// their path (`SetupServices.live`). A person never sets it.
+    enum ScriptedPicks {
+        static var isOn: Bool { LaunchArguments.string("FerryPicks") != nil }
+        static var picked: URL { folder("Picked") }
+        static var backups: URL { folder("Backups") }
+
+        private static func folder(_ name: String) -> URL {
+            FileManager.default.temporaryDirectory.appending(path: name, directoryHint: .notDirectory)
+        }
+
+        static func answer(for type: UTType) -> URL? {
+            guard isOn else { return nil }
+            if type == .folder { return LaunchArguments.string("FerryPicks") == "backups" ? backups : picked }
+            let names =
+                (try? FileManager.default.contentsOfDirectory(atPath: backups.path(percentEncoded: false))) ?? []
+            return names.filter { $0.hasPrefix("ferry-backup-") }.max().map { backups.appending(path: $0) }
+        }
+    }
+
     /// Answers at once: with the top of the place the picker was opened
     /// for, and with the name suggested, unless told otherwise.
     final class PreviewFolderAsking: FolderAsking {
@@ -121,7 +154,18 @@ final class SystemFolderAsking: NSObject, FolderAsking, UIDocumentPickerDelegate
                 isDirectory: true)
         }
 
-        func pick(startingAt start: URL?) async -> URL? { choice(start) }
+        func pick(startingAt start: URL?) async -> URL? {
+            guard let scripted = ScriptedPicks.answer(for: .folder) else { return choice(start) }
+            try? FileManager.default.createDirectory(at: scripted, withIntermediateDirectories: true)
+            return scripted
+        }
+
+        /// The sample backup of the stand-in core.
+        func pickFile(startingAt start: URL?) async -> URL? {
+            let file = FileManager.default.temporaryDirectory.appending(path: "ferry-backup-old-iphone-51c2d8.json.age")
+            try? PreviewBackup.write(sample: file)
+            return file
+        }
         func name(suggesting suggestion: String) async -> String? { called ?? suggestion }
     }
 #endif

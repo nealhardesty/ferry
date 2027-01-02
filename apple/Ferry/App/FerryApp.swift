@@ -14,6 +14,9 @@ struct FerryApp: App {
     @State private var model = AppRuntime.shared.model
 
     init() {
+        // A copy of a backup that an ended Ferry left among the temporary files.
+        // At once: a backup opened from another app is copied there next.
+        BackupMaker.sweep()
         #if DEBUG
             LaunchArguments.leaveReceipt()
         #endif

@@ -229,6 +229,8 @@ read.
 
 ### A12. "Export the Configuration…" is offered and always refused
 
+**Settled on 2027-01-02:** the button is gone; Settings › Backup takes its place ([ios-backup.md](ios-backup.md)).
+
 - **Where:** `A/Features/Diagnostics/DatabaseSection.swift:79-92,108-121`,
   `A/Core/LiveCore+Setup.swift:168-170` (`throw NotBuilt.error("configuration.export")`).
 - **Today:** tap › "Exporting the configuration arrives in a later build." / "Nothing was written."

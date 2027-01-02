@@ -485,7 +485,7 @@ fn state_for(error: &FerryError) -> ConnectionState {
 }
 
 /// What a person would call the far end.
-fn target_name(settings: &ConnectionSettings) -> String {
+pub(crate) fn target_name(settings: &ConnectionSettings) -> String {
     match settings {
         ConnectionSettings::Smb { smb } => smb.host.clone(),
         ConnectionSettings::S3 { s3 } => format!("bucket {}", s3.bucket),
@@ -850,7 +850,7 @@ async fn examine(
 }
 
 impl Shared {
-    fn validate_draft(draft: &ConnectionDraft) -> Result<(), FerryError> {
+    pub(crate) fn validate_draft(draft: &ConnectionDraft) -> Result<(), FerryError> {
         let invalid = |code: &str, message: &str| {
             Err(FerryError::new(ErrorKind::Unsupported, code).with_message(message))
         };
@@ -886,7 +886,7 @@ impl Shared {
         }
     }
 
-    fn spec_from(draft: &ConnectionDraft, secret_ref: Option<String>) -> ConnectionSpec {
+    pub(crate) fn spec_from(draft: &ConnectionDraft, secret_ref: Option<String>) -> ConnectionSpec {
         let (kind, settings) = backends::settings_json(&draft.settings);
         let (home, away) = draft.settings.addresses();
         let mut spec = ConnectionSpec::new(kind, draft.name.trim());

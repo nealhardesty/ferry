@@ -11,11 +11,8 @@ import Foundation
 /// `PreviewCore+Setup.swift` answers from `PreviewSetup`, a small world of
 /// connections, locations, vaults and settings held in memory.
 ///
-/// The one call at the end is a **seam**: the core does not export it yet
-/// (ARCHITECTURE §9.7, "Not exported yet"). `LiveCore` answers it with
-/// `Unsupported` and a code under `app.not-built.`, which the screens show
-/// in words. The log's calls are in `BackgroundCore`; Ferry's PIN is checked
-/// by the app (`PinVerifier`, SPEC §14.3).
+/// The log's calls are in `BackgroundCore`, a backup's in `BackupCore`;
+/// Ferry's PIN is checked by the app (`PinVerifier`, SPEC §14.3).
 protocol SetupCore: Sendable {
     // MARK: Connections (SPEC §8)
 
@@ -107,11 +104,6 @@ protocol SetupCore: Sendable {
     /// What starting found: the database made or migrated, and what the
     /// last process left unfinished.
     func startReport() async throws -> StartReport
-
-    // MARK: Seams: not exported by the core yet
-
-    /// Writes the configuration export (SPEC §13). Not built.
-    func exportConfiguration(passphrase: String?) async throws -> URL
 }
 
 /// A feature the core does not export yet, as the typed error the screens

@@ -599,6 +599,13 @@ final class SyncsSession {
         names(sync, target: sync.targets.first { $0.pairId == pairId }?.locationId)
     }
 
+    /// A folder of a sync that came from a backup and was not chosen on
+    /// this device yet: the sync cannot run until it is (SPEC §13).
+    func unpickedFolder(of sync: SyncOverview) -> LocationRecord? {
+        let ids = [sync.sync.settings.hubLocationId] + sync.targets.map(\.locationId)
+        return ids.lazy.compactMap { self.place(of: $0)?.id ?? $0 }.compactMap(location).first(where: \.waitsToBePicked)
+    }
+
     /// The locked vault a sync is waiting for, if that is why it waits.
     func lockedVault(of sync: SyncOverview) -> VaultStatus? {
         let ids = [sync.sync.settings.hubLocationId] + sync.targets.map(\.locationId)
@@ -615,6 +622,7 @@ final class SyncsSession {
     func status(of sync: SyncOverview) -> SyncStatus {
         if !sync.sync.settings.enabled { return .off }
         if sync.running || live[sync.sync.id] != nil { return .syncing }
+        if unpickedFolder(of: sync) != nil { return .waiting("folder_not_picked") }
         let standing = standings[sync.sync.id]
         if standing?.state == .needsApproval { return .needsApproval }
         // A sync that has never run shows its plan first, owed or not.

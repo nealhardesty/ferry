@@ -22,6 +22,9 @@ enum SetupSheet: Identifiable, Hashable, Sendable {
     case driveSetup
     /// A connection's password, asked again (SPEC §8.10).
     case signIn(connectionId: Int64)
+    /// Restore from a Backup (SPEC §13), of a file when one was opened: a
+    /// copy of it among the temporary files.
+    case restore(file: URL?)
 
     var id: String {
         switch self {
@@ -34,6 +37,7 @@ enum SetupSheet: Identifiable, Hashable, Sendable {
         case .signIn(let id): "sign-in-\(id)"
         case .places: "places"
         case .driveSetup: "drive-setup"
+        case .restore: "restore"
         }
     }
 }
@@ -71,6 +75,12 @@ final class SetupSession {
     private(set) var lostFolders: Set<Int64> = []
     /// Locations Create Vault made for a vault's encrypted files.
     private(set) var madeForVaults: Set<Int64> = []
+
+    /// What is left to do after a restore (SPEC §13).
+    private(set) var restoreTasks: [RestoreTask] = []
+    func setRestoreTasks(_ tasks: [RestoreTask]) {
+        if tasks != restoreTasks { restoreTasks = tasks }
+    }
 
     /// The sheet that is up at the root of the app.
     var sheet: SetupSheet? {
@@ -157,6 +167,7 @@ final class SetupSession {
         await fitOwnFolderNames()
         await reopenICloud()
         await loadVaultStorage()
+        await refreshRestoreTasks()
         if launch.welcome == .show || (launch.welcome == .automatic && needsWelcome) {
             showsWelcome = true
         }
@@ -246,10 +257,11 @@ final class SetupSession {
 
     private func apply(_ event: Event) async {
         switch event {
-        case .definitionsChanged, .connectionStateChanged, .missed:
+        case .definitionsChanged, .connectionStateChanged, .missed, .vaultUnlocked, .vaultLocked:
             await refresh()
-        case .vaultUnlocked, .vaultLocked:
-            await refresh()
+            await refreshRestoreTasks()
+        case .syncsChanged:
+            if !restoreTasks.isEmpty { await refreshRestoreTasks() }
         case .settingChanged:
             await settings.load()
         case .appLockChanged(let locked):
@@ -592,6 +604,11 @@ final class SetupSession {
         }
     }
 
+    /// The maker of the backups, over this session's services (SPEC §13).
+    var backups: BackupMaker {
+        BackupMaker(core: core, defaults: services.defaults, icloud: services.icloud, access: services.access)
+    }
+
     /// Takes the folder the user picked again for a location whose grant was
     /// lost (SPEC §19.6): the location gets the new bookmark, and the new
     /// path when the folder is somewhere else now.
@@ -660,8 +677,8 @@ final class SetupSession {
 /// the interface tests. A person never sets these.
 ///
 ///     -FerryWelcome show|skip|card  Welcome, whatever has been set up
-///     -FerrySheet add-connection|add-folder|create-vault|add-vault|places|drive-setup|unlock:<id>|vault:<id>
-///     -FerrySettings places|vaults|security|appearance|files|handbook|vault:<id>|connection:<id>|location:<id>
+///     -FerrySheet add-connection|add-folder|create-vault|add-vault|places|drive-setup|restore|unlock:<id>|vault:<id>
+///     -FerrySettings backup|restore-left|places|vaults|security|appearance|files|handbook|vault:<id>|connection:<id>|location:<id>
 struct SetupLaunch: Sendable, Equatable {
     enum Welcome: String, Sendable {
         case automatic
@@ -702,6 +719,8 @@ struct SetupLaunch: Sendable, Equatable {
         let id = parts.count > 1 ? Int64(parts[1]) : nil
         switch parts.first.map(String.init) {
         case "places": return .places
+        case "backup": return .backup
+        case "restore-left": return .restoreLeft
         case "quicksync": return .quickSync
         case "git": return .git
         case "vaults": return .vaults
@@ -729,6 +748,7 @@ struct SetupLaunch: Sendable, Equatable {
         case "add-vault": return .addVault(locationId: id)
         case "places": return .places
         case "drive-setup": return .driveSetup
+        case "restore": return .restore(file: nil)
         case "unlock": return id.map { .unlock(vaultId: $0) }
         case "vault": return id.map { .vault(vaultId: $0) }
         default: return nil

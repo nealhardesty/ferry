@@ -798,7 +798,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
             migrate::backup_path(&path, 8),
             migrate::backup_path(&path, 9),
             migrate::backup_path(&path, 10),
-            migrate::backup_path(&path, 11)
+            migrate::backup_path(&path, 11),
+            migrate::backup_path(&path, 12)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -975,7 +976,8 @@ fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
             migrate::backup_path(&path, 8),
             migrate::backup_path(&path, 9),
             migrate::backup_path(&path, 10),
-            migrate::backup_path(&path, 11)
+            migrate::backup_path(&path, 11),
+            migrate::backup_path(&path, 12)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -1048,7 +1050,8 @@ fn a_schema_8_file_opens_as_schema_9_with_everything_it_held() {
         .unwrap();
         (
             crate::AccountId(1),
-            db.location(crate::LocationId(2)).unwrap().name.clone(),
+            // Not `Db::location`, which reads columns of later schemas.
+            "Target".to_owned(),
         )
     };
     assert!(!columns(&path, "repo").contains("user_name"));
@@ -1059,7 +1062,8 @@ fn a_schema_8_file_opens_as_schema_9_with_everything_it_held() {
         [
             migrate::backup_path(&path, 9),
             migrate::backup_path(&path, 10),
-            migrate::backup_path(&path, 11)
+            migrate::backup_path(&path, 11),
+            migrate::backup_path(&path, 12)
         ]
     );
     // Migration 10 (SPEC §22.10): a document in a location of before.

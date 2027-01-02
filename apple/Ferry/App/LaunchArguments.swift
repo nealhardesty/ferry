@@ -106,7 +106,9 @@ enum LaunchArguments {
                 else { continue }
                 for child in children { try? fileManager.removeItem(at: child) }
             }
-            UserDefaults.standard.removeObject(forKey: "FerryWelcomeDone")
+            for key in ["FerryWelcomeDone", "FerryBackupPlace", "FerryBackupLacks", "FerryRestoreLeft"] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
         }
     }
 #endif

@@ -66,7 +66,7 @@ struct ShareSheet: View {
 }
 
 /// The system's share sheet.
-private struct ActivityView: UIViewControllerRepresentable {
+struct ActivityView: UIViewControllerRepresentable {
     let items: [URL]
     let done: () -> Void
 

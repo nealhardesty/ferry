@@ -207,6 +207,17 @@ struct SyncDetailView: View {
     @ViewBuilder
     private func statusActions(_ sync: SyncOverview, _ status: SyncStatus) -> some View {
         switch status {
+        case _ where syncs.unpickedFolder(of: sync) != nil && status != .syncing:
+            if let folder = syncs.unpickedFolder(of: sync) {
+                Text(
+                    "“\(folder.name)” came from a backup and was not chosen on this device yet. Choose it, and the sync can run."
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("syncdetail.unpicked")
+                ChooseFolderButton(locationId: folder.id, identifier: "syncdetail.choose-folder") {
+                    Task { await syncs.refresh() }
+                }
+            }
         case .syncing:
             if syncs.canCancel(syncId) {
                 Button("Stop", role: .destructive) { syncs.cancel(syncId) }

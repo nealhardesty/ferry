@@ -47,7 +47,7 @@ enum HandbookTopic: String, CaseIterable, Identifiable, Sendable {
         case .icloud: "icloud"
         case .sharing: "wifi"
         case .git: "arrow.triangle.branch"
-        case .moving: "qrcode"
+        case .moving: "externaldrive.badge.timemachine"
         case .appLock: "faceid"
         case .troubles: "lifepreserver"
         }

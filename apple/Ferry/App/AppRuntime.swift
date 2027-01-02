@@ -47,7 +47,13 @@ final class AppRuntime {
         wakeLog = stoodIn ? BackgroundRunLog(file: nil) : .shared
         wakeParts = WakeSession.Parts(
             core: core, scheduler: scheduler, notifier: notifier, log: wakeLog,
-            fileShares: { await ShareInboxFiler.fileDecided(core: core) })
+            fileShares: { await ShareInboxFiler.fileDecided(core: core) },
+            backUp: {
+                // Over the stand-in core nothing wakes Ferry.
+                guard !stoodIn else { return false }
+                return await BackupMaker(core: core, defaults: .standard, icloud: ICloud.account)
+                    .makeIfDue(.background)
+            })
         activities = Self.makeActivities(core: core)
         watchers = FolderWatchers { locationId in
             Task { await core.noteChanged(locationId: locationId) }

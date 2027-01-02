@@ -506,12 +506,6 @@
                 interruptedRuns: 0, interruptedTransfers: 1, prunedRows: 36)
         }
 
-        // MARK: Seams. In a preview they work, so the screens can be seen.
-
-        func exportConfiguration(passphrase: String?) async throws -> URL {
-            throw NotBuilt.error("configuration.export")
-        }
-
         // MARK: What a test finds
 
         static let sampleShares = [
