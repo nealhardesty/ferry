@@ -14,7 +14,7 @@ Ferry notifies you when a sync that ran by itself needs you. A sync you started 
 | A sync could not run, or finished with problems | **Open** |
 | A server or an account needs you to sign in again | **Open** |
 | A sync is waiting for a locked vault | **Unlock** |
-| A git repository needs attention: both sides changed the same files, or it could not sync | **Open** |
+| A git repository needs attention: the same files were changed here and on the server, or it could not sync | **Open** |
 
 Tap a notification, and Ferry opens where you can do something about it.
 

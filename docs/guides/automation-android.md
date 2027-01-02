@@ -79,7 +79,7 @@ adb shell am broadcast -p com.roadwaffle.ferry -a com.roadwaffle.ferry.action.SY
 
 Android lets no app bring another to the front with a broadcast, so Ferry shows a notification, and
 a tap on it leads there. An app that is on the screen itself can start an **activity** with the same
-action and the same extras instead (Tasker: *Send Intent*, target *Activity*). Then Ferry opens at
+action and the same extras instead (Tasker: *Send Intent*, sent to an *Activity*). Then Ferry opens at
 once. For a vault that is Ferry's own question for its password. No request can hold a password, and
 none opens a vault: what you do there is not told to the app that asked.
 
