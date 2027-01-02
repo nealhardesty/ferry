@@ -47,6 +47,7 @@ import com.roadwaffle.ferry.ui.SettingsRoute
 import com.roadwaffle.ferry.ui.SyncListRoute
 import com.roadwaffle.ferry.ui.SyncRoute
 import com.roadwaffle.ferry.ui.SyncsRoute
+import com.roadwaffle.ferry.ui.TransferRoute
 import com.roadwaffle.ferry.ui.TransfersRoute
 import com.roadwaffle.ferry.ui.UnlockVaultRoute
 import com.roadwaffle.ferry.ui.VaultSettingsRoute
@@ -480,6 +481,7 @@ class Shell(
         private fun Any.isTask() =
             this is AddLocationRoute || this is ConnectionFormRoute || this is ConnectionRoute ||
                 this is NewSyncRoute || this is NewVaultRoute || this is UnlockVaultRoute || this is TransfersRoute ||
+                this is TransferRoute ||
                 this is DriveSetupRoute || this is DriveAccountRoute || this is AddRepositoryRoute ||
                 this is GitHubSignInRoute || this is GitSettingsRoute || this is QuickSyncRoute ||
                 this is SecurityRoute || this is PinRoute || this is VaultSettingsRoute ||

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Work with files: transfers, search, paste, names, favorites, destinations (SPEC §9, §16.2, §17). The same words as
+     on iPhone and iPad. -->
+<resources>
+    <!-- Transfers -->
+    <string name="transfers_active">In Progress</string>
+    <string name="transfers_over">Finished</string>
+    <string name="transfers_two">Two transfers run at a time; the rest wait their turn.</string>
+    <string name="transfers_pause">Pause</string>
+    <string name="transfers_resume">Resume</string>
+    <string name="transfers_answer">Answer…</string>
+    <string name="transfers_again">Try the Failed Items Again</string>
+    <string name="transfers_skips">Files already copied in full are skipped.</string>
+    <string name="transfers_remove">Remove from List</string>
+    <string name="transfers_remove_title">Remove this from the list?</string>
+    <string name="transfers_clear_title">Clear what is finished?</string>
+    <string name="transfers_drops">What another app gave Ferry did not get where it was to go. Ferry’s own copy of it is deleted.</string>
+    <string name="transfers_waits">%1$s needs an answer</string>
+    <string name="transfer_to">to %1$s</string>
+    <string name="transfer_counting">Counting</string>
+    <string name="transfer_asking">Needs an answer</string>
+    <string name="transfer_working">Working</string>
+    <string name="transfer_paused">Paused</string>
+    <string name="transfer_cut_off">Interrupted</string>
+    <string name="transfer_done">Done</string>
+    <string name="transfer_problems">Finished with problems</string>
+    <string name="transfer_canceled">Canceled</string>
+    <string name="transfer_comparing">Comparing %1$s</string>
+    <string name="transfer_compared">Compared %1$s</string>
+    <string name="transfer_downloading">Downloading %1$s</string>
+    <string name="transfer_downloaded">Downloaded %1$s</string>
+    <string name="transfer_uploading">Uploading %1$s</string>
+    <string name="transfer_uploaded">Uploaded %1$s</string>
+    <string name="transfer_status">Status</string>
+    <string name="transfer_from">From</string>
+    <string name="transfer_into">To</string>
+    <string name="transfer_count">Files</string>
+    <string name="transfer_ended">Finished</string>
+    <string name="transfer_not_done">Could Not Be Done</string>
+    <plurals name="transfer_more">
+        <item quantity="one">And %1$d more.</item>
+        <item quantity="other">And %1$d more.</item>
+    </plurals>
+    <string name="transfer_forgotten">Ferry was closed since, so the failed items are no longer listed.</string>
+    <string name="transfer_nameless">Ferry was closed since. Names of files in a vault are not kept, so start this again from the folder.</string>
+    <string name="clash_later">Later</string>
+    <!-- Names -->
+    <string name="name_empty">A name is needed.</string>
+    <string name="name_slash">A name cannot contain a slash.</string>
+    <string name="name_dots">That name is reserved.</string>
+    <string name="name_taken">That name is already taken here.</string>
+
+    <!-- Search -->
+    <string name="search_here">This Folder</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_running">Searching…</string>
+    <string name="search_part">Part of this could not be searched.</string>
+    <plurals name="search_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+
+    <!-- Adding -->
+    <string name="paste">Paste</string>
+    <string name="paste_nothing">There is nothing to paste as a file.</string>
+    <string name="pasted_text">Pasted Text.txt</string>
+    <string name="add_from_files">Add from Files…</string>
+    <string name="add_from_photos">Add from Photos…</string>
+
+    <!-- A folder, and what is selected in it -->
+    <string name="select_none">Select None</string>
+    <plurals name="select_damaged">
+        <item quantity="one">A damaged file can only be renamed or deleted.</item>
+        <item quantity="other">Damaged files can only be renamed or deleted.</item>
+    </plurals>
+    <string name="select_shares">A share can only be copied.</string>
+    <string name="select_not_here">What is not on this device cannot be changed from here.</string>
+    <string name="swipe_move">Move</string>
+    <string name="folder_syncing">Syncing now</string>
+    <string name="folder_is_vault">A vault</string>
+
+    <!-- Get Info -->
+    <string name="info_used">Used</string>
+    <string name="info_available">Available</string>
+    <string name="where_device">On this device. Other apps can open it too.</string>
+    <string name="where_card">On a card or drive. Other apps can open it too.</string>
+    <string name="where_hidden">Hidden from other apps. Only Ferry can see it.</string>
+    <string name="where_server">On a server. Nothing of it is on this device unless a sync keeps a copy here.</string>
+    <string name="where_vault">Inside a vault. It is encrypted, and can be read only in Ferry while the vault is unlocked.</string>
+
+    <!-- Looking at a file -->
+    <string name="fetched_of">%1$s of %2$s</string>
+
+    <!-- Home -->
+    <string name="home_recent_folders">Recent Folders</string>
+    <string name="favorite_up">Move Up</string>
+    <string name="favorite_down">Move Down</string>
+
+    <!-- Where something goes -->
+    <string name="destination_itself">A folder cannot go into itself.</string>
+    <string name="destination_same">It is in this folder already.</string>
+
+    <!-- Shared to Ferry -->
+    <plurals name="share_in_saving">
+        <item quantity="one">Saving %1$d shared item to %2$s.</item>
+        <item quantity="other">Saving %1$d shared items to %2$s.</item>
+    </plurals>
+    <plurals name="share_in_waits">
+        <item quantity="one">%1$d shared item</item>
+        <item quantity="other">%1$d shared items</item>
+    </plurals>
+    <string name="share_in_waits_body">Choose where it goes</string>
+    <string name="share_in_coming">Copying what was shared</string>
+    <string name="share_in_keep">Keep this for later?</string>
+    <string name="share_in_keep_body">It is kept on this device until you choose where it goes. Discard removes only the copy Ferry was given. The original, in the app it came from, is not touched.</string>
+    <string name="share_in_later">Later</string>
+    <string name="share_in_discard">Discard</string>
+</resources>

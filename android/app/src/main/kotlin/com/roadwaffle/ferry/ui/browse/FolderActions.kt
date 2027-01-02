@@ -8,7 +8,6 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,10 +21,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
-import com.roadwaffle.ferry.runtime.Inbox
 import com.roadwaffle.ferry.runtime.Selection
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
@@ -33,9 +30,10 @@ import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.drive.deleteWords
 import com.roadwaffle.ferry.ui.drive.driveOf
 import com.roadwaffle.ferry.ui.drive.openedInDrive
-import com.roadwaffle.ferry.ui.transfers.ChooseDestination
+import com.roadwaffle.ferry.ui.viewers.FetchProgress
+import com.roadwaffle.ferry.ui.viewers.Fetched
 import com.roadwaffle.ferry.ui.viewers.Viewer
-import com.roadwaffle.ferry.ui.wide.Card
+import com.roadwaffle.ferry.ui.viewers.fetch
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.isCancelled
@@ -43,7 +41,6 @@ import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
 import com.roadwaffle.ferry.words.problemFor
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.BrowseItem
@@ -67,13 +64,14 @@ fun rememberFetch(
     val scope = rememberCoroutineScope()
     var work by remember { mutableStateOf<Job?>(null) }
     var name by remember { mutableStateOf("") }
+    var fetched by remember { mutableStateOf<Fetched?>(null) }
     var problem by remember { mutableStateOf<Problem?>(null) }
     if (work != null) {
         AlertDialog(
             onDismissRequest = {},
             confirmButton = { TextButton({ work?.cancel() }) { Text(stringResource(R.string.stop)) } },
             title = { Text(stringResource(R.string.folder_opening, name)) },
-            text = { LinearProgressIndicator() },
+            text = { FetchProgress(fetched) },
         )
     }
     ProblemDialog(problem, { problem = null })
@@ -86,13 +84,8 @@ fun rememberFetch(
                             places.map { (locationId, path) ->
                                 name = lastName(path)
                                 if (archive != null) return@map File(ferry.core.openArchiveEntry(archive, path))
-                                val job = ferry.core.openFile(locationId, path)
-                                try {
-                                    File(job.wait().localPath)
-                                } catch (stopped: CancellationException) {
-                                    job.cancel()
-                                    throw stopped
-                                }
+                                fetched = null
+                                ferry.fetch(locationId, path) { fetched = it }
                             }
                         if (archive ==
                             null
@@ -220,42 +213,8 @@ fun DeleteDialog(
         destructive = true,
         onDismiss = onDismiss,
     ) {
-        quietly { ferry.transfers.delete(what) }
-        onDone()
+        if (ferry.transfers.delete(what)) onDone()
     }
-}
-
-/** Asks where files go when another app shared them, then brings them in. */
-@Composable
-fun SharedToFerry(ferry: Ferry) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val given by Inbox.pending.collectAsStateWithLifecycle()
-    var problem by remember { mutableStateOf<Problem?>(null) }
-    if (given.isNotEmpty()) {
-        val count = given.size
-        Card(shown = true, onDismiss = { Inbox.pending.value = emptyList() }) {
-            ChooseDestination(
-                ferry,
-                title = pluralStringResource(R.plurals.share_in_title, count, count),
-                confirm = stringResource(R.string.share_in_here),
-                onCancel = { Inbox.pending.value = emptyList() },
-            ) { location, folder ->
-                // Kept here: [given] is empty as soon as the inbox is.
-                val shared = given
-                Inbox.pending.value = emptyList()
-                scope.launch {
-                    try {
-                        val files = Inbox.take(context, shared)
-                        ferry.transfers.bringIn(files, location, folder)
-                    } catch (error: Exception) {
-                        if (!error.isCancelled()) problem = error.problem()
-                    }
-                }
-            }
-        }
-    }
-    ProblemDialog(problem, { problem = null })
 }
 
 private fun type(path: String) =

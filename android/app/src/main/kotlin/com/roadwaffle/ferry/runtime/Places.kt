@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Environment
 import android.telephony.TelephonyManager
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.words.parentPath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -160,6 +161,18 @@ data class PlacesState(
         val folder = location.folder
         return if (folder.isEmpty()) parent else "$parent › $folder"
     }
+
+    /** A folder with the place it is in: "NAS › Photos/2026". */
+    fun describe(
+        id: Long,
+        path: String,
+    ): String = if (path.isEmpty()) name(id) else "${name(id)} › $path"
+
+    /** Where a folder is, for the line under its name: "NAS › Photos". */
+    fun above(
+        id: Long,
+        path: String,
+    ): String = describe(id, parentPath(path))
 
     /** S3 has no folders of its own: one is there once something is in it (SPEC §8). */
     fun keepsEmptyFolders(id: Long): Boolean =

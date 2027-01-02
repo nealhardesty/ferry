@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.ui.viewers
 
+import android.animation.ValueAnimator
 import android.graphics.ImageDecoder
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +70,16 @@ fun ImageViewer(
     var at by remember { mutableStateOf(Offset.Zero) }
     var space by remember { mutableStateOf(IntSize.Zero) }
 
+    val chrome = file.chrome
+    val animated = drawable as? Animatable
+    // It lies still for whoever has turned animations off, until they ask for it.
+    LaunchedEffect(chrome, animated) {
+        if (chrome != null) chrome.moves = animated?.let { ValueAnimator.areAnimatorsEnabled() }
+    }
+    DisposableEffect(chrome) { onDispose { chrome?.moves = null } }
+    val moves = chrome?.moves ?: (file.slides != null && ValueAnimator.areAnimatorsEnabled())
+    LaunchedEffect(animated, moves) { if (moves) animated?.start() else animated?.stop() }
+
     fun move(
         zoom: Float,
         by: Offset,
@@ -78,6 +90,12 @@ fun ImageViewer(
         val y = space.height * (scale - 1) / 2
         at = Offset((at.x + by.x).coerceIn(-x, x), (at.y + by.y).coerceIn(-y, y))
     }
+
+    /** Larger round a point, which stays where the finger is. */
+    fun enlarge(point: Offset) {
+        val middle = Offset(space.width / 2f, space.height / 2f)
+        move(DOUBLE, (middle - point) * (DOUBLE - 1))
+    }
     val moving = rememberTransformableState { _, zoom, pan, _ -> move(zoom, pan) }
     val name = lastName(file.path)
     Box(
@@ -85,15 +103,7 @@ fun ImageViewer(
             .clipToBounds()
             .onSizeChanged { space = it }
             .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = {
-                    if (scale >
-                        1f
-                    ) {
-                        move(0f, Offset.Zero)
-                    } else {
-                        move(DOUBLE, Offset.Zero)
-                    }
-                })
+                detectTapGestures(onDoubleTap = { if (scale > 1f) move(0f, Offset.Zero) else enlarge(it) })
             }.transformable(moving, canPan = { by ->
                 // As it is, or at its edge, a finger that goes sideways goes on to the next file.
                 val edge = space.width * (scale - 1) / 2
@@ -115,7 +125,6 @@ fun ImageViewer(
         ) { view ->
             if (view.drawable !== drawable) {
                 view.setImageDrawable(drawable)
-                (drawable as? Animatable)?.start()
             }
         }
     }
@@ -124,12 +133,10 @@ fun ImageViewer(
 /** The file where it can be read by its path: fetched first when it is somewhere else. */
 suspend fun Viewed.fetch(): File {
     if (archive != null) return File(ferry.core.openArchiveEntry(archive, path))
-    val job = ferry.core.openFile(locationId, path)
     return try {
-        File(job.wait().localPath)
-    } catch (stopped: kotlinx.coroutines.CancellationException) {
-        job.cancel()
-        throw stopped
+        ferry.fetch(locationId, path) { fetching?.put(path, it) }
+    } finally {
+        fetching?.remove(path)
     }
 }
 

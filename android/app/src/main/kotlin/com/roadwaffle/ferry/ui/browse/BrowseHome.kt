@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,6 +32,7 @@ import com.roadwaffle.ferry.runtime.VolumePath
 import com.roadwaffle.ferry.runtime.startAgain
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.DriveAccountRoute
+import com.roadwaffle.ferry.ui.TransfersRoute
 import com.roadwaffle.ferry.ui.VaultSettingsRoute
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.Drawing
@@ -48,6 +50,7 @@ import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.drive.driveOf
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import com.roadwaffle.ferry.ui.places.RemovalDialog
+import com.roadwaffle.ferry.ui.transfers.TransfersButton
 import com.roadwaffle.ferry.ui.vaults.settings
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
@@ -56,7 +59,6 @@ import com.roadwaffle.ferry.ui.wide.PanesButton
 import com.roadwaffle.ferry.ui.wide.Place
 import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.Problem
-import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
@@ -83,32 +85,29 @@ fun BrowseHome(
                 title = { Text(stringResource(R.string.nav_browse)) },
                 navigationIcon = { BarButtons(onBack = null) },
                 actions = {
-                    PanesButton(LocalShell.current)
+                    val shell = LocalShell.current
+                    TransfersButton(ferry) { shell.task.navigate(TransfersRoute) }
+                    PanesButton(shell)
                     SymbolButton(R.drawable.ic_add, R.string.home_add_location, onClick = onAdd)
                 },
             )
         },
     ) { padding ->
         if (!places.loaded) return@Scaffold Waiting(Modifier.padding(padding))
-        LazyColumn(Modifier.padding(padding).testTag("browse")) {
+        val recent by rememberRecentFolders(ferry, places)
+        val list = rememberLazyListState()
+        LazyColumn(Modifier.padding(padding).takesPlaceDrops(list, places, recent, onOpen).testTag("browse"), list) {
+            item(key = "waits") { WaitingForPlace() }
             item { SectionTitle(R.string.home_favorites) }
             if (places.favourites.isEmpty()) item { Note(stringResource(R.string.home_favorites_none)) }
             items(places.favourites, key = { "favorite-${it.id}" }) { favorite ->
-                var menu by remember { mutableStateOf(false) }
-                Row(
-                    title = favorite.name,
-                    icon = if (favorite.isFolder) R.drawable.ic_folder else symbolOf(favorite.path),
-                    detail = places.name(favorite.locationId),
-                    onLongClick = if (favorite.isFolder) null else ({ menu = true }),
-                    onClick = {
-                        if (favorite.isFolder) {
-                            onOpen(favorite.locationId, favorite.path)
-                        } else {
-                            open(favorite.locationId, favorite.path)
-                        }
-                    },
-                )
-                ShowInFolder(menu, { menu = false }) { onOpen(favorite.locationId, parentPath(favorite.path)) }
+                FavoriteRow(ferry, places, favorite, Modifier.animateItem(), onOpen) {
+                    if (favorite.isFolder) {
+                        onOpen(favorite.locationId, favorite.path)
+                    } else {
+                        open(favorite.locationId, favorite.path)
+                    }
+                }
             }
             item { SectionTitle(R.string.home_locations) }
             if (!places.storageAllowed) {
@@ -122,11 +121,11 @@ fun BrowseHome(
                     )
                 }
             }
-            items(places.listed, key = { it.id }) { location ->
+            items(places.listed, key = { "location-${it.id}" }) { location ->
                 val vault = places.vaults.firstOrNull { it.vault.locationId == location.id }
                 LocationRow(ferry, places, location, vault) { onOpen(location.id, "") }
             }
-            items(places.closed, key = { it.id }) { drive ->
+            items(places.closed, key = { "closed-${it.id}" }) { drive ->
                 val context = LocalContext.current
                 Row(
                     title = drive.name,
@@ -147,6 +146,7 @@ fun BrowseHome(
                     )
                 }
             }
+            recentFolders(places, recent, onOpen)
         }
     }
 }

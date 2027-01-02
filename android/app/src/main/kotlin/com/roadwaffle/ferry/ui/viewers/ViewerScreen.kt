@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.quietly
+import com.roadwaffle.ferry.ui.browse.InfoSheet
 import com.roadwaffle.ferry.ui.browse.rememberFetch
 import com.roadwaffle.ferry.ui.browse.rememberSlideshow
 import com.roadwaffle.ferry.ui.browse.share
@@ -77,6 +79,7 @@ import com.roadwaffle.ferry.ui.wide.PanesButton
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.lastName
 import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemPlace
 
 /** One file, shown by Ferry, and a swipe to the next one in its folder (SPEC §16.2). */
@@ -107,6 +110,8 @@ fun ViewerScreen(
     val pager = key(all == null) { rememberPagerState(all?.indexOf(at)?.coerceAtLeast(0) ?: 0) { all?.size ?: 0 } }
     var contents by remember { mutableStateOf(false) }
     var looks by remember { mutableStateOf(false) }
+    val small = isSmallWindow()
+    var informs by rememberSaveable { mutableStateOf(false) }
     val slides = rememberSlideshow(ferry)
     ViewerSlideshow(slides, chrome, pager, all.orEmpty(), at)
     // Another file begins with its bars.
@@ -133,7 +138,7 @@ fun ViewerScreen(
             topBar = {
                 if (pdf != null && pdf.finding) {
                     PdfFindBar(pdf)
-                } else if (!chrome.hidden) {
+                } else if (!chrome.hidden && !small) {
                     val about =
                         all?.takeIf { it.size > 1 }?.let {
                             // The pages of a document are counted too.
@@ -151,7 +156,14 @@ fun ViewerScreen(
                             if (all != null && isPicture(at) && nextPicture(all, at) != null) {
                                 SlideshowButton(slides, ferry.core) { chrome.hidden = it }
                             }
+                            chrome.moves?.takeIf { !slides.playing }?.let { moves ->
+                                SymbolButton(
+                                    if (moves) R.drawable.ic_pause else R.drawable.ic_play,
+                                    if (moves) R.string.slideshow_pause else R.string.slideshow_play,
+                                ) { chrome.moves = !moves }
+                            }
                             SymbolButton(R.drawable.ic_share, R.string.share) { share(here) }
+                            if (archive == null) SymbolButton(R.drawable.ic_info, R.string.info) { informs = true }
                             SymbolButton(R.drawable.ic_open_in_new, R.string.viewer_other_app) { open(here) }
                             return@Bar
                         }
@@ -183,6 +195,12 @@ fun ViewerScreen(
                                 Entry(R.string.pane_close, R.drawable.ic_close) {
                                     onDone()
                                     shell.close(area)
+                                }
+                            }
+                            if (archive == null) {
+                                Entry(R.string.info, R.drawable.ic_info) {
+                                    onDone()
+                                    informs = true
                                 }
                             }
                             Entry(R.string.share, R.drawable.ic_share) {
@@ -220,6 +238,12 @@ fun ViewerScreen(
                 ) { open(listOf(ItemPlace(locationId, all[page]))) }
             }
         }
+        chrome.fetching[at]?.let { fetched ->
+            Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+                FetchingHere(fetched, Modifier.navigationBarsPadding())
+            }
+        }
+        if (informs) FileInfo(ferry, locationId, at) { informs = false }
         if (contents && pdf != null) {
             // The pane is there already: a chapter does not open one.
             PdfContents(pdf, pdf.opener(shell, area).takeIf { shell.two }) { contents = false }
@@ -235,6 +259,21 @@ fun ViewerScreen(
 }
 
 private val LOW = 480.dp
+
+/** Get Info, for the file that is looked at. */
+@Composable
+private fun FileInfo(
+    ferry: Ferry,
+    locationId: Long,
+    path: String,
+    onDismiss: () -> Unit,
+) {
+    val item by produceState<BrowseItem?>(null, path) {
+        quietly { value = ferry.itemAt(locationId, path) }
+        if (value == null) onDismiss()
+    }
+    item?.let { InfoSheet(ferry, it, onDismiss) }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -347,10 +386,16 @@ internal fun Page(
 
         else -> {
             viewer.content(
-                Viewed(ferry, locationId, path, archive, chrome.takeIf { rests }, slides.takeIf { rests }, onOther) {
-                    problem =
-                        it
-                },
+                Viewed(
+                    ferry,
+                    locationId,
+                    path,
+                    archive,
+                    chrome.takeIf { rests },
+                    slides.takeIf { rests },
+                    chrome.fetching,
+                    onOther,
+                ) { problem = it },
                 space,
             )
         }

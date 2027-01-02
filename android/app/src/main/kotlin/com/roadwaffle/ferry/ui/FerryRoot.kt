@@ -113,6 +113,7 @@ import com.roadwaffle.ferry.ui.syncs.SyncScreen
 import com.roadwaffle.ferry.ui.syncs.SyncsScreen
 import com.roadwaffle.ferry.ui.syncs.TrashScreen
 import com.roadwaffle.ferry.ui.transfers.TransferQuestions
+import com.roadwaffle.ferry.ui.transfers.TransferScreen
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
@@ -228,6 +229,10 @@ import uniffi.ferry_ffi.ItemPlace
 
 @Serializable data object TransfersRoute
 
+@Serializable data class TransferRoute(
+    val id: Long,
+)
+
 @Serializable data object NewVaultRoute
 
 @Serializable data class ViewerRoute(
@@ -266,6 +271,7 @@ internal fun viewing(
 @Serializable data class SearchRoute(
     val locationId: Long,
     val path: String,
+    val showHidden: Boolean = false,
 )
 
 /** One of the lists that hang from a sync. */
@@ -447,10 +453,11 @@ private fun Main(
     val shown = current ?: if (shell.two) shell.tabOf(entry) else null
     val tabs: (@Composable () -> Unit)? =
         if (shown == null) {
-            // Deep in a folder there is no bar. What could not be copied is said there all the same.
+            // Deep in a folder there is no bar. What is copied, and what could not be, is said there all the same.
             val copies by ferry.transfers.state.collectAsStateWithLifecycle()
             val seen by ferry.transfers.seen.collectAsStateWithLifecycle()
-            if (copies.active.isEmpty() && copies.failedSince(seen).isNotEmpty() && entry.isFolder()) {
+            val showing by ferry.transfers.showing.collectAsStateWithLifecycle()
+            if ((showing || copies.failedSince(seen).isNotEmpty()) && entry.isFolder()) {
                 {
                     Box(Modifier.navigationBarsPadding()) {
                         TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
@@ -564,7 +571,7 @@ private fun NavGraphBuilder.screens(
             onBack = back,
             onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
             onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
-            onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
+            onSearch = { hidden -> nav.navigate(SearchRoute(route.locationId, route.path, hidden)) },
             onView = { location, path -> nav.navigate(viewing(location, path)) },
             onUnlock = { then -> nav.navigate(UnlockVaultRoute(route.locationId, route.path, then)) },
             onSyncScreen = { nav.navigate(SyncRoute(it)) },
@@ -758,13 +765,17 @@ private fun NavGraphBuilder.screens(
             }
         }
     }
-    composable<TransfersRoute> { TransfersScreen(ferry, back) }
+    composable<TransfersRoute> { TransfersScreen(ferry, back) { nav.navigate(TransferRoute(it)) } }
+    composable<TransferRoute> { entry ->
+        TransferScreen(ferry, entry.toRoute<TransferRoute>().id) { nav.close(entry) }
+    }
     composable<SearchRoute> { entry ->
         val route = entry.toRoute<SearchRoute>()
         SearchScreen(
             ferry,
             route.locationId,
             route.path,
+            route.showHidden,
             back,
             onFolder = { nav.navigate(FolderRoute(route.locationId, it)) },
             onView = { location, path -> nav.navigate(viewing(location, path)) },

@@ -247,6 +247,7 @@ internal fun TreeRow(
             val detail = if (columns) marks else itemDetail(context, item)
             listOfNotNull(shown.words(), detail).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Small(it) }
         }
+        ItemSigns(shown)
         if (columns) Values(shown)
         if (shown.ticked != null) {
             Box(Modifier.size(BUTTON), Alignment.Center) { Checkbox(shown.ticked, onCheckedChange = null) }
@@ -258,8 +259,6 @@ internal fun TreeRow(
         }
     }
 }
-
-private const val PALE = 0.55f
 
 @Composable
 private fun Turn(

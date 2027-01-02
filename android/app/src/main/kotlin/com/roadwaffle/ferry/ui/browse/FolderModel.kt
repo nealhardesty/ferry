@@ -308,14 +308,12 @@ class FolderModel(
             load(BrowseMode.CACHE_ONLY)
         }
 
-    fun newFolder(
-        name: String,
-        onMade: (String) -> Unit = {},
-    ) = attempt {
+    /** Makes a folder in this one. What it throws is for whoever asked for the name to say. */
+    suspend fun newFolder(name: String): String {
         val made = childPath(path, name)
         core.createFolder(locationId, made)
         named += locationId to made
-        onMade(made)
+        return made
     }
 
     /** An empty file, ready to be filled by an app that can. */
@@ -325,10 +323,22 @@ class FolderModel(
             load(BrowseMode.CACHE_THEN_REFRESH)
         }
 
-    fun rename(
+    suspend fun rename(
         item: BrowseItem,
         name: String,
-    ) = attempt { core.rename(locationId, item.path, childPath(parentPath(item.path), name)) }
+    ) {
+        core.rename(item.locationId, item.path, childPath(parentPath(item.path), name))
+    }
+
+    /** The names beside an item, as far as they are known here. */
+    fun namesBeside(item: BrowseItem): Set<String> =
+        if (parentPath(item.path) == path) names() - item.name else emptySet()
+
+    /** The names in this folder that are listed. */
+    fun names(): Set<String> =
+        state.value.items
+            .map { it.name }
+            .toSet()
 
     /** Leaves a folder or a file out of a sync; its copies stay (SPEC §6.15). */
     fun dontSync(
@@ -370,6 +380,10 @@ class FolderModel(
         if (on) core.addFavourite(locationId, item.path) else core.removeFavourite(locationId, item.path)
         loadAround(item, BrowseMode.CACHE_ONLY)
     }
+
+    /** This folder itself. */
+    fun setFavoriteHere(on: Boolean) =
+        attempt { if (on) core.addFavourite(locationId, path) else core.removeFavourite(locationId, path) }
 
     /** Does what this folder was asked for, and says it here when it cannot be begun. */
     fun trying(work: suspend () -> Unit) = attempt { work() }

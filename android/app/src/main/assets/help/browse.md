@@ -6,16 +6,18 @@
 
 Tap a folder to open it. The line under the title is the path: tap a part of it to go there, and long-press it to copy the path.
 
-Long-press an item, or tap the button at the end of its row, for its menu.
+Long-press an item, or tap the button at the end of its row, for its menu. In a list, swipe a row to the left for **Move** and **Delete**, and to the right for **Rename**.
 
 - **Copy To…** and **Move To…** ask for a folder anywhere, on the phone or on a server.
 - **Duplicate**, **Rename**, **Compress** and **Extract** work where the item is.
 - **Share** hands a file to another app.
 - **Get Info** says how large it is, when it changed, where it is, and how it is synced.
-- **Add to Favorites** lists it at the top of Browse.
+- **Add to Favorites** lists it at the top of Browse. There, its menu has **Move Up**, **Move Down** and **Remove from Favorites**.
 - **Select** begins with this item. Tap others to add them, and then copy, move, share or delete them together.
 
-The menu at the top of the folder has **Add Files**, which brings files in from other apps, and new files and folders. **Search** finds files and folders by name, here and in every folder below.
+The menu at the top of the folder has **Add from Files…** and **Add from Photos…**, which bring files in from other apps, and new files. **Paste** is there while files, a picture or text are on the clipboard. The same menu adds the folder itself to Favorites.
+
+**Search** finds files and folders by name, here and in every folder below. Choose **This Folder** or the whole location. Long-press what it finds for its menu, with **Show in Folder**.
 
 > **Caution:** **Delete** cannot be undone. Only Google Drive has a trash of its own, and only a sync keeps what it removes.
 
@@ -32,9 +34,11 @@ A zip opens like a folder that is read-only. **Extract All** takes everything ou
 
 ## Copies and moves
 
-A line at the foot of the screen shows what is being copied. Tap it for **Copies and Moves**, where each one can be stopped. One that was cut off has **Continue**, and goes on from where it stopped.
+A line at the foot of the screen shows what is being copied. Tap it for **Transfers**, which is in every folder's menu too. Each one can be paused, resumed or canceled there. One that was cut off has **Resume**, and goes on from where it stopped.
 
-If a name is already taken, Ferry asks: **Keep Both**, **Replace** or **Skip**. **Do the same for the rest** answers for all.
+Tap a transfer for its details. They list each file that could not be copied and say why, and **Try the Failed Items Again** does only those.
+
+If a name is already taken, Ferry asks: **Keep Both**, **Replace** or **Skip**. **Do the same for the rest** answers for all. With **Later** the transfer waits, and **Answer…** in Transfers asks again.
 
 On mobile data Ferry asks before a large copy. **Files and Transfers** in Settings has the size, and how many files go at once.
 
@@ -62,6 +66,7 @@ On a tablet, or an open foldable, one sidebar takes the place of the tabs. It ha
 | Ctrl Alt 1, 2, 3 | Browse, Syncs, Recents |
 | Ctrl F | Search |
 | Ctrl Shift N | New folder |
+| Ctrl V | Paste |
 | Ctrl R | Sync now |
 | Ctrl Alt P | One pane or two |
 | Ctrl Alt O | Use the other pane |
@@ -74,7 +79,7 @@ Hold the Meta key and press the slash to see this list at any time.
 ## Save to Ferry from another app
 
 1. In the other app, choose its share button, then Ferry.
-2. Ferry opens. Go to the folder you want, on the phone, on a server or in an open vault.
+2. Ferry opens in the folder you saved to last. Go to the one you want, on the phone, on a server or in an open vault.
 3. Choose **Save Here**.
 
-Shared text becomes a `.txt` file, and a link becomes a `.webloc` file, which a Mac and an iPhone open. If you go back instead, nothing is kept.
+Shared text becomes a `.txt` file, and a link becomes a `.webloc` file, which a Mac and an iPhone open. If you go back instead, Ferry asks whether to keep it for **Later** or to **Discard** it. What is kept is at the top of Browse.

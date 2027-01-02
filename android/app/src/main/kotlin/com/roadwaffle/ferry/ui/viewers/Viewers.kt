@@ -3,6 +3,7 @@ package com.roadwaffle.ferry.ui.viewers
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,6 +23,8 @@ data class Viewed(
     val chrome: ViewerChrome? = null,
     /** The slideshow it is shown in, for the file that is on screen. */
     val slides: Slides? = null,
+    /** Where it says how far it has come. */
+    val fetching: MutableMap<String, Fetched>? = null,
     val onOther: () -> Unit = {},
     val onProblem: (Problem) -> Unit,
 )
@@ -30,6 +33,12 @@ data class Viewed(
 @Stable
 class ViewerChrome {
     var hidden by mutableStateOf(false)
+
+    /** How far each file has come that is being fetched, by its path: the one beside this is made ready too. */
+    val fetching = mutableStateMapOf<String, Fetched>()
+
+    /** Whether the moving picture on screen moves; `null` when nothing there does. */
+    var moves by mutableStateOf<Boolean?>(null)
     internal var pdf by mutableStateOf<PdfReader?>(null)
 }
 

@@ -72,9 +72,10 @@ internal fun isWelcome(ferry: Ferry): Boolean {
     val due by ferry.welcome.due.collectAsStateWithLifecycle()
     val goes by Destination.pending.collectAsStateWithLifecycle()
     val shared by Inbox.pending.collectAsStateWithLifecycle()
+    val coming by Inbox.coming.collectAsStateWithLifecycle()
     val client by DriveClientInbox.pending.collectAsStateWithLifecycle()
     var passed by rememberSaveable { mutableStateOf(false) }
-    val busy = goes != null || shared.isNotEmpty() || client != null
+    val busy = goes != null || shared.isNotEmpty() || coming > 0 || client != null
     LaunchedEffect(busy) { if (busy) passed = true }
     return due && !busy && !passed
 }

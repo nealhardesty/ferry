@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
@@ -53,6 +54,7 @@ import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.ItemMark
 import uniffi.ferry_ffi.SelectionSize
+import uniffi.ferry_ffi.StorageUsage
 
 /** Get Info (SPEC §17.1): size, date, kind, how it is synced, the full path with copy, a checksum on request. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,6 +103,7 @@ internal fun InfoSheet(
                 Fact(R.string.info_size, item.size?.let { bytes(context, it) } ?: "—")
             }
         }
+        if (item.isShare) Room(ferry, item)
         item.modifiedMs?.takeIf { it > 0 }?.let {
             val how = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME
             Fact(R.string.info_modified, DateUtils.formatDateTime(context, it, how))
@@ -115,9 +118,43 @@ internal fun InfoSheet(
             val words = if (mark == ItemMark.SYNCED) R.string.info_synced else mark.words()
             words?.let { Fact(R.string.info_sync, stringResource(it)) }
         }
+        Note(whereWords(ferry, places, item))
         Path(if (item.path.isEmpty()) place else "$place/${item.path}")
         if (item.kind == ItemKind.FILE && item.isReadable) Checksum(ferry, item)
     }
+}
+
+/** How full a share is, when its server says. */
+@Composable
+private fun Room(
+    ferry: Ferry,
+    item: BrowseItem,
+) {
+    val context = LocalContext.current
+    val room by produceState<StorageUsage?>(null, item.path) {
+        quietly { value = ferry.core.locationUsageAt(item.locationId, item.path) }
+    }
+    room?.used?.let { Fact(R.string.info_used, bytes(context, it)) }
+    room?.available?.let { Fact(R.string.info_available, bytes(context, it)) }
+}
+
+/** Who else can see it, in a sentence. */
+@Composable
+private fun whereWords(
+    ferry: Ferry,
+    places: PlacesState,
+    item: BrowseItem,
+): String {
+    val location = places.location(item.locationId)
+    return stringResource(
+        when {
+            location == null || !places.mayRemember(item.locationId) -> R.string.where_vault
+            location.connectionId != null -> R.string.where_server
+            ferry.places.isHiddenFromOthers(location) -> R.string.where_hidden
+            places.isOnCard(item.locationId) -> R.string.where_card
+            else -> R.string.where_device
+        },
+    )
 }
 
 /** "PNG image", "Folder": what a thing is, in words. */

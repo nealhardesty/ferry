@@ -247,7 +247,7 @@ private fun LazyListScope.group(
 /** A row that a swipe takes out of the list. A long press says the same in words, and a screen reader does too. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LazyItemScope.Removable(
+internal fun LazyItemScope.Removable(
     @StringRes words: Int,
     onFolder: (() -> Unit)?,
     onRemove: () -> Unit,

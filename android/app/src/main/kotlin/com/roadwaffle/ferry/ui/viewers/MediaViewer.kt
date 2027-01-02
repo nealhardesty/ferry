@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.ui.viewers
 
+import android.graphics.Rect
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
@@ -15,11 +16,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAndroidRect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -107,7 +113,7 @@ fun MediaViewer(
         player.addListener(listener)
         player.setMediaItem(MediaItem.fromUri(address))
         player.prepare()
-        if (slides == null) player.play()
+        // Nothing makes a sound unasked: only a slideshow begins by itself.
         try {
             awaitCancellation()
         } finally {
@@ -136,24 +142,38 @@ fun MediaViewer(
             player.pause()
         }
     }
-    val two = LocalShell.current.two
+    val shell = LocalShell.current
+    val two = shell.two
+    val small = isSmallWindow()
+    val places by file.ferry.places.state
+        .collectAsStateWithLifecycle()
+    val lock by file.ferry.lock.state
+        .collectAsStateWithLifecycle()
+    // Nothing of a vault is shown outside Ferry (SPEC §10.5), nor of a Ferry that locks when it is left.
+    val mayLeave = slides == null && !isSound(file.path) && places.mayRemember(file.locationId) && !lock.enabled
+    var place by remember { mutableStateOf<Rect?>(null) }
+    GoesSmall(player, mayLeave && shell.immersed, place)
     var silent by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(player, silent) { player.volume = if (silent) 0f else 1f }
     Box(modifier) {
         AndroidView(
             factory = { PlayerView(it).apply { setShowNextButton(false) } },
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier.fillMaxSize().onGloballyPositioned {
+                    // In the small window it would only say where the small one is.
+                    if (!small) place = it.boundsInWindow().roundToIntRect().toAndroidRect()
+                },
             onRelease = { it.player = null },
         ) { view ->
             view.setShowPreviousButton(false)
             // While a slideshow plays there is only the film.
-            view.useController = slides == null || !(slides.playing || slides.full)
+            view.useController = !small && (slides == null || !(slides.playing || slides.full))
             // With sound alone there is nothing to see but the controls, so they stay.
             view.controllerShowTimeoutMs = if (isSound(file.path)) 0 else CONTROLS_MS
             view.player = player
         }
         // Two can play at once, and then one of them may have to be quiet.
-        if (two) {
+        if (two && !small) {
             FilledTonalIconButton({ silent = !silent }, Modifier.align(Alignment.TopEnd).padding(8.dp)) {
                 Symbol(
                     if (silent) R.drawable.ic_sound_off else R.drawable.ic_sound_on,

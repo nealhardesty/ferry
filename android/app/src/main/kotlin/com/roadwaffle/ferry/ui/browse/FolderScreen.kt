@@ -1,8 +1,6 @@
 package com.roadwaffle.ferry.ui.browse
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -26,7 +24,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -66,15 +62,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
-import com.roadwaffle.ferry.runtime.Inbox
+import com.roadwaffle.ferry.runtime.Removing
 import com.roadwaffle.ferry.runtime.Selection
-import com.roadwaffle.ferry.runtime.Shared
 import com.roadwaffle.ferry.runtime.carrying
 import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
+import com.roadwaffle.ferry.ui.common.FileNameDialog
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
@@ -83,7 +79,9 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.common.newFolderNaming
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.common.renaming
 import com.roadwaffle.ferry.ui.connections.CheckCertificate
 import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.drive.DriveSignInHere
@@ -93,14 +91,15 @@ import com.roadwaffle.ferry.ui.drive.isDrivePage
 import com.roadwaffle.ferry.ui.drive.withContent
 import com.roadwaffle.ferry.ui.git.RepositoryBar
 import com.roadwaffle.ferry.ui.git.rememberGitHere
+import com.roadwaffle.ferry.ui.places.RemovalDialog
 import com.roadwaffle.ferry.ui.syncs.QuickSyncItems
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
+import com.roadwaffle.ferry.ui.transfers.Placing
 import com.roadwaffle.ferry.ui.vaults.VaultHere
 import com.roadwaffle.ferry.ui.vaults.VaultSigns
 import com.roadwaffle.ferry.ui.viewers.Viewer
-import com.roadwaffle.ferry.ui.wide.AwayFromFold
 import com.roadwaffle.ferry.ui.wide.Card
 import com.roadwaffle.ferry.ui.wide.Carrying
 import com.roadwaffle.ferry.ui.wide.DropPlan
@@ -119,10 +118,9 @@ import com.roadwaffle.ferry.ui.wide.takesDrops
 import com.roadwaffle.ferry.ui.wide.takesFiles
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.lastName
+import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
 import com.roadwaffle.ferry.words.title
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.ItemPlace
@@ -141,7 +139,8 @@ fun FolderScreen(
     onBack: () -> Unit,
     onOpen: (Long, String) -> Unit,
     onSync: (String) -> Unit,
-    onSearch: () -> Unit,
+    /** With whether hidden files are shown. */
+    onSearch: (Boolean) -> Unit,
     onSyncScreen: (Long) -> Unit,
     /** With a folder: that one is synced once the vault is open. */
     onUnlock: (String?) -> Unit,
@@ -171,26 +170,11 @@ fun FolderScreen(
         // It is usually on the way here. A favorite is opened with nothing above it.
         if (!navigator.popBackStack(to, inclusive = false)) navigator.navigate(to)
     }
-    val context = LocalContext.current
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { chosen ->
-            if (chosen.isEmpty()) return@rememberLauncherForActivityResult
-            model.trying {
-                // Gone on with when the person leaves the folder meanwhile: they have chosen.
-                withContext(NonCancellable) {
-                    val files = Inbox.take(context.applicationContext, chosen.map(Shared::Stream))
-                    ferry.transfers.bringIn(files, locationId, path)
-                }
-            }
-        }
-    val addFiles = { picker.launch(arrayOf("*/*")) }
+    val adding = rememberAdding(ferry, model)
     val onlyShares = path.isEmpty() && location != null && places.isShareTop(location)
     // What cannot work here is not offered.
     val takesNew = !onlyShares && state.writable
-    // A damaged file is never read (SPEC §10.4): tapping it says what it is.
-    var damaged by remember { mutableStateOf(false) }
     val opener = rememberFileOpener(ferry, onView)
-    val open = { item: BrowseItem -> if (item.isDamaged) damaged = true else opener(item) }
     val share = rememberSharer(ferry)
     val resources = LocalResources.current
 
@@ -203,6 +187,11 @@ fun FolderScreen(
     var makes by remember { mutableStateOf(false) }
     var newFile by remember { mutableStateOf<NewFile?>(null) }
     var info by remember { mutableStateOf<BrowseItem?>(null) }
+    var renames by remember { mutableStateOf<BrowseItem?>(null) }
+    var removes by remember { mutableStateOf<Removing?>(null) }
+    val swiped = remember { SwipedRow() }
+    // A damaged file is never read (SPEC §10.4): tapping it says what it is and what can be done.
+    val open = { item: BrowseItem -> if (item.isDamaged) info = item else opener(item) }
 
     val shell = LocalShell.current
     val area = LocalArea.current ?: shell.active
@@ -253,6 +242,9 @@ fun FolderScreen(
                 open = { if (inTree) model.tree.open(it.path) else goOn(it.locationId, it.path) },
             )
         }
+
+    LaunchedEffect(list.isScrollInProgress, selected == null) { swiped.key = null }
+    val vaults = remember(places, path) { places.vaultFolders(locationId) }
 
     // What was shown while its card was out says nothing of the card that is in now.
     val isAway = locationId in places.away
@@ -385,6 +377,10 @@ fun FolderScreen(
         onExtract = {
             model.trying { ferry.transfers.extract(ItemPlace(locationId, item.path)) }
         },
+        onRename = { renames = item },
+        favors = places.mayFavor(locationId, item.path),
+        syncing = item.kind == ItemKind.FOLDER && syncs.isRunningOn(places, locationId, item.path),
+        vault = item.kind == ItemKind.FOLDER && item.path in vaults,
     )
 
     @Composable
@@ -412,7 +408,13 @@ fun FolderScreen(
                     items,
                     content,
                     onClose = { selected = null },
-                    onAll = { selected = state.items.map { it.path }.toSet() },
+                    isAll = items.size == state.items.size,
+                    onAll = { all -> selected = if (all) state.items.map { it.path }.toSet() else emptySet() },
+                    one = { dismiss ->
+                        items.singleOrNull()?.takeIf { it.source == null }?.let { item ->
+                            OneItems(shown(item, null), dismiss) { selected = null }
+                        }
+                    },
                     onShare = share,
                     onCompress =
                         {
@@ -437,7 +439,7 @@ fun FolderScreen(
                 navigationIcon = { BackButton(onBack) },
                 actions = {
                     if (isAway) return@TopAppBar
-                    SymbolButton(R.drawable.ic_search, R.string.search, onClick = onSearch)
+                    SymbolButton(R.drawable.ic_search, R.string.search) { onSearch(state.showHidden) }
                     if (takesNew) {
                         SymbolButton(R.drawable.ic_create_new_folder, R.string.folder_new) { makes = true }
                     }
@@ -455,10 +457,7 @@ fun FolderScreen(
                             )
                         }
                         if (takesNew) {
-                            MenuItem(R.string.folder_add_files, R.drawable.ic_add) {
-                                menu = false
-                                addFiles()
-                            }
+                            AddingItems(adding) { menu = false }
                             for (kind in NewFile.entries) {
                                 MenuItem(kind.words, R.drawable.ic_draft) {
                                     menu = false
@@ -483,6 +482,7 @@ fun FolderScreen(
                             menu = false
                             model.refresh()
                         }
+                        PlaceItems(ferry, places, locationId, path, model, { menu = false }) { removes = it }
                         MenuItem(
                             if (shell.two) R.string.pane_one else R.string.pane_two,
                             if (shell.two) R.drawable.ic_splitscreen_one else R.drawable.ic_splitscreen_side,
@@ -629,7 +629,11 @@ fun FolderScreen(
                         line(key = "columns") { if (hasColumns()) TreeColumns() }
                     }
                     selected?.let { picked ->
-                        line(key = "left-out") { LeftOut(places, state.items.filter { it.path in picked }) }
+                        val items = state.items.filter { it.path in picked }
+                        line(key = "left-out") {
+                            LeftOut(places, items)
+                            WhyNot(items)
+                        }
                     }
                     if (isTree) {
                         treeLines(lines, model.tree) { line ->
@@ -663,7 +667,9 @@ fun FolderScreen(
                                     lit,
                                 )
                             } else {
-                                ItemRow(ferry.thumbnails, shown, lit)
+                                SwipeRow(item.path, swiped, renameSwipe(shown), awaySwipe(shown)) {
+                                    ItemRow(ferry.thumbnails, shown, lit)
+                                }
                             }
                         }
                     }
@@ -676,7 +682,7 @@ fun FolderScreen(
                         state.hidden,
                         onlyShares,
                         places.keepsEmptyFolders(locationId),
-                        onAdd = addFiles.takeIf { takesNew },
+                        onAdd = adding.files.takeIf { takesNew },
                         onRetry = model::refresh,
                     )
                 }
@@ -686,7 +692,8 @@ fun FolderScreen(
     BackHandler(selected != null) { selected = null }
     OnKey(Key.COPY_OVER, across != null && selected != null) { carry(ActKind.COPY, ticked(moving = false)) }
     OnKey(Key.MOVE_OVER, across != null && selected != null) { carry(ActKind.MOVE, ticked(moving = true)) }
-    OnKey(Key.SEARCH, work = onSearch)
+    OnKey(Key.SEARCH) { onSearch(state.showHidden) }
+    OnKey(Key.PASTE, takesNew && !isAway) { adding.paste() }
     OnKey(Key.NEW_FOLDER, takesNew) { makes = true }
     for ((key, view) in VIEW_KEYS) {
         OnKey(key, !onlyShares && state.view != null) {
@@ -705,17 +712,6 @@ fun FolderScreen(
     }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
     OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.quick.run(it.sync.sync.id) } }
-    if (damaged) {
-        AlertDialog(
-            onDismissRequest = { damaged = false },
-            confirmButton = { TextButton({ damaged = false }) { Text(stringResource(R.string.ok)) } },
-            title = {
-                AwayFromFold()
-                Text(stringResource(R.string.error_damaged))
-            },
-            text = { Text(stringResource(R.string.error_damaged_advice)) },
-        )
-    }
     acts?.let { act ->
         ActOn(ferry, act, onDismiss = { acts = null }) {
             acts = null
@@ -723,18 +719,19 @@ fun FolderScreen(
         }
     }
     if (makes) {
-        NameDialog(
-            stringResource(R.string.folder_new_title),
-            stringResource(R.string.folder_new),
-            onDismiss = { makes = false },
-            onName = { name ->
-                model.newFolder(name) { made ->
-                    // It would be in no list until something is in it, so it is opened to be filled.
-                    if (!places.keepsEmptyFolders(locationId)) onOpen(locationId, made)
-                }
-            },
-        )
+        FileNameDialog(newFolderNaming(model.names()), { makes = false }) { name ->
+            val made = model.newFolder(name)
+            // It would be in no list until something is in it, so it is opened to be filled.
+            if (!places.keepsEmptyFolders(locationId)) onOpen(locationId, made)
+        }
     }
+    renames?.let { item ->
+        FileNameDialog(renaming(item.name, model.namesBeside(item)), { renames = null }) {
+            model.rename(item, it)
+            selected = null
+        }
+    }
+    RemovalDialog(ferry, removes, { removes = null })
     newFile?.let { kind ->
         val untitled = stringResource(R.string.untitled)
         NameDialog(
@@ -830,13 +827,13 @@ internal fun firstFree(
 /** What is done to a selection. */
 internal enum class ActKind { COPY, MOVE, DELETE }
 
-private data class Act(
+internal data class Act(
     val kind: ActKind,
     val on: Selection,
 )
 
 @Composable
-private fun ActOn(
+internal fun ActOn(
     ferry: Ferry,
     act: Act,
     onDismiss: () -> Unit,
@@ -867,6 +864,8 @@ private fun ActOn(
                 title = stringResource(if (moves) R.string.move_to else R.string.copy_to),
                 confirm = stringResource(if (moves) R.string.move_here else R.string.copy_here),
                 onCancel = onDismiss,
+                start = Place.Folder(act.on.locationId, parentPath(act.on.paths.first())),
+                what = Placing(act.on, moves),
             ) { location, folder ->
                 try {
                     if (moves) {
@@ -923,7 +922,11 @@ private fun SelectionBar(
     /** Those of them that can be copied, moved and shared. */
     content: List<BrowseItem>,
     onClose: () -> Unit,
-    onAll: () -> Unit,
+    isAll: Boolean,
+    /** Ticks all of them, or none. */
+    onAll: (Boolean) -> Unit,
+    /** What can be done with a single thing, when only one is ticked. */
+    one: @Composable (onDismiss: () -> Unit) -> Unit,
     onShare: (List<BrowseItem>) -> Unit,
     onCompress: () -> Unit,
     /** The folder of the other pane, when there is one to copy to. */
@@ -974,10 +977,11 @@ private fun SelectionBar(
         Box {
             SymbolButton(R.drawable.ic_more_vert, R.string.more) { more = true }
             DropdownMenu(more, { more = false }) {
-                MenuItem(R.string.select_all, R.drawable.ic_select_all) {
+                MenuItem(if (isAll) R.string.select_none else R.string.select_all, R.drawable.ic_select_all) {
                     more = false
-                    onAll()
+                    onAll(!isAll)
                 }
+                one { more = false }
                 if (compresses) {
                     MenuItem(R.string.compress, R.drawable.ic_folder_zip) {
                         more = false
