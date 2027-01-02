@@ -254,6 +254,7 @@ fn ssh() -> SshSettings {
         host_key: None,
         folder: None,
         mosh: false,
+        files: None,
     }
 }
 

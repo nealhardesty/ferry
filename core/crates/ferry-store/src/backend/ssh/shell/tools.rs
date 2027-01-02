@@ -332,7 +332,7 @@ pub(super) struct Tools {
 /// The questions, in the order [`Tools::read`] has the answers. None of
 /// them changes anything: nothing is at `/nonexistent`, and `touch -c` makes
 /// nothing.
-pub(super) const QUESTIONS: [&str; 17] = [
+pub(super) const QUESTIONS: [&str; 18] = [
     "f_out stat -c '%f %s %Y %X' /",
     "f_out stat -f '%p %z %m %a' /",
     "f_out ls -lnd --full-time /",
@@ -343,6 +343,7 @@ pub(super) const QUESTIONS: [&str; 17] = [
     "find / /. -prune -print0 2>/dev/null | xargs -0 echo several 2>/dev/null",
     "f_run touch -c -d @86400 /nonexistent/x",
     "f_run touch -c -t 197001020000.00 /nonexistent/x",
+    "f_run mv --no-copy -nT /nonexistent/a /nonexistent/b",
     "f_run mv -nT /nonexistent/a /nonexistent/b",
     "f_run mv -n /nonexistent/a /nonexistent/b",
     "f_run dd if=/dev/null of=/dev/null conv=fsync",
@@ -376,6 +377,7 @@ impl Tools {
             piped,
             by_seconds,
             by_calendar,
+            keep_here,
             keep_exact,
             keep,
             flush,
@@ -432,7 +434,10 @@ impl Tools {
             } else {
                 None
             },
-            move_new: if took(keep_exact) {
+            // GNU's newer one can be told never to copy to another disk.
+            move_new: if took(keep_here) {
+                "--no-copy -nT"
+            } else if took(keep_exact) {
                 "-nT"
             } else if took(keep) {
                 "-n"

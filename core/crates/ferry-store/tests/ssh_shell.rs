@@ -82,7 +82,24 @@ impl Default for Kind {
     }
 }
 
+/// What comes of asking for SFTP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Offer {
+    Refused,
+    /// It says yes, and the program behind it ends at once.
+    Broken,
+    /// It works, and begins in a folder of its own: another place than the
+    /// home folder, as on a NAS.
+    Works,
+}
+
 struct World {
+    sftp: Mutex<Offer>,
+    /// No command is run, and no file server started, from now on.
+    no_commands: AtomicBool,
+    no_program: AtomicBool,
+    /// Where SFTP begins.
+    shown: PathBuf,
     kind: Kind,
     home: PathBuf,
     programs: PathBuf,
@@ -123,6 +140,8 @@ impl Computer {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let (home, programs) = (root.join("home"), root.join("programs"));
+        let shown = root.join("shown");
+        std::fs::create_dir(&shown).unwrap();
         std::fs::create_dir(&home).unwrap();
         std::fs::create_dir(&programs).unwrap();
         let own = |name: &str, text: &str| {
@@ -137,6 +156,10 @@ impl Computer {
             own(name, text);
         }
         let world = Arc::new(World {
+            sftp: Mutex::new(Offer::Refused),
+            no_commands: AtomicBool::new(false),
+            no_program: AtomicBool::new(false),
+            shown,
             kind,
             home,
             programs,
@@ -190,12 +213,15 @@ impl Computer {
         }
     }
 
-    fn server_with(&self, response: Duration) -> SshServer {
-        let config = SshConfig::new("127.0.0.1", "ann", SshCredentials::password(PASSWORD))
+    fn config(&self, response: Duration) -> SshConfig {
+        SshConfig::new("127.0.0.1", "ann", SshCredentials::password(PASSWORD))
             .with_port(self.port)
             .with_host_key(self.key.as_str())
-            .with_timeouts(Duration::from_secs(5), Duration::from_secs(5), response);
-        SshServer::new(config).unwrap()
+            .with_timeouts(Duration::from_secs(5), Duration::from_secs(5), response)
+    }
+
+    fn server_with(&self, response: Duration) -> SshServer {
+        SshServer::new(self.config(response)).unwrap()
     }
 
     fn server(&self) -> SshServer {
@@ -230,94 +256,27 @@ struct Guest {
     idle: BTreeSet<u32>,
 }
 
-impl russh::server::Handler for Guest {
-    type Error = russh::Error;
+/// This machine's own file server.
+fn file_server() -> Option<&'static str> {
+    [
+        "/usr/libexec/sftp-server",
+        "/usr/lib/openssh/sftp-server",
+        "/usr/lib/ssh/sftp-server",
+        "/usr/libexec/openssh/sftp-server",
+    ]
+    .into_iter()
+    .find(|path| Path::new(path).exists())
+}
 
-    async fn auth_password(&mut self, _user: &str, password: &str) -> Result<Auth, Self::Error> {
-        Ok(if password == PASSWORD {
-            Auth::Accept
-        } else {
-            Auth::reject()
-        })
-    }
-
-    async fn channel_open_session(
-        &mut self,
-        channel: Channel<Msg>,
-        reply: ChannelOpenHandle,
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if self.world.open.load(Ordering::SeqCst) >= self.world.kind.channels {
-            reply
-                .reject(russh::ChannelOpenFailure::ResourceShortage)
-                .await;
-            return Ok(());
-        }
-        self.world.open.fetch_add(1, Ordering::SeqCst);
-        self.idle.insert(channel.id().into());
-        reply.accept().await;
-        Ok(())
-    }
-
-    async fn subsystem_request(
+impl Guest {
+    /// Runs a program on a channel.
+    fn start(
         &mut self,
         id: ChannelId,
-        _name: &str,
+        mut program: tokio::process::Command,
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.channel_failure(id)
-    }
-
-    async fn exec_request(
-        &mut self,
-        id: ChannelId,
-        command: &[u8],
-        session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        let command = String::from_utf8(command.to_vec()).unwrap();
-        self.world.commands.lock().unwrap().push(command.clone());
-        session.channel_success(id)?;
-        self.idle.remove(&id.into());
-        let kind = &self.world.kind;
-        let command = if kind.menu {
-            "echo Choose:; exec cat >/dev/null".to_owned()
-        } else if command.contains("sftp-server") && !kind.program {
-            "exit 127".to_owned()
-        } else {
-            command
-        };
-        let path = format!(
-            "{}:{}",
-            self.world.programs.display(),
-            std::env::var("PATH").unwrap()
-        );
-        let mut child = tokio::process::Command::new(kind.login)
-            .args(["-c", &command])
-            .current_dir(&self.world.home)
-            .env("HOME", &self.world.home)
-            // fish makes its own folders, which are not to be in the home.
-            .env(
-                "XDG_CONFIG_HOME",
-                self.world.programs.with_file_name("fish-config"),
-            )
-            .env(
-                "XDG_DATA_HOME",
-                self.world.programs.with_file_name("fish-data"),
-            )
-            .env(
-                "XDG_CACHE_HOME",
-                self.world.programs.with_file_name("fish-cache"),
-            )
-            .env(
-                "XDG_STATE_HOME",
-                self.world.programs.with_file_name("fish-state"),
-            )
-            .env("PATH", path)
-            // What an account may have set, and must not matter.
-            .env("LC_ALL", "de_DE.UTF-8")
-            .env("TZ", "Asia/Tokyo")
-            .env("BLOCKSIZE", "512")
-            .env("TIME_STYLE", "+%H")
+    ) {
+        let mut child = program
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -337,7 +296,7 @@ impl russh::server::Handler for Guest {
         let handle = session.handle();
         let dead = Arc::clone(&self.dead);
         let world = Arc::clone(&self.world);
-        let greeting = kind.greeting;
+        let greeting = self.world.kind.greeting;
         tokio::spawn(async move {
             let hush = || dead.load(Ordering::SeqCst);
             if !greeting.is_empty() {
@@ -380,6 +339,115 @@ impl russh::server::Handler for Guest {
                 let _ = handle.close(id).await;
             }
         });
+    }
+}
+
+impl russh::server::Handler for Guest {
+    type Error = russh::Error;
+
+    async fn auth_password(&mut self, _user: &str, password: &str) -> Result<Auth, Self::Error> {
+        Ok(if password == PASSWORD {
+            Auth::Accept
+        } else {
+            Auth::reject()
+        })
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        channel: Channel<Msg>,
+        reply: ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if self.world.open.load(Ordering::SeqCst) >= self.world.kind.channels {
+            reply
+                .reject(russh::ChannelOpenFailure::ResourceShortage)
+                .await;
+            return Ok(());
+        }
+        self.world.open.fetch_add(1, Ordering::SeqCst);
+        self.idle.insert(channel.id().into());
+        reply.accept().await;
+        Ok(())
+    }
+
+    async fn subsystem_request(
+        &mut self,
+        id: ChannelId,
+        _name: &str,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let offer = *self.world.sftp.lock().unwrap();
+        let program = match offer {
+            Offer::Refused => return session.channel_failure(id),
+            Offer::Broken => "false",
+            Offer::Works => file_server().unwrap(),
+        };
+        session.channel_success(id)?;
+        self.idle.remove(&id.into());
+        let mut command = tokio::process::Command::new(program);
+        command.current_dir(&self.world.shown);
+        self.start(id, command, session);
+        Ok(())
+    }
+
+    async fn exec_request(
+        &mut self,
+        id: ChannelId,
+        command: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let command = String::from_utf8(command.to_vec()).unwrap();
+        self.world.commands.lock().unwrap().push(command.clone());
+        session.channel_success(id)?;
+        self.idle.remove(&id.into());
+        let kind = &self.world.kind;
+        let gone = |flag: &AtomicBool| flag.load(Ordering::SeqCst);
+        let command = if gone(&self.world.no_commands)
+            || command.contains("sftp-server") && gone(&self.world.no_program)
+        {
+            "exit 127".to_owned()
+        } else if kind.menu {
+            "echo Choose:; exec cat >/dev/null".to_owned()
+        } else if command.contains("sftp-server") && !kind.program {
+            "exit 127".to_owned()
+        } else {
+            command
+        };
+        let path = format!(
+            "{}:{}",
+            self.world.programs.display(),
+            std::env::var("PATH").unwrap()
+        );
+        let mut program = tokio::process::Command::new(kind.login);
+        program
+            .args(["-c", &command])
+            .current_dir(&self.world.home)
+            .env("HOME", &self.world.home)
+            // fish makes its own folders, which are not to be in the home.
+            .env(
+                "XDG_CONFIG_HOME",
+                self.world.programs.with_file_name("fish-config"),
+            )
+            .env(
+                "XDG_DATA_HOME",
+                self.world.programs.with_file_name("fish-data"),
+            )
+            .env(
+                "XDG_CACHE_HOME",
+                self.world.programs.with_file_name("fish-cache"),
+            )
+            .env(
+                "XDG_STATE_HOME",
+                self.world.programs.with_file_name("fish-state"),
+            )
+            .env("PATH", path)
+            // What an account may have set, and must not matter.
+            .env("LC_ALL", "de_DE.UTF-8")
+            .env("TZ", "Asia/Tokyo")
+            .env("BLOCKSIZE", "512")
+            .env("TIME_STYLE", "+%H");
+        self.start(id, program, session);
         Ok(())
     }
 
@@ -777,6 +845,312 @@ async fn a_computer_with_a_menu_gives_no_files() {
     server.files_way().await.unwrap_err();
     assert_eq!(server.connects(), 1);
     assert_eq!(computer.world.commands.lock().unwrap().len(), 1);
+}
+
+// ---- another way may be another place -----------------------------------------
+
+/// A computer whose SFTP and whose commands show different folders under
+/// the same path, and both in use.
+async fn two_views() -> Option<Computer> {
+    if file_server().is_none() {
+        eprintln!("SKIPPED: no sftp-server on this machine, so this test proved nothing");
+        return None;
+    }
+    let computer = Computer::start(Kind::default()).await;
+    for (root, mine) in [
+        (&computer.world.shown, "over SFTP"),
+        (&computer.world.home, "over commands"),
+    ] {
+        std::fs::create_dir(root.join("photos")).unwrap();
+        std::fs::write(root.join("photos/both"), mine).unwrap();
+        std::fs::write(root.join("photos").join(mine), mine).unwrap();
+    }
+    Some(computer)
+}
+
+impl Computer {
+    fn offer(&self, offer: Offer) {
+        *self.world.sftp.lock().unwrap() = offer;
+    }
+
+    /// As a new process begins, knowing what was kept, and with what it
+    /// finds going to `kept`.
+    fn knowing(&self, known: Option<FilesWay>, kept: &Arc<Mutex<Vec<FilesWay>>>) -> SshServer {
+        let kept = Arc::clone(kept);
+        let mut config = self
+            .config(Duration::from_secs(20))
+            .on_files_way(move |way| {
+                kept.lock().unwrap().push(way);
+                Ok(())
+            });
+        if let Some(way) = known {
+            config = config.with_files_way(way);
+        }
+        SshServer::new(config).unwrap()
+    }
+}
+
+/// Everything a store can be asked to do ends with `reason`.
+async fn all_is_refused(store: &SshStore, reason: Reason) {
+    let photos = p("photos");
+    let both = p("photos/both");
+    let errors = [
+        store.list_all(&photos).await.unwrap_err(),
+        store.walk_all(&photos).await.unwrap_err(),
+        store.stat(&both).await.unwrap_err(),
+        store.read(&both, None).await.err().unwrap(),
+        store
+            .write(&both, text("new"), WriteOptions::new())
+            .await
+            .unwrap_err(),
+        store.delete(&both).await.unwrap_err(),
+        store.rename(&both, &p("photos/x")).await.unwrap_err(),
+        store.copy(&both, &p("photos/x")).await.unwrap_err(),
+        store.create_dir(&p("photos/new")).await.unwrap_err(),
+    ];
+    for error in errors {
+        assert_eq!(error.reason(), Some(reason), "{error:?}");
+        assert_eq!(error.is_retryable(), reason == Reason::FilesFailed);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sftp_that_is_gone_is_not_replaced_by_commands() {
+    let Some(computer) = two_views().await else {
+        return;
+    };
+    computer.offer(Offer::Works);
+    let (shown, home) = (tree(&computer.world.shown), tree(&computer.world.home));
+    let kept = Arc::default();
+    let first = computer.knowing(None, &kept);
+    assert_eq!(first.files_way().await.unwrap(), FilesWay::Sftp);
+    assert_eq!(*kept.lock().unwrap(), [FilesWay::Sftp]);
+    let store = first.store_at(RelPath::root());
+    assert_eq!(content(&store, "photos/both").await, b"over SFTP");
+    // In the same process after the line was cut, and in the next one.
+    first.close().await;
+    for server in [first, computer.knowing(Some(FilesWay::Sftp), &kept)] {
+        let store = server.store_at(RelPath::root());
+        for (offer, reason) in [
+            (Offer::Refused, Reason::FilesAnotherWay),
+            (Offer::Broken, Reason::FilesFailed),
+        ] {
+            computer.offer(offer);
+            server.close().await;
+            all_is_refused(&store, reason).await;
+        }
+        // Back again, it goes on by itself.
+        computer.offer(Offer::Works);
+        assert_eq!(content(&store, "photos/both").await, b"over SFTP");
+    }
+    assert_eq!(kept.lock().unwrap().len(), 1);
+    assert_eq!(tree(&computer.world.shown), shown);
+    assert_eq!(tree(&computer.world.home), home);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn commands_that_are_gone_are_not_replaced_by_sftp() {
+    let Some(computer) = two_views().await else {
+        return;
+    };
+    let (shown, home) = (tree(&computer.world.shown), tree(&computer.world.home));
+    let kept = Arc::default();
+    for known in [None, Some(FilesWay::Commands), Some(FilesWay::SftpProgram)] {
+        computer.offer(Offer::Refused);
+        let server = computer.knowing(known, &kept);
+        let store = server.store_at(RelPath::root());
+        assert_eq!(content(&store, "photos/both").await, b"over commands");
+        // SFTP is switched on: nothing changes as long as commands work.
+        computer.offer(Offer::Works);
+        server.close().await;
+        assert_eq!(content(&store, "photos/both").await, b"over commands");
+        computer.world.no_commands.store(true, Ordering::SeqCst);
+        server.close().await;
+        all_is_refused(&store, Reason::FilesAnotherWay).await;
+        computer.world.no_commands.store(false, Ordering::SeqCst);
+        server.close().await;
+        assert_eq!(content(&store, "photos/both").await, b"over commands");
+    }
+    // Known, and changed for the one that sees the same.
+    assert_eq!(
+        *kept.lock().unwrap(),
+        [FilesWay::Commands, FilesWay::Commands]
+    );
+    assert_eq!(tree(&computer.world.shown), shown);
+    assert_eq!(tree(&computer.world.home), home);
+}
+
+/// What was found and could not be kept is not used.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_is_done_over_a_way_that_was_not_kept() {
+    let computer = Computer::start(Kind::default()).await;
+    let config = computer
+        .config(Duration::from_secs(20))
+        .on_files_way(|_| Err(ferry_store::Error::unreachable("the disk is full")));
+    let store = SshServer::new(config).unwrap().store_at(RelPath::root());
+    store.create_dir(&p("new")).await.unwrap_err();
+    assert_eq!(computer.names(), Vec::<String>::new());
+}
+
+/// The file server Ferry starts and the commands begin in the same folder,
+/// wherever that is, and through a link too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_two_ways_that_run_a_command_see_the_same() {
+    if file_server().is_none() {
+        eprintln!("SKIPPED: no sftp-server on this machine, so this test proved nothing");
+        return;
+    }
+    let computer = Computer::start(Kind {
+        program: true,
+        ..Kind::default()
+    })
+    .await;
+    std::fs::create_dir_all(computer.home().join("real/inside")).unwrap();
+    std::fs::write(computer.home().join("real/inside/file"), "x").unwrap();
+    std::os::unix::fs::symlink("real", computer.home().join("link")).unwrap();
+    let absolute = computer.home().join("link").to_string_lossy().into_owned();
+    for folder in ["", "~", "link", "~/real", &absolute] {
+        let config = computer
+            .config(Duration::from_secs(20))
+            .with_folder(folder)
+            .with_files_way(FilesWay::SftpProgram);
+        let server = SshServer::new(config).unwrap();
+        let store = server.store_at(RelPath::root());
+        let mut seen = Vec::new();
+        for gone in [false, true] {
+            computer.world.no_program.store(gone, Ordering::SeqCst);
+            server.close().await;
+            let way = server.files_way().await.unwrap();
+            assert_eq!(way == FilesWay::Commands, gone);
+            let all = store.walk_all(&RelPath::root()).await.unwrap();
+            let all: BTreeSet<String> = all.iter().map(|e| e.path.to_string()).collect();
+            assert!(!all.is_empty());
+            seen.push(all);
+        }
+        assert_eq!(seen[0], seen[1], "{folder:?}");
+    }
+}
+
+// ---- one disk or two ----------------------------------------------------------
+
+/// Folders that share a mount and are two disks all the same, as Btrfs has
+/// them: `mv` would copy from one to the other and say nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_disk_is_told_by_its_number_too_and_an_unknown_one_is_another() {
+    let real = if cfg!(target_os = "macos") {
+        "/usr/bin/stat"
+    } else {
+        "stat"
+    };
+    let stat = format!(
+        "#!/bin/sh\ncase \"$2 $3\" in '%d '*volume2*) echo 99;; *) exec {real} \"$@\";; esac\n"
+    );
+    let stat = stat.replace("exec stat", "PATH=/usr/bin:/bin exec stat");
+    for (kind, apart, together) in [
+        (
+            Kind {
+                replaced: vec![("stat", stat)],
+                ..Kind::default()
+            },
+            true,
+            false,
+        ),
+        // Only df says it, or only stat.
+        (
+            Kind {
+                broken: &["stat"],
+                ..Kind::default()
+            },
+            false,
+            false,
+        ),
+        (
+            Kind {
+                broken: &["df"],
+                ..Kind::default()
+            },
+            false,
+            false,
+        ),
+        // Neither.
+        (
+            Kind {
+                broken: &["stat", "df"],
+                ..Kind::default()
+            },
+            true,
+            true,
+        ),
+    ] {
+        let broken = kind.broken;
+        let computer = Computer::start(kind).await;
+        for folder in ["volume1/a/deep", "volume1/b", "volume2"] {
+            std::fs::create_dir_all(computer.home().join(folder)).unwrap();
+        }
+        std::fs::write(computer.home().join("volume1/a/deep/file"), "x").unwrap();
+        let store = computer.store();
+        for (to, refused) in [("volume2/a", apart), ("volume1/b/a", together)] {
+            let moved = store.rename(&p("volume1/a"), &p(to)).await;
+            if refused {
+                let error = moved.unwrap_err();
+                assert!(error.is_another_disk(), "{broken:?} {to}: {error:?}");
+                assert!(computer.home().join("volume1/a/deep/file").exists());
+                assert!(!computer.home().join(to).exists());
+            } else {
+                moved.unwrap();
+                store.rename(&p(to), &p("volume1/a")).await.unwrap();
+            }
+        }
+        // In one folder there is one disk.
+        store
+            .rename(&p("volume1/a"), &p("volume1/c"))
+            .await
+            .unwrap();
+    }
+}
+
+// ---- who can read what is on its way -----------------------------------------
+
+/// A file only its owner may read is never open to others, not under its
+/// temporary name either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_private_file_is_private_while_it_is_sent() {
+    // Says what the file is before it gets its permissions. cp is one that
+    // gives the new file whatever the account's files get.
+    let chmod = "#!/bin/sh\nfor f do :; done\nls -l \"$f\" >>\"$HOME/../seen\"\nPATH=/usr/bin:/bin exec chmod \"$@\"\n";
+    let cp = "#!/bin/sh\n[ \"$1\" = -p ] && shift\ncat \"$1\" >\"$2\"\n";
+    for broken in [&[][..], &["scp"][..]] {
+        let computer = Computer::start(Kind {
+            broken,
+            replaced: vec![("chmod", chmod.to_owned()), ("cp", cp.to_owned())],
+            ..Kind::default()
+        })
+        .await;
+        let store = computer.store();
+        for (name, size) in [("small", 10), ("large", 100_000)] {
+            let file = computer.home().join(name);
+            std::fs::write(&file, "old").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let body = Body::from_bytes(vec![b'x'; size]);
+            store
+                .write(&p(name), body, WriteOptions::new())
+                .await
+                .unwrap();
+            store
+                .copy(&p(name), &p(&format!("{name} 2")))
+                .await
+                .unwrap();
+            for name in [name.to_owned(), format!("{name} 2")] {
+                let mode = std::fs::metadata(computer.home().join(name)).unwrap();
+                assert_eq!(mode.permissions().mode() & 0o777, 0o600);
+            }
+        }
+        let seen = std::fs::read_to_string(computer.home().join("../seen")).unwrap();
+        assert!(seen.lines().count() >= 3, "{seen}");
+        for line in seen.lines() {
+            assert!(line.starts_with("-rw-------"), "{broken:?}: {seen}");
+        }
+    }
 }
 
 // ---- what goes wrong ------------------------------------------------------------

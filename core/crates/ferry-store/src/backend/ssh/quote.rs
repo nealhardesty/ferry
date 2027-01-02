@@ -131,9 +131,11 @@ pub(super) fn start_scp(folder: &str, mark: &str) -> String {
 }
 
 /// Writes what comes over the input to a new file. `mark` is printed once
-/// the file is open; a name that is taken is refused by the shell.
-pub(super) fn start_cat(file: &str, mark: &str) -> String {
-    let mut then = format!("{MORE_PATH}LC_ALL=C; export LC_ALL; set -C; d=");
+/// the file is open; a name that is taken is refused by the shell. With
+/// `private` nobody but the account can read it meanwhile.
+pub(super) fn start_cat(file: &str, mark: &str, private: bool) -> String {
+    let mask = if private { "umask 077; " } else { "" };
+    let mut then = format!("{MORE_PATH}LC_ALL=C; export LC_ALL; {mask}set -C; d=");
     spell(&mut then, file);
     let _ = write!(
         then,

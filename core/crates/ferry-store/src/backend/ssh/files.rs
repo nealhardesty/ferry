@@ -96,10 +96,18 @@ const PROGRAMS: [&str; 15] = [
     "/run/current-system/sw/libexec/sftp-server",
 ];
 
+/// What came of asking for the file server a computer offers.
+pub(super) enum Offered {
+    Files(Box<Sftp>),
+    /// The computer says that it has none for this account.
+    Refused,
+    /// It says yes, and what it starts does not work.
+    Broken,
+}
+
 impl Sftp {
-    /// The file server as the computer offers it. `None` when it offers
-    /// none, or what it offers does not work.
-    pub(super) async fn offered(link: &Link, config: &SshConfig, tie: Tie) -> Result<Option<Self>> {
+    /// The file server as the computer offers it.
+    pub(super) async fn offered(link: &Link, config: &SshConfig, tie: Tie) -> Result<Offered> {
         let patience = config.response_timeout;
         let mut channel = link.channel(patience).await?;
         channel
@@ -109,9 +117,10 @@ impl Sftp {
         if !answered(&mut channel, patience).await? {
             // It counts as long as it is open.
             let _ = channel.close().await;
-            return Ok(None);
+            return Ok(Offered::Refused);
         }
-        Self::over(channel.into_stream(), FilesWay::Sftp, link, config, tie).await
+        let files = Self::over(channel.into_stream(), FilesWay::Sftp, link, config, tie).await?;
+        Ok(files.map_or(Offered::Broken, |files| Offered::Files(Box::new(files))))
     }
 
     /// The computer's file server started as a program, where it is

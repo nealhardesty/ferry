@@ -244,6 +244,7 @@ fn a_failed_sign_in_never_says_its_secret() {
             ),
             folder: None,
             mosh: false,
+            files: None,
         },
     };
     let dav = |user: Option<&str>| ConnectionSettings::WebDav {

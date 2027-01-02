@@ -82,11 +82,27 @@ pub(super) fn functions(tools: &Tools) -> String {
         None => "echo none",
     };
     let _ = writeln!(text, "f_sum() {{ {sum}; }}");
-    // Whether two folders are on one disk: its device and where it is
-    // mounted. mv would copy from disk to disk without saying so.
+    // The disk a folder is on, or nothing when no program says it: its
+    // number, and its device and where it is mounted. Either alone misses
+    // some: the parts of one Btrfs disk share a mount and differ in the
+    // number, and one disk mounted twice has one number.
+    let number = match style {
+        Style::StatC => "stat -c %d \"$1\" 2>/dev/null",
+        Style::StatF => "stat -f %d \"$1\" 2>/dev/null",
+        Style::LsFullTime | Style::LsE | Style::LsPlain => ":",
+    };
+    let _ = write!(
+        text,
+        "f_disk() {{\n\
+         a=$({number}); \
+         b=$(df -Pk \"$1\" 2>/dev/null | {{ read -r a; read -r a b c d p m && printf '%s %s' \"$a\" \"$m\"; }})\n\
+         [ -z \"$a$b\" ] || printf '%s' \"$a $b\"\n}}\n",
+    );
+    // Whether two folders are on one disk. mv would copy from disk to disk
+    // without saying so, and a cut line would leave half a folder. What is
+    // not known counts as another disk.
     text.push_str(
-        "f_disk() {\n\
-         df -Pk \"$1\" 2>/dev/null | { read -r a; read -r a b c d p m; printf '%s %s' \"$a\" \"$m\"; }\n}\n",
+        "f_same() { a=$(f_disk \"$1\"); [ -n \"$a\" ] && [ \"$a\" = \"$(f_disk \"$2\")\" ]; }\n",
     );
     // Renames to a name that is free.
     let _ = write!(

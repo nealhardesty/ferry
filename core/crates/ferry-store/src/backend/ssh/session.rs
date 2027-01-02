@@ -25,7 +25,7 @@ use super::config::{SshConfig, SshCredentials};
 use super::keys::{self, HostKey};
 use super::quote;
 use super::shell::Shell;
-use super::ways::Files;
+use super::ways::{Files, Opened};
 use crate::error::{Error, ErrorKind, Reason, Result};
 
 /// How many connections in a row may break between sending the password or
@@ -177,6 +177,14 @@ fn no_files() -> Error {
         .with_reason(Reason::NoFiles)
 }
 
+/// The files can be reached, but not in the way the connection knows.
+fn another_way() -> Error {
+    Error::unsupported(
+        "the computer no longer gives its files as before, and another way may show other folders",
+    )
+    .with_reason(Reason::FilesAnotherWay)
+}
+
 fn asks_for_more() -> Error {
     Error::auth("the computer asks for more than one thing to sign in")
         .with_reason(Reason::SignInMore)
@@ -234,11 +242,11 @@ enum Found {
     #[default]
     NotTried,
     Files(Files),
-    /// None of the ways worked, at this time.
-    None(Instant),
+    /// No way, or only another than the known one, at this time.
+    None(Instant, Error),
 }
 
-/// How long "no files" is given from memory.
+/// How long "no files", or "only another way", is given from memory.
 const NO_FILES_PAUSE: Duration = Duration::from_secs(30);
 
 pub(super) fn lost() -> Error {
@@ -362,6 +370,14 @@ pub enum FilesWay {
 }
 
 impl FilesWay {
+    /// Whether both certainly show the same folders under the same path: the
+    /// two that run a command do. What a computer offers as SFTP may have a
+    /// root of its own.
+    #[must_use]
+    pub const fn sees_as(self, other: Self) -> bool {
+        matches!(self, Self::Sftp) == matches!(other, Self::Sftp)
+    }
+
     /// A stable name.
     #[must_use]
     pub const fn code(self) -> &'static str {
@@ -487,6 +503,9 @@ pub(super) struct Sessions {
     dead: Arc<AtomicU64>,
     connects: AtomicU64,
     facts: AtomicU16,
+    /// The way to the files that is known, from before or from the first
+    /// connection.
+    way: StdMutex<Option<FilesWay>>,
     /// Temporary files whose removal was not confirmed, as the computer
     /// names them: removed when there is a connection again.
     left_behind: Arc<StdMutex<Vec<String>>>,
@@ -508,6 +527,7 @@ impl Sessions {
         };
         let accepted = config.host_key.as_deref().map(keys::accepted).transpose()?;
         Ok(Self {
+            way: StdMutex::new(config.files_way),
             config,
             signing,
             accepted,
@@ -539,7 +559,7 @@ impl Sessions {
         state.cut_short = 0;
         if let Some(link) = &state.link
             && let Ok(mut files) = link.files.try_lock()
-            && matches!(*files, Found::None(_))
+            && matches!(*files, Found::None(..))
         {
             *files = Found::NotTried;
         }
@@ -787,29 +807,45 @@ impl Sessions {
         }
     }
 
-    /// The way to the files on the live connection: the first that works
-    /// (SPEC §8.12). It is looked for once for each connection, and then
-    /// kept.
+    /// The way to the files on the live connection (SPEC §8.12): the known
+    /// one, and the first that works when none is known. It is looked for
+    /// once for each connection, and then kept.
     pub(super) async fn files(&self) -> Result<Files> {
         let link = self.link().await?;
         let mut slot = link.files.lock().await;
-        let mut before = None;
         match &*slot {
             Found::Files(files) if files.is_alive() => return Ok(files.clone()),
-            Found::Files(files) => before = files.facts().way(),
-            Found::None(when) if when.elapsed() < NO_FILES_PAUSE => return Err(no_files()),
-            Found::None(_) | Found::NotTried => {}
+            Found::None(when, why) if when.elapsed() < NO_FILES_PAUSE => return Err(why.clone()),
+            Found::Files(_) | Found::None(..) | Found::NotTried => {}
         }
-        let opened = Files::open(&link, &self.config, &self.tie(&link), before).await;
+        let known = *self.way.lock().unwrap_or_else(PoisonError::into_inner);
+        let opened = Files::open(&link, &self.config, &self.tie(&link), known).await;
         if let Err(error) = &opened
             && error.reason() == Some(Reason::Timeout)
         {
             self.retire(&link);
         }
-        let Some(files) = opened? else {
-            *slot = Found::None(Instant::now());
-            return Err(no_files());
+        let none = match opened? {
+            Opened::Files(files) => Ok(files),
+            Opened::AnotherWay => Err(another_way()),
+            Opened::Nothing => Err(no_files()),
         };
+        let files = match none {
+            Ok(files) => files,
+            Err(why) => {
+                *slot = Found::None(Instant::now(), why.clone());
+                return Err(why);
+            }
+        };
+        let way = files.facts().way();
+        if let Some(way) = way.filter(|_| way != known) {
+            // Kept before anything is done over it: the next connection, in
+            // this process or another, has to know.
+            if let Some(keep) = &self.config.keep {
+                (keep.0)(way)?;
+            }
+            *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(way);
+        }
         self.facts.store(files.facts().0, Ordering::Relaxed);
         *slot = Found::Files(files.clone());
         drop(slot);

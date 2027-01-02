@@ -525,7 +525,7 @@ impl Shell {
             go
         } else {
             format!(
-                "if [ \"$(f_disk {here})\" = \"$(f_disk {there})\" ]; then {go}\n\
+                "if f_same {here} {there}; then {go}\n\
                  else s=1; e='Cross-device link'; fi"
             )
         };

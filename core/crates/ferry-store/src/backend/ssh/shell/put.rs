@@ -210,7 +210,9 @@ impl Shell {
         if whole && head.len() <= IN_THE_COMMAND {
             sum.add(&head);
             let length = head.len() as u64;
-            let make = format!("(set -C; printf {} >\"$t\")", quote::text(&head));
+            // Until it has the permissions it is to have, nobody else reads it.
+            let mask = if mode.is_some() { "umask 077; " } else { "" };
+            let make = format!("({mask}set -C; printf {} >\"$t\")", quote::text(&head));
             return self.finish(&wanted, &make, true, sum, length).await;
         }
         let head = head.freeze();
@@ -404,7 +406,7 @@ impl Shell {
     ) -> std::result::Result<u64, NotWritten> {
         let not_made = |error| NotWritten::NotMade(self.lost(error));
         let link = self.link.upgrade().ok_or_else(|| not_made(lost()))?;
-        let command = quote::start_cat(wanted.wire, &self.mark);
+        let command = quote::start_cat(wanted.wire, &self.mark, wanted.mode.is_some());
         let mut line = Line::start(&link, command, self.patience)
             .await
             .map_err(not_made)?;
@@ -472,7 +474,7 @@ impl Shell {
         let mode = source.permissions.unwrap_or(0o600) & 0o777;
         let body = format!(
             "a={}; t={}\n\
-             e=$( {{ cp -p \"$a\" \"$t\" && {same} && chmod u+w \"$t\" && {flush}chmod {mode:o} \"$t\"; }} 2>&1 ); s=$?\n\
+             e=$( umask 077; {{ cp -p \"$a\" \"$t\" && {same} && chmod u+w \"$t\" && {flush}chmod {mode:o} \"$t\"; }} 2>&1 ); s=$?\n\
              [ \"$s\" -ne 0 ] || f_all \"$t\"",
             word(from),
             word(to)

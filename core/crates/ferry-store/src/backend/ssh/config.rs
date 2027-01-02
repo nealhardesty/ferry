@@ -1,9 +1,23 @@
 //! What a connection to a computer over SSH needs (SPEC §8.12).
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use zeroize::Zeroizing;
+
+use super::session::FilesWay;
+use crate::error::Result;
+
+/// Keeps the way to the files that was found, for the next connection.
+#[derive(Clone)]
+pub(super) struct Keep(pub(super) Arc<dyn Fn(FilesWay) -> Result<()> + Send + Sync>);
+
+impl fmt::Debug for Keep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Keep")
+    }
+}
 
 /// The port SSH uses unless told otherwise.
 pub const DEFAULT_PORT: u16 = 22;
@@ -57,6 +71,8 @@ pub struct SshConfig {
     pub(super) credentials: SshCredentials,
     pub(super) host_key: Option<String>,
     pub(super) folder: Option<String>,
+    pub(super) files_way: Option<FilesWay>,
+    pub(super) keep: Option<Keep>,
     pub(super) connect_timeout: Duration,
     pub(super) connect_timeout_away: Duration,
     pub(super) response_timeout: Duration,
@@ -95,6 +111,8 @@ impl SshConfig {
             credentials,
             host_key: None,
             folder: None,
+            files_way: None,
+            keep: None,
             connect_timeout: Self::CONNECT_TIMEOUT,
             connect_timeout_away: Self::CONNECT_TIMEOUT,
             response_timeout: Self::RESPONSE_TIMEOUT,
@@ -131,6 +149,27 @@ impl SshConfig {
     #[must_use]
     pub fn with_folder(mut self, folder: impl Into<String>) -> Self {
         self.folder = Some(folder.into());
+        self
+    }
+
+    /// The way to the files that was found before. SFTP and the other two
+    /// may show other folders under the same path, so neither takes the
+    /// other's place by itself (SPEC §8.12).
+    #[must_use]
+    pub fn with_files_way(mut self, way: FilesWay) -> Self {
+        self.files_way = Some(way);
+        self
+    }
+
+    /// Calls `keep` with the way that was found, when it is not the one
+    /// that is known, before anything is done over it. Should `keep` fail,
+    /// nothing is.
+    #[must_use]
+    pub fn on_files_way(
+        mut self,
+        keep: impl Fn(FilesWay) -> Result<()> + Send + Sync + 'static,
+    ) -> Self {
+        self.keep = Some(Keep(Arc::new(keep)));
         self
     }
 

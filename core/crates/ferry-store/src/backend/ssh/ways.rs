@@ -15,11 +15,11 @@ use std::time::Duration;
 use russh_sftp::protocol::{FileAttributes, StatusCode};
 
 use super::config::SshConfig;
-use super::files::{self, Answer, No, NotWritten, Sftp};
+use super::files::{self, Answer, No, NotWritten, Offered, Sftp};
 use super::session::{Facts, FilesWay, Link, Tie};
 use super::shell::{Shell, Walking};
 use crate::body::ByteStream;
-use crate::error::{Reason, Result};
+use crate::error::{Error, ErrorKind, Reason, Result};
 use crate::layer::still_moving;
 use crate::path::RelPath;
 
@@ -34,6 +34,14 @@ pub(super) fn to_begin(config: &SshConfig) -> Duration {
 pub(super) enum Files {
     Sftp(Arc<Sftp>),
     Shell(Arc<Shell>),
+}
+
+/// What came of looking for a way.
+pub(super) enum Opened {
+    Files(Files),
+    /// The known way is gone, and one that may show other folders works.
+    AnotherWay,
+    Nothing,
 }
 
 /// How full a disk is, and what else is known of it.
@@ -72,19 +80,27 @@ impl Listing {
 }
 
 impl Files {
-    /// Finds the first way that works, beginning with the one that did
-    /// `before`. `None` when none does.
+    /// Finds the way to the files. With none `known` that is the first that
+    /// works. A known one is tried first, and only the two that run a command
+    /// take each other's place: both are the account's own programs and see
+    /// the same disk from the same folder. What the computer offers as SFTP
+    /// may begin elsewhere, so between that and the other two nothing is
+    /// changed in silence, whatever the reason.
     pub(super) async fn open(
         link: &Arc<Link>,
         config: &SshConfig,
         tie: &Tie,
-        before: Option<FilesWay>,
-    ) -> Result<Option<Self>> {
-        let mut ways = vec![FilesWay::Sftp, FilesWay::SftpProgram, FilesWay::Commands];
-        if let Some(before) = before {
-            ways.retain(|&way| way != before);
-            ways.insert(0, before);
-        }
+        known: Option<FilesWay>,
+    ) -> Result<Opened> {
+        let ways = match known {
+            None | Some(FilesWay::Sftp) => {
+                [FilesWay::Sftp, FilesWay::SftpProgram, FilesWay::Commands]
+            }
+            Some(FilesWay::SftpProgram) => {
+                [FilesWay::SftpProgram, FilesWay::Commands, FilesWay::Sftp]
+            }
+            Some(FilesWay::Commands) => [FilesWay::Commands, FilesWay::SftpProgram, FilesWay::Sftp],
+        };
         // A computer that runs something else than what it is asked, such as
         // a menu, never answers. The ways that run a command are then not
         // for it. SFTP that hangs is another thing: it may be there.
@@ -94,9 +110,17 @@ impl Files {
                 continue;
             }
             let found = match way {
-                FilesWay::Sftp => Sftp::offered(link, config, tie.clone())
-                    .await
-                    .map(|found| found.map(|files| Self::Sftp(Arc::new(files)))),
+                FilesWay::Sftp => match Sftp::offered(link, config, tie.clone()).await {
+                    Ok(Offered::Files(files)) => Ok(Some(Self::Sftp(Arc::from(files)))),
+                    Ok(Offered::Broken) if known == Some(FilesWay::Sftp) => {
+                        return Err(
+                            Error::unreachable("the computer's file server did not start")
+                                .with_reason(Reason::FilesFailed),
+                        );
+                    }
+                    Ok(Offered::Broken | Offered::Refused) => Ok(None),
+                    Err(error) => Err(error),
+                },
                 FilesWay::SftpProgram => Sftp::started(link, config, tie.clone())
                     .await
                     .map(|found| found.map(|files| Self::Sftp(Arc::new(files)))),
@@ -104,9 +128,13 @@ impl Files {
                     .await
                     .map(|found| found.map(|shell| Self::Shell(kept(link, shell)))),
             };
+            let same_place = known.is_none_or(|known| known.sees_as(way));
             match found {
-                Ok(Some(files)) => return Ok(Some(files)),
+                Ok(Some(files)) if same_place => return Ok(Opened::Files(files)),
+                Ok(Some(_)) => return Ok(Opened::AnotherWay),
                 Ok(None) => {}
+                // A way that worked before and hangs now has a bad moment.
+                Err(error) if known.is_some() && same_place => return Err(error),
                 // One way that hangs is no reason to give up the others, as
                 // long as the computer itself still answers.
                 Err(error) if error.reason() == Some(Reason::Timeout) => {
@@ -121,11 +149,15 @@ impl Files {
                         runs = false;
                     }
                 }
+                // It is there, and where paths begin is not: another place.
+                Err(error) if !same_place && error.kind() != ErrorKind::Unreachable => {
+                    return Ok(Opened::AnotherWay);
+                }
                 Err(error) => return Err(error),
             }
             still_moving();
         }
-        silent.map_or(Ok(None), Err)
+        silent.map_or(Ok(Opened::Nothing), Err)
     }
 
     pub(super) fn facts(&self) -> Facts {

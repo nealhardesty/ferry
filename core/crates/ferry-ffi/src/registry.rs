@@ -478,7 +478,15 @@ impl Shared {
         if let Some(server) = self.ssh_server_in_use(connection_id) {
             return Ok(server);
         }
-        let server = backends::ssh_server(ssh, secret)?;
+        let mut known = ssh.clone();
+        self.know_the_way(connection_id, &mut known)?;
+        let config = backends::ssh_config(&known, secret)?;
+        let config = config.on_files_way(crate::ssh::files::keeper(
+            self.db.clone(),
+            connection_id,
+            ssh.clone(),
+        ));
+        let server = ferry_store::backend::ssh::SshServer::new(config)?;
         let mut servers = locked(&self.registry.ssh_servers);
         if self.registry.changes() != as_of {
             return Ok(server);

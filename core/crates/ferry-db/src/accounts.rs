@@ -467,6 +467,30 @@ impl Db {
         self.write(|tx| put_connection(tx, id, spec, now))
     }
 
+    /// Changes a connection by what it is at that moment, in one
+    /// transaction: what Ferry keeps in it by itself and what a person saves
+    /// must not undo each other. `change` returns `None` to leave it. As
+    /// [`Db::update_connection`], never for a change that may lead to
+    /// another place.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] if there is none with this ID.
+    pub fn change_connection(
+        &self,
+        id: ConnectionId,
+        now: UnixMillis,
+        change: impl FnOnce(&Connection) -> Option<ConnectionSpec>,
+    ) -> Result<Connection> {
+        self.write(|tx| {
+            let before = get_connection(tx, id)?;
+            match change(&before) {
+                Some(spec) => put_connection(tx, id, &spec, now),
+                None => Ok(before),
+            }
+        })
+    }
+
     /// Records the outcome of talking to a connection. [`ConnectionState::Ok`]
     /// also sets the time of last success.
     ///

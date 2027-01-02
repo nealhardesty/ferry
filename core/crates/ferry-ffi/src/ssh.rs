@@ -23,6 +23,7 @@ use crate::runtime;
 
 #[cfg(feature = "ssh")]
 mod carry;
+pub(crate) mod files;
 #[cfg(feature = "ssh")]
 mod mosh;
 #[cfg(feature = "ssh")]
@@ -99,11 +100,19 @@ pub struct SshSettings {
     #[serde(default)]
     #[uniffi(default = false)]
     pub mosh: bool,
+    /// How the files are reached, once that was found. Ferry keeps it by
+    /// itself: what a draft for a saved connection has here is not looked
+    /// at. SFTP and the other two may show other folders under the same
+    /// path, so a change between them waits for
+    /// [`Core::accept_ssh_files`].
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub files: Option<SshFiles>,
 }
 
 /// How Ferry reaches the files of a computer over SSH (SPEC §8.12): the
-/// first way that works, found by itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
+/// first way that works, found by itself and then kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "kebab-case")]
 pub enum SshFiles {
     /// Its SFTP server. Code `sftp`.
@@ -146,6 +155,17 @@ impl From<ferry_store::backend::ssh::FilesWay> for SshFiles {
             FilesWay::SftpProgram => Self::SftpProgram,
             FilesWay::Commands => Self::Commands,
             _ => Self::Sftp,
+        }
+    }
+}
+
+#[cfg(feature = "ssh")]
+impl From<SshFiles> for ferry_store::backend::ssh::FilesWay {
+    fn from(way: SshFiles) -> Self {
+        match way {
+            SshFiles::Sftp => Self::Sftp,
+            SshFiles::SftpProgram => Self::SftpProgram,
+            SshFiles::Commands => Self::Commands,
         }
     }
 }
@@ -361,6 +381,29 @@ impl Core {
         .await
     }
 
+    /// A person's answer to `store.ssh.files-another-way`, and to
+    /// `store.ssh.files-failed` when it lasts: the computer no longer gives
+    /// its files in the way the connection knows, and from now on the one
+    /// that works is used. Returns which that is.
+    ///
+    /// The other way may show other folders under the same paths. So this is
+    /// a connection led elsewhere (SPEC §6.19): runs under way end, and each
+    /// sync on it begins with a first run, which deletes nothing, shows its
+    /// plan and waits. When the known way works after all nothing changes.
+    ///
+    /// # Errors
+    ///
+    /// As [`ssh_files`](Self::ssh_files).
+    pub async fn accept_ssh_files(&self, connection_id: i64) -> Result<SshFiles, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            shared.ssh_settings_of(connection_id)?;
+            shared.accept_ssh_files(connection_id).await
+        })
+        .await
+    }
+
     /// What a terminal on this connection's computer can be. Signs in if
     /// nothing has yet; what was found is remembered until the connection is
     /// lost.
@@ -500,6 +543,7 @@ mod tests {
         assert_eq!(ssh.sign_in, SshSignIn::Password);
         assert_eq!((ssh.host_key.as_ref(), ssh.folder.as_ref()), (None, None));
         assert!(!ssh.mosh);
+        assert_eq!(ssh.files, None);
         let text = serde_json::to_string(&ssh).unwrap();
         assert_eq!(serde_json::from_str::<SshSettings>(&text).unwrap(), ssh);
         assert_eq!(ConnectionSettings::Ssh { ssh }.kind(), ConnectionKind::Ssh);

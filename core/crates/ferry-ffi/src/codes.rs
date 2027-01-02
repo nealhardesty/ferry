@@ -196,6 +196,16 @@ pub(crate) const CODES: &[Code] = &[
         "This computer allows a terminal only, and no files.",
     ),
     row(
+        "files_another_way",
+        Family::Reason,
+        "This computer no longer gives its files as before. Another way may show other folders.",
+    ),
+    row(
+        "files_failed",
+        Family::Reason,
+        "This computer's SFTP did not start.",
+    ),
+    row(
         "no_common_encryption",
         Family::Reason,
         "Ferry and this computer have no way of encrypting in common.",
@@ -759,6 +769,16 @@ pub(crate) const CODES: &[Code] = &[
         "This computer allows a terminal only, and no files.",
     ),
     row(
+        "store.ssh.files-another-way",
+        Family::Whole,
+        "This computer no longer gives its files as before. Another way may show other folders.",
+    ),
+    row(
+        "store.ssh.files-failed",
+        Family::Whole,
+        "This computer's SFTP did not start.",
+    ),
+    row(
         "store.ssh.encryption",
         Family::Whole,
         "Ferry and this computer have no way of encrypting in common. Its SSH may be too old.",
@@ -843,6 +863,8 @@ pub(crate) fn stable(code: String) -> String {
         Some("sign_in_more") => "store.ssh.sign-in.more",
         Some("no_shell") => "store.ssh.no-shell",
         Some("no_files") => "store.ssh.no-files",
+        Some("files_another_way") => "store.ssh.files-another-way",
+        Some("files_failed") => "store.ssh.files-failed",
         Some("no_common_encryption") => "store.ssh.encryption",
         _ => return code,
     };
@@ -934,13 +956,15 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 32] = [
+    const REASONS: [Reason; 34] = [
         Reason::HostKeyUnknown,
         Reason::HostKeyChanged,
         Reason::SignInMethod,
         Reason::SignInMore,
         Reason::NoShell,
         Reason::NoFiles,
+        Reason::FilesAnotherWay,
+        Reason::FilesFailed,
         Reason::NoCommonEncryption,
         Reason::TailscaleOff,
         Reason::ShareLevel,
@@ -1008,6 +1032,8 @@ mod tests {
             (Reason::SignInMore, "store.ssh.sign-in.more"),
             (Reason::NoShell, "store.ssh.no-shell"),
             (Reason::NoFiles, "store.ssh.no-files"),
+            (Reason::FilesAnotherWay, "store.ssh.files-another-way"),
+            (Reason::FilesFailed, "store.ssh.files-failed"),
             (Reason::NoCommonEncryption, "store.ssh.encryption"),
         ] {
             assert_eq!(stable(format!("store.auth.{}", reason.code())), code);

@@ -52,6 +52,7 @@ fn computer(test: &str, port: &str) -> Option<(SshSettings, String)> {
         host_key: Some(key.key),
         folder: None,
         mosh: false,
+        files: None,
     };
     Some((settings, password))
 }
@@ -685,6 +686,7 @@ fn where_paths_begin_stays_while_a_sync_uses_it() {
         host_key: None,
         folder: None,
         mosh: false,
+        files: None,
     };
     runtime::block_on(async {
         let saved = core.add_connection(draft(&ssh, "x")).await?;

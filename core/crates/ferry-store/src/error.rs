@@ -186,6 +186,13 @@ pub enum Reason {
     NoShell,
     /// `Unsupported`: the computer gives this account no files.
     NoFiles,
+    /// `Unsupported`: the computer no longer gives its files in the way the
+    /// connection knows, and another way may show other folders (SPEC
+    /// §8.12). Nothing is read or changed until a person accepts it.
+    FilesAnotherWay,
+    /// `Unreachable`: the computer's file server is offered and did not
+    /// start. Another way is not taken by itself.
+    FilesFailed,
     /// `Unsupported`: no way of encrypting that both sides know.
     NoCommonEncryption,
 }
@@ -221,6 +228,8 @@ impl Reason {
             Self::SignInMore => "sign_in_more",
             Self::NoShell => "no_shell",
             Self::NoFiles => "no_files",
+            Self::FilesAnotherWay => "files_another_way",
+            Self::FilesFailed => "files_failed",
             Self::NoCommonEncryption => "no_common_encryption",
         }
     }

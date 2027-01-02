@@ -317,6 +317,7 @@ fn settings_from(args: &Args) -> Result<(ConnectionSettings, bool), Failure> {
                 host_key: None,
                 folder: text("folder"),
                 mosh: false,
+                files: None,
             };
             // The key it signs in with is read from its file.
             let needs = ssh.sign_in == SshSignIn::Password;
