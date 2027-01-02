@@ -1,0 +1,53 @@
+# Written by scripts/cli/package.sh. It installs the packages of the release.
+class Ferry < Formula
+  desc "Keeps folders the same on computers, servers and in the cloud"
+  homepage "https://github.com/nealhardesty/ferry"
+  version "@VERSION@"
+  license "Apache-2.0"
+
+  base = "https://github.com/nealhardesty/ferry/releases/download/v#{version}"
+
+  on_macos do
+    depends_on macos: :ventura
+    on_arm do
+      url "#{base}/ferry-macos-arm64.tar.gz"
+      sha256 "@MACOS_ARM64@"
+    end
+    on_intel do
+      url "#{base}/ferry-macos-x86_64.tar.gz"
+      sha256 "@MACOS_X86_64@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "#{base}/ferry-linux-arm64.tar.gz"
+      sha256 "@LINUX_ARM64@"
+    end
+    on_intel do
+      url "#{base}/ferry-linux-x86_64.tar.gz"
+      sha256 "@LINUX_X86_64@"
+    end
+  end
+
+  def install
+    bin.install "ferry"
+    doc.install "README.md", "THIRD-PARTY-NOTICES.txt"
+    generate_completions_from_executable(bin/"ferry", "completions")
+  end
+
+  def caveats
+    <<~TEXT
+      To sync by itself, also after a restart:  ferry daemon install
+      After an update:                          ferry daemon restart
+      Before removing Ferry:                    ferry daemon uninstall
+    TEXT
+  end
+
+  test do
+    ENV["FERRY_DATA_DIR"] = testpath/"data"
+    ENV["FERRY_SECRETS"] = "file"
+    assert_match version.to_s, shell_output("#{bin}/ferry --version")
+    refute_match(/"built":\s*false/, shell_output("#{bin}/ferry doctor --json"))
+  end
+end
