@@ -393,6 +393,8 @@ private fun ChosenRow(
         title = title,
         icon = R.drawable.ic_folder,
         tint = MaterialTheme.colorScheme.primary,
+        // The folder itself is at the end of its way.
+        lines = Int.MAX_VALUE,
         trailing = { TextButton(onChange) { Text(stringResource(words)) } },
     )
 }

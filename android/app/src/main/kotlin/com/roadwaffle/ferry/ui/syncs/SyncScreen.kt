@@ -63,6 +63,8 @@ import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.places.FolderWayRow
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
+import com.roadwaffle.ferry.ui.wide.Key
+import com.roadwaffle.ferry.ui.wide.OnKey
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SyncStatus
@@ -219,6 +221,15 @@ fun SyncScreen(
         }
         val status = state.status(sync)
         val live = state.live[id]
+        val start = SyncStart.of(sync, state, places)
+        OnKey(Key.SYNC) {
+            // It starts, and never stops, what the button does.
+            if (start == SyncStart.Review) {
+                onReview(id)
+            } else if (start != SyncStart.Stop) {
+                act(sync, start)
+            }
+        }
         LazyColumn(Modifier.padding(padding).testTag("sync"), list, contentPadding = readable()) {
             item {
                 val standing = state.standings[id]
@@ -246,7 +257,6 @@ fun SyncScreen(
                 item { ProblemRow(it) }
             }
             item {
-                val start = SyncStart.of(sync, state, places)
                 val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("sync-now")
                 val press = { if (start == SyncStart.Review) onReview(id) else act(sync, start) }
                 if (start == SyncStart.Stop) {
