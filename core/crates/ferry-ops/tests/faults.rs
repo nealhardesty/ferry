@@ -21,7 +21,8 @@ use ferry_ops::{Job, ListMode, ListRequest, Ops};
 use ferry_store::backend::sim::{Fault, Op, SimStore, When};
 use ferry_store::{
     Abilities, Ability, Body, ByteRange, ByteStream, Bytes, ChangeCursor, ChangePage, Entry,
-    EntryStream, ProbeReport, Reason, RelPath, Result, Store, Timestamp, Usage, WriteOptions, async_trait,
+    EntryStream, ProbeReport, Reason, RelPath, Result, Store, Timestamp, Usage, WriteOptions,
+    async_trait,
 };
 
 /// The contents held anywhere in the two stores, under any name. Ferry's

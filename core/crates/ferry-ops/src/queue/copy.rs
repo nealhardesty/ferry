@@ -29,8 +29,9 @@ use crate::error::{rel, stops_the_job};
 use crate::names::is_temporary;
 use crate::ops::Ops;
 use crate::transfer::{
-    Litter, Meter, check_written, delete_quietly, hashes_agree, is_late_clash, move_into_place, rename_to_free,
-    restore_backup, same_bytes, sha256_of, sibling, source_body, sweep_folder, write_safely_noting,
+    Litter, Meter, check_written, delete_quietly, hashes_agree, is_late_clash, move_into_place,
+    rename_to_free, restore_backup, same_bytes, sha256_of, sibling, source_body, sweep_folder,
+    write_safely_noting,
 };
 use crate::types::FileStamp;
 
