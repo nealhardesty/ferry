@@ -2145,3 +2145,73 @@ fn error_codes_are_listed_with_words() {
     let unknown = bench.run(&["errors", "no.such.code", "--json"]).fails(5);
     assert_eq!(unknown.error()["code"], "cli.errors.unknown");
 }
+
+/// The setup of one installation, written to a file and brought into
+/// another, with real processes (SPEC §13).
+#[test]
+fn a_setup_goes_from_one_installation_to_another() {
+    let old = Bench::new();
+    old.run(&["location", "add", "Here", "plain"]).ok();
+    old.run(&["location", "add", "There", "there", "--create"])
+        .ok();
+    old.run(&["sync", "add", "Both", "--hub", "Here", "--to", "There"])
+        .ok();
+    let with_passphrase = |bench: &Bench, passphrase: &str, args: &[&str]| {
+        let mut command = bench.command(args);
+        command.env("FERRY_BACKUP_PASSPHRASE", passphrase);
+        Bench::finish(command.output().unwrap())
+    };
+    // Without a passphrase from anywhere there is nothing to encrypt with.
+    old.run(&["config", "export", "setup.age"]).fails(11);
+    assert!(!old.path("setup.age").exists());
+    with_passphrase(&old, PASSWORD, &["config", "export", "setup.age"]).ok();
+    let bytes = std::fs::read(old.path("setup.age")).unwrap();
+    assert!(bytes.starts_with(b"age-encryption.org/v1"));
+    let plain = old
+        .run(&["config", "export", "setup.json", "--no-passphrase"])
+        .ok();
+    assert!(plain.err.contains("not encrypted"), "{}", plain.err);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(old.path("setup.json")).unwrap();
+        assert_eq!(mode.permissions().mode() & 0o777, 0o600);
+    }
+
+    let new = Bench::new();
+    let file = old.text("setup.age");
+    new.run(&["config", "import", &file]).fails(11);
+    with_passphrase(&new, "another", &["config", "import", &file]).fails(3);
+    // Looking changes nothing.
+    let shown = with_passphrase(&new, PASSWORD, &["config", "import", &file, "--json"])
+        .ok()
+        .json();
+    assert_eq!(shown["items"].as_array().unwrap().len(), 3);
+    let none = new.run(&["sync", "list", "--json"]).ok().json();
+    assert_eq!(none.as_array().unwrap().len(), 0);
+
+    let file = old.text("setup.json");
+    let done = new.run(&["config", "import", &file, "--yes"]).ok();
+    assert!(done.out.contains("location pick"), "{}", done.out);
+    assert!(done.out.contains("switched off"), "{}", done.out);
+    // It waits until both folders are picked.
+    new.run(&["sync", "run", "Both"]).fails(22);
+    std::fs::write(new.path("plain/a.txt"), "mine").unwrap();
+    std::fs::create_dir(new.path("other")).unwrap();
+    std::fs::write(new.path("other/b.txt"), "theirs").unwrap();
+    new.run(&["location", "pick", "Here", "plain"]).ok();
+    new.run(&["location", "pick", "There", "other"]).ok();
+    new.run(&["location", "pick", "There", "other"]).fails(7);
+    new.run(&["sync", "run", "Both", "--yes"]).ok();
+    for name in ["plain/a.txt", "other/a.txt", "other/b.txt"] {
+        assert!(new.path(name).exists(), "{name}");
+    }
+    // A second time there is nothing left to add.
+    let again = new
+        .run(&["config", "import", &file, "--yes", "--json"])
+        .ok()
+        .json();
+    assert_eq!(again["added"].as_array().unwrap().len(), 0);
+    new.run(&["config", "import", &file, "--only", "sync:99"])
+        .fails(5);
+}
