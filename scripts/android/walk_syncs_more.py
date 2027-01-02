@@ -134,6 +134,15 @@ def left_out() -> None:
     walk.go_back()
 
 
+def approved() -> None:
+    """A folder in another place is asked about once (SPEC §6.19), also when Ferry itself took it there."""
+    tap("Review Changes")
+    tap("Approve")
+    see("Nothing to do here")
+    walk.go_back()
+    see("Up to date", part=True)
+
+
 def moved() -> None:
     """The hidden folder goes where other apps see it, with its files, and its sync goes on by itself."""
     walk.tab("Syncs")
@@ -143,8 +152,8 @@ def moved() -> None:
     tap("Move It")
     wait("the folder in the phone's storage", lambda: content("/sdcard/Ferry/Work/a.txt") == "changed")
     up()
-    see("Up to date", part=True)
     picture("10-moved")
+    approved()
     if content(f"{TOP}/Work/a.txt") != "changed":
         raise Stopped("the first folder was changed")
 
@@ -199,7 +208,7 @@ def cut_off() -> None:
         walk.tab("Syncs")
         tap("Work")
         up()
-        see("Up to date", part=True)
+        approved()
         if sums(new) != whole or sums(f"{TOP}/Work") != first:
             raise Stopped("not every file is the same after the move")
         if own("ls files/support | grep folder-move").strip():
@@ -288,6 +297,10 @@ def existing_vault() -> None:
     see("m.txt")
 
 
+def shown(text: str) -> bool:
+    return any(text in words(node) for node in nodes())
+
+
 def while_closed() -> None:
     """With Ferry ended, a change goes into a vault that is locked: its kept password opens it for the sync."""
     walk.locations()
@@ -309,10 +322,21 @@ def while_closed() -> None:
     walk.leave()
     shell(f"echo while closed >{TOP}/Letters/closed.txt")
     wait("the change in the vault, with Ferry closed", lambda: int(shell(files)) > before)
+    # Ferry is opened while the vault may still be open for the sync, and nobody has opened it.
     walk.launch()
     walk.locations()
     see("KeptVault")
+    wait("every vault to be locked", lambda: shown("Locked") and not shown("Unlocked"))
     picture("18-after")
+    tap("KeptVault")
+    see("The vault is locked.")
+    if shown("closed.txt"):
+        raise Stopped("a name in the vault is on the screen before its password")
+    picture("19-asks")
+    tap("Unlock")
+    walk.fill("Password", PASSWORD)
+    tap("Unlock")
+    see("closed.txt", part=True)
 
 
 def main() -> int:
