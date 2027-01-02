@@ -144,6 +144,23 @@ variables afterwards.
 - **When the clocks go back, every daily sync was owed a second time.** `LocalTime` in
   `ferry-engine/src/schedule.rs` remembers the distance from UTC that was true before.
 
+## What the Windows PC found, and what became of it
+
+`docs/handoff/linux-jobs.md`, Found 2 to 5 and 7, on 2027-01-02:
+
+- **A run that is cut off goes on by itself** (Found 4). The engine counts it as owed to the on-change
+  trigger; `run_changed` waits for the time (`left_alone_until`).
+- **Files left over are tried again** (Found 2): `left_over_delay` in `ferry-engine/src/schedule.rs`.
+- **The status tells of the same file failing twice** (Found 3): `failed_twice` in `state.rs`.
+- **A lost server is "unreachable", a failing disk is `disk_error`** (Found 5): `unnamed` in
+  `ferry-store/src/error.rs`, `blame` in the device store. Not tried with a real drive whose line is cut:
+  `cifs` harmed the computer it was tried on. A link to a network drive that is dead already may be
+  taken for a disk, because the link can no longer be followed.
+- **Names Windows cannot use are left out on `/mnt/c`** (Found 7): `with_names_of_its_drive`. Tested from a
+  list of mounts, **not yet in WSL2**. A Windows share mounted with `cifs`, or by a Mac, is not treated so.
+- Seen on the way and not mended: a clock that is set back by less than a minute makes a change that is
+  noted just then look older than the last run, and it waits for the next one. From reading.
+
 ## What step 3 measured
 
 On a Mac, 2027-01-01, a development build, one sync of two folders on this computer, 400 files in 800
