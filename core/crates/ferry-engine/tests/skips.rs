@@ -743,3 +743,36 @@ async fn spec_6_15_a_file_that_was_written_unheard_counts() {
         }
     }
 }
+
+/// A `.syncignore` that brings names back goes with its folder, and is the
+/// last of it to go: a run that is cut off before leaves nothing behind that
+/// only this file brought into the sync.
+#[tokio::test(start_paused = true)]
+async fn spec_6_14_the_file_that_brings_names_back_goes_last() {
+    for cut in [Op::Rename, Op::Write] {
+        let w = Setup::new(SyncMode::TwoWay).filter("*.log\n").build();
+        put(&w.hub, "d/.syncignore", "!*.log\n");
+        put(&w.hub, "d/a.log", "a log");
+        put(&w.hub, "pad.txt", "pad");
+        w.first_run().await;
+        assert_eq!(text(w.target(), "d/a.log").as_deref(), Some("a log"));
+        // The folder goes on the target. In the second round its file was
+        // changed on the hub, and comes back.
+        for path in ["d/a.log", "d/.syncignore", "d"] {
+            w.target().remove(&p(path));
+        }
+        if cut == Op::Write {
+            put(&w.hub, "d/a.log", "a longer log");
+        }
+        let store = if cut == Op::Write { w.target() } else { &w.hub };
+        store.inject(Fault::fail(injected(ErrorKind::Corrupt)).on(cut));
+        w.run().await;
+        store.clear_faults();
+        assert!(text(&w.hub, FILE).is_some(), "{cut:?}: it waits");
+        w.run().await;
+        assert_eq!(text(&w.hub, FILE), None, "{cut:?}");
+        let log = (cut == Op::Write).then_some("a longer log");
+        assert_eq!(text(&w.hub, "d/a.log").as_deref(), log);
+        assert_eq!(text(w.target(), "d/a.log").as_deref(), log);
+    }
+}

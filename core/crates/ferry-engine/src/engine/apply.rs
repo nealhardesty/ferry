@@ -247,6 +247,8 @@ struct State {
     touched: Mutex<Touched>,
     /// Folders asked about by [`Applier::newly_ignored`], and the answer.
     asked: Mutex<HashMap<String, bool>>,
+    /// The keys of what was to change a store and did not.
+    undone: Mutex<Vec<String>>,
     /// Moves that were begun in this run, and found their new name free.
     begun: Mutex<HashSet<i64>>,
     stop: Mutex<Option<Stop>>,
@@ -353,6 +355,21 @@ impl<'a> Applier<'a> {
         Ok(false)
     }
 
+    /// Whether something in a folder was to change in this run and did not.
+    fn something_undone_in(&self, folder: &str) -> bool {
+        self.state
+            .undone
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|key| {
+                folder.is_empty()
+                    || key
+                        .strip_prefix(folder)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+    }
+
     fn now(&self) -> i64 {
         self.engine.clock.now()
     }
@@ -383,14 +400,17 @@ impl<'a> Applier<'a> {
         let mut index = 0;
         while index < items.len() && !self.stopped() {
             let stage = items[index].stage();
+            let ends_rules = items[index].ends_rules_of().is_some();
             let end = index
                 + items[index..]
                     .iter()
-                    .take_while(|item| item.stage() == stage)
+                    .take_while(|item| {
+                        item.stage() == stage && item.ends_rules_of().is_some() == ends_rules
+                    })
                     .count();
             // Transfers and trashing run in parallel; renames and folder
             // work go in order, because their order matters.
-            let limit = if matches!(stage, 1 | 4) {
+            let limit = if matches!(stage, 1 | 4) && !ends_rules {
                 self.parallel
             } else {
                 1
@@ -670,6 +690,13 @@ impl<'a> Applier<'a> {
             }
         };
         let _ = side;
+        if item.stage() <= 4 && item_state != ItemState::Done {
+            state
+                .undone
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(item.key.clone());
+        }
         if item.stage() <= 4 || item_state != ItemState::Done {
             self.engine.emit(Event::ItemFinished {
                 run: self.run,
@@ -720,6 +747,11 @@ impl<'a> Applier<'a> {
             }
             Action::Trash { side, entry } => {
                 let store = self.stores.get(*side);
+                if let Some(folder) = item.ends_rules_of()
+                    && self.something_undone_in(folder)
+                {
+                    return Ok(Done::Skipped("changed"));
+                }
                 self.engine.db.begin_item(id, None, now)?;
                 match store.try_stat(&entry.path).await? {
                     Some(current) if still(entry, &current) => {}

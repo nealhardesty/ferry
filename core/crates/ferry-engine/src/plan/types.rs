@@ -9,7 +9,8 @@ use ferry_db::{
 use ferry_store::{Abilities, ContentHash, Entry, HashAlgorithm, RelPath};
 use serde::{Deserialize, Serialize};
 
-use crate::filter::Filter;
+use crate::filter::{Filter, is_ignore_name};
+use crate::names::split_parent;
 
 /// One side of a pair, as the planner sees it.
 #[derive(Clone, Copy, Debug)]
@@ -476,6 +477,20 @@ impl PlanItem {
             Action::Copy { .. } => 4,
             Action::Record { .. } | Action::Forget => 5,
             Action::Conflict { .. } | Action::Skip { .. } => 6,
+        }
+    }
+
+    /// The folder whose `.syncignore` this puts in the trash. That waits for
+    /// everything else in the folder (SPEC §6.14): what only that file
+    /// brings into the sync would be left where it is, half done, by a run
+    /// that was cut off in between.
+    pub(crate) fn ends_rules_of(&self) -> Option<&str> {
+        match &self.action {
+            // By any spelling: to wait for nothing costs nothing.
+            Action::Trash { entry, .. } if is_ignore_name(entry.name(), false) => {
+                Some(split_parent(&self.key).0)
+            }
+            _ => None,
         }
     }
 }
