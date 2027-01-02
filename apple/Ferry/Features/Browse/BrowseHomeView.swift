@@ -99,6 +99,8 @@ struct BrowseHomeView: View {
 
     @Environment(GitSession.self) private var git: GitSession?
     @State private var holder = Holder()
+    /// A favorite that was opened and is gone.
+    @State private var missing: FavouritePlace?
 
     @MainActor
     final class Holder {
@@ -210,6 +212,15 @@ struct BrowseHomeView: View {
             await model.load()
         }
         .task { await model.appear() }
+        .alert(
+            "That is no longer there", isPresented: Binding(get: { missing != nil }, set: { if !$0 { missing = nil } }),
+            presenting: missing
+        ) { favourite in
+            Button("Remove from Favorites") { Task { await model.removeFavourite(favourite) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { favourite in
+            Text(verbatim: services.describe(locationId: favourite.locationId, path: favourite.path))
+        }
         .accessibilityIdentifier("browse.home")
     }
 
@@ -236,7 +247,10 @@ struct BrowseHomeView: View {
                                 ? "star.fill" : FileKind(extension: FileNames.extension(of: favourite.name)).symbol,
                             tint: .yellow, current: isCurrent(favourite), chevron: !holdsEverything)
                     }
-                    .buttonStyle(.plain)
+                    .showsInFolder(
+                        favourite.isFolder ? nil : ItemPlace(locationId: favourite.locationId, path: favourite.path),
+                        in: pane, services
+                    )
                     .sidebarSelection(isCurrent(favourite), in: sidebar)
                     .accessibilityIdentifier("home.favourite.\(favourite.name)")
                     .swipeActions {
@@ -287,12 +301,16 @@ struct BrowseHomeView: View {
         } else {
             Task {
                 do {
-                    let entry = try await services.core.stat(locationId: place.locationId, path: place.path)
-                    let item = LiveBrowse.item(entry, locationId: place.locationId)
-                    services.open(item, among: [item], in: pane)
+                    try await services.open(place, in: pane)
                 } catch {
-                    services.problem = Problem(
-                        FerryError.from(error), title: "Could not open “\(favourite.name)”", in: place.locationId)
+                    let error = FerryError.from(error)
+                    if error.kind() == .notFound {
+                        missing = favourite
+                    } else {
+                        services.problem = Problem(
+                            error, title: "Could not open “\(favourite.name)”", in: place.locationId,
+                            retry: { open(favourite) })
+                    }
                 }
             }
         }
@@ -325,6 +343,9 @@ struct BrowseHomeView: View {
                 }
                 .accessibilityIdentifier("home.menu.repository"))
         }
+        if services.terminals.hasTerminal(location.id) {
+            return AnyView(OpenTerminalButton(keeper: services.terminals, location: location, pane: pane))
+        }
         return nil
     }
 
@@ -348,6 +369,7 @@ struct BrowseHomeView: View {
             let up = Tailnet.isUp(app?.environment)
             let use = connection.map { TailnetUse($0.settings) } ?? .none
             if use == .only, up == false { return String(localized: "\(name) · Tailscale is off") }
+            if connection?.needsFingerprint == true { return String(localized: "\(name) · Check its fingerprint") }
             if connection?.state == .needsSignIn { return String(localized: "\(name) · Needs sign-in") }
             if model.isUnreachable(location) { return String(localized: "\(name) · Can't reach it") }
             return use.mark(up: up).map { "\(name) · \($0)" } ?? name

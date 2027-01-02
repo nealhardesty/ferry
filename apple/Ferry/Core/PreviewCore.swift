@@ -52,6 +52,7 @@
                 )
             Self.applyLaunchStandings(to: background)
             if setup.scenario == .git { git.seed(setup: setup, world: world) }
+            if setup.scenario == .ssh { world.seedComputers() }
         }
 
         /// `-FerryPreviewStandings late`: the sample's first sync is

@@ -8,11 +8,28 @@ releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `
 
 | | |
 |---|---|
-| TestFlight | **0.12.0 (789)**, VALID, uploaded 2027-01-01, built from `408d4d1`: 0.12.0 (779) with four faults mended (below) |
+| TestFlight | **0.13.0 (907)**, VALID, uploaded 2027-01-01, built from `6a18d7ac`. Before it 0.12.0 (789), from `408d4d1` |
 | Never upload | `Ferry-0.11.0-701.ipa`: an older state |
-| `master` | 0.12.0 (789) as shipped, then a correction of one test of the engine, and this page |
-| Android | **0.12.0 (798)** is published, `apk-v0.12.0` from `12eae24`. **0.11.0 (740)**, `apk-v0.11.0` from `561c78b`, is before it. 0.10.0 had two privacy faults, which it mends |
+| `master` | 0.13.0 (907) as shipped, merged with the PC's 0.13.0 for Android. Nothing under `core/` or `apple/` differs from `6a18d7ac` |
+| Android | **0.13.0 (911)** is published, `apk-v0.13.0` from `1bba519`; **0.12.0 (798)**, `apk-v0.12.0` from `12eae24`, is before it. 0.9.0 to 0.12.0 kept the name of a vault's folder on the phone, which 0.13.0 mends and removes. It has no screens for SSH yet |
+| The daemon | Branch `daemon`, not on `master`: steps 1 and 2 done, step 3 built and its last checks owed, step 4 (the screen) not begun |
 | CI | On `157f555` the second iOS group failed in `restless` and `forgotten`, the two tests below. No whole green run of both iOS groups since |
+
+## What was run for 0.13.0 (907)
+
+- The full set on `6a18d7ac`: iPhone 984 passed, 0 failed, 17 skipped; iPad 989 passed, **2 failed**, 10 skipped. No crash.
+  Core: 1,815 passed. Real servers in containers: 125 for the stores and SSH, 10 for mosh. Android: built, tested, linted.
+- The 2 failures (`IntegrationFlowTests`, "the app never said that the test's folders are made") gave up while the core was
+  still starting. Their group then passed 5 times of 5; the first of those starts was slow as well.
+- **Why: a debug build loads the core, 178 MB, from the build folder, not from the app.** That folder is on the external disk.
+  The same app, ten starts in turns: 1.3 to 1.4 s with the core on the Mac's own disk, 6.0 to 7.5 s from the external one.
+  0.12.0 (789) is as slow there: 45 s, and once over 100 s. That those longest ones come from other heavy use of the disk is
+  likely and was not shown. A release build carries the core inside the app.
+- `search_thumbs.rs` failed once under load (two tests with waits of 20 and 40 ms), then 39 times of 40 passed. To be made
+  independent of the Mac's speed.
+- A first run, on `0b25e746`, was stopped for a fault against SPEC §7: a connection or a folder led to another place kept the
+  sync's memory of the old one. Mended in `3686e8aa` (`elsewhere.rs` in ferry-db and ferry-ffi).
+- Not tried: any real iPhone or iPad, VoiceOver by ear, mosh over a real sleep or a change of network (V-50).
 
 ## What was run for 0.12.0 (789)
 
@@ -47,11 +64,10 @@ Not tried on a device: the ten minutes in `ios-pdf.md`. After a move or a rename
 
 ## After that
 
-1. What iPhone and iPad owe, in `parity.md`. That usually goes before new features.
-2. ROADMAP §4.7, wanted by the owner in this order: files and syncing over SSH (begin with a trial of russh and
-   russh-sftp on both platforms), a simple terminal (SwiftTerm; termlib on Android), then mosh, **written by us**. Nobody
-   who works on it, agents included, may read the source of mosh or of a client made from it.
-3. SD cards and USB drives: on Android it is planned; on iPhone and iPad a trial with a real drive is owed.
+1. **The backup of the configuration**, asked for by the owner as the next thing: the core, then iPhone and iPad, then Android
+   on the PC. ROADMAP §4.8 and SPEC §13 as they stand on branch `daemon`. The passphrase is offered and never forced.
+2. Ferry on a computer, without windows: the daemon and its screen, branch `daemon`. Beside the first.
+3. What iPhone and iPad owe, in `parity.md`, and what the PC asks of the core, in `two-machines.md`.
 
 ## How to release for iPhone and iPad
 
@@ -72,17 +88,19 @@ The build number is the count of commits. `apple/Config/Signing.xcconfig` is cop
 - Never two `make ios-*` builds in one checkout at once. At most three simulators; fewer below 25% free memory
   (`memory_pressure -Q`). The internal disk is nearly full: large folders go on the external one.
 - The full set takes about 2.5 hours. The scripts that share it among simulators are in
-  `../ferry-test-tools/r12` (`queue.py`, `worker.sh`, `watch.sh`), outside the repository; `again.sh` there repeats one test on a
+  `../ferry-test-tools/r14` (`build.sh`, `full.sh`, `queue.py`, `worker.sh`, `watch.sh`), outside the repository; `disks.py`
+  there times a start with the core on each disk; `again.sh` there repeats one test on a
   simulator of its own.
-- After every run look for new `Ferry-*.ips` in `~/Library/Logs/DiagnosticReports`. The last one of a real fault is
-  2027-01-01 03:48:36 (the fourth fault above).
+- After every run look for new `Ferry-*.ips` in `~/Library/Logs/DiagnosticReports`. The newest now is
+  2027-01-01 08:56, from a draft of a test.
 - A push to `master` cancels a CI run that still waits, so push seldom. GitHub is often without a Mac for a long time.
 - The watch for the PC's pushes is stopped: `git fetch`, then look at `origin/android*` against `master`.
 - **Never push the branch `android-drive`**: one of its commits names something private.
 
 ## Waiting for the owner
 
-- Try a film on a real iPad with 0.12.0: play, Home Screen. Does it go on in a small window?
+- Try a terminal over mosh on a real iPhone: lock it for some minutes, go from Wi-Fi to mobile data.
+- Try a film on a real iPad: play, Home Screen. Does it go on in a small window?
 - Should a vault's file be covered in the app switcher also when App Lock is off?
 - Keep the name Ferry, and which domain?
 - Sign the Firebase tool out of Google and delete it? Nothing uses it any more.
@@ -92,6 +110,6 @@ The build number is the count of commits. `apple/Config/Signing.xcconfig` is cop
 ## Left on this Mac
 
 - Containers for tests are running (Samba, WebDAV, S3, Gitea): `make stores-down git-stores-down` stops them and deletes their test data.
-- Worktrees `../ferry-wt-*`, `../ferry-release`, `../ferry-review`, and build folders beside them. Only `ferry-wt-ios-pdf`
-  (`ios-pdf-2`) and `ferry-release` are needed. Before removing another, look for commits `master` lacks.
+- Worktrees `../ferry-wt-*`, `../ferry-release`, `../ferry-review`, and build folders beside them. Only `ferry-wt-013`, `ferry-wt-daemon`
+  and `ferry-release` are needed. Before removing another, look for commits `master` lacks.
 - Simulators `pdf-iphone` and `pdf-ipad`, shut down. Nothing keeps the Mac awake any more.

@@ -133,6 +133,11 @@ pub(crate) const CODES: &[Code] = &[
         Family::Reason,
         "Links are not followed or copied.",
     ),
+    row(
+        "another_disk",
+        Family::Reason,
+        "That is on another disk. Move it instead.",
+    ),
     row("timeout", Family::Reason, "The server stopped answering."),
     row(
         "not_restartable",
@@ -159,6 +164,41 @@ pub(crate) const CODES: &[Code] = &[
         "shares_not_listed",
         Family::Reason,
         "The server does not list its shares for this account. Name one share in the connection.",
+    ),
+    row(
+        "host_key_unknown",
+        Family::Reason,
+        "Nobody has accepted this computer's key yet.",
+    ),
+    row(
+        "host_key_changed",
+        Family::Reason,
+        "This computer shows another key than the one you accepted.",
+    ),
+    row(
+        "sign_in_method",
+        Family::Reason,
+        "This computer does not take that way of signing in.",
+    ),
+    row(
+        "sign_in_more",
+        Family::Reason,
+        "This computer asks for more than one thing to sign in.",
+    ),
+    row(
+        "no_shell",
+        Family::Reason,
+        "This computer allows files only, and no terminal.",
+    ),
+    row(
+        "no_files",
+        Family::Reason,
+        "This computer allows a terminal only, and no files.",
+    ),
+    row(
+        "no_common_encryption",
+        Family::Reason,
+        "Ferry and this computer have no way of encrypting in common.",
     ),
     row("too_large", Family::Reason, "It is too large for this."),
     row(
@@ -687,6 +727,103 @@ pub(crate) const CODES: &[Code] = &[
         Family::Whole,
         "This folder is not in iCloud Drive.",
     ),
+    // A computer over SSH (SPEC §8.12).
+    row(
+        "store.ssh.host-key.unknown",
+        Family::Whole,
+        "Nobody has accepted this computer's key yet. Look at its fingerprint, and accept it if the computer is yours.",
+    ),
+    row(
+        "store.ssh.host-key.changed",
+        Family::Whole,
+        "This computer shows another key than the one you accepted. Nothing was sent. It may have been set up again, or it may be another computer.",
+    ),
+    row(
+        "store.ssh.sign-in.method",
+        Family::Whole,
+        "This computer does not take that way of signing in. Use a key instead of a password, or a password instead of a key.",
+    ),
+    row(
+        "store.ssh.sign-in.more",
+        Family::Whole,
+        "This computer asks for more than one thing to sign in, which Ferry cannot do yet.",
+    ),
+    row(
+        "store.ssh.no-shell",
+        Family::Whole,
+        "This computer allows files only, and no terminal.",
+    ),
+    row(
+        "store.ssh.no-files",
+        Family::Whole,
+        "This computer allows a terminal only, and no files.",
+    ),
+    row(
+        "store.ssh.encryption",
+        Family::Whole,
+        "Ferry and this computer have no way of encrypting in common. Its SSH may be too old.",
+    ),
+    row(
+        "connection.ssh.host.empty",
+        Family::Whole,
+        "Enter the computer's address.",
+    ),
+    row(
+        "connection.ssh.user.empty",
+        Family::Whole,
+        "Enter the user name to sign in with.",
+    ),
+    row(
+        "connection.ssh.folder.in-use",
+        Family::Whole,
+        "Syncs use this connection, and changing where its paths begin would change where they point. Add a new connection for the other folder, or remove the syncs first.",
+    ),
+    row(
+        "connection.ssh.host-key.unreadable",
+        Family::Whole,
+        "The computer's key in the settings cannot be read. Get it from the computer again.",
+    ),
+    row(
+        "connection.ssh.key.passphrase",
+        Family::Whole,
+        "This key has a passphrase. Enter it to use the key.",
+    ),
+    row(
+        "connection.ssh.key.wrong-passphrase",
+        Family::Whole,
+        "That is not the key's passphrase.",
+    ),
+    row(
+        "connection.ssh.key.unreadable",
+        Family::Whole,
+        "Ferry cannot read that as a private key. An old one becomes readable with ssh-keygen -p -f and its name, on a computer.",
+    ),
+    row(
+        "connection.terminal.unsupported",
+        Family::Whole,
+        "Only a computer over SSH has a terminal.",
+    ),
+    row("terminal.ended", Family::Whole, "The terminal has ended."),
+    row(
+        "terminal.mosh.missing",
+        Family::Whole,
+        "This computer has no mosh, so the terminal uses SSH. It ends when the connection is lost.",
+    ),
+    row(
+        "terminal.mosh.no-utf8",
+        Family::Whole,
+        "mosh needs a UTF-8 locale, which this computer does not have, so the terminal uses SSH.",
+    ),
+    row(
+        "terminal.mosh.no-answer",
+        Family::Whole,
+        "mosh does not get through to this computer, so the terminal uses SSH. Its UDP ports 60000 to 61000 may be closed.",
+    ),
+    row(
+        "terminal.mosh.failed",
+        Family::Whole,
+        "mosh did not start on this computer, so the terminal uses SSH.",
+    ),
 ];
 
 fn find(code: &str) -> Option<&'static Code> {
@@ -694,18 +831,22 @@ fn find(code: &str) -> Option<&'static Code> {
 }
 
 /// The stable form of a code from below the boundary. Almost always the
-/// code itself; the exception is the one failure the app must recognise
-/// whatever kind the backend filed it under.
+/// code itself; the exceptions are the failures the app must recognise
+/// whatever kind the backend filed them under, and those of one kind of
+/// connection only.
 pub(crate) fn stable(code: String) -> String {
-    let untrusted = code
-        .rsplit('.')
-        .next()
-        .is_some_and(|last| last == "untrusted_certificate");
-    if untrusted {
-        TLS_UNTRUSTED.to_owned()
-    } else {
-        code
-    }
+    let own = match code.rsplit('.').next() {
+        Some("untrusted_certificate") => TLS_UNTRUSTED,
+        Some("host_key_unknown") => "store.ssh.host-key.unknown",
+        Some("host_key_changed") => "store.ssh.host-key.changed",
+        Some("sign_in_method") => "store.ssh.sign-in.method",
+        Some("sign_in_more") => "store.ssh.sign-in.more",
+        Some("no_shell") => "store.ssh.no-shell",
+        Some("no_files") => "store.ssh.no-files",
+        Some("no_common_encryption") => "store.ssh.encryption",
+        _ => return code,
+    };
+    own.to_owned()
 }
 
 /// Plain English for a code, or `None` for a code this build does not
@@ -793,7 +934,14 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 24] = [
+    const REASONS: [Reason; 32] = [
+        Reason::HostKeyUnknown,
+        Reason::HostKeyChanged,
+        Reason::SignInMethod,
+        Reason::SignInMore,
+        Reason::NoShell,
+        Reason::NoFiles,
+        Reason::NoCommonEncryption,
         Reason::TailscaleOff,
         Reason::ShareLevel,
         Reason::SharesNotListed,
@@ -806,6 +954,7 @@ mod tests {
         Reason::InvalidPath,
         Reason::MissingAbility,
         Reason::IsALink,
+        Reason::AnotherDisk,
         Reason::Timeout,
         Reason::NotRestartable,
         Reason::Injected,
@@ -848,6 +997,22 @@ mod tests {
             words_for("store.corrupt.damaged"),
             Some(find("damaged").unwrap().words)
         );
+    }
+
+    #[test]
+    fn every_failure_of_ssh_has_a_code_of_its_own_and_words() {
+        for (reason, code) in [
+            (Reason::HostKeyUnknown, "store.ssh.host-key.unknown"),
+            (Reason::HostKeyChanged, "store.ssh.host-key.changed"),
+            (Reason::SignInMethod, "store.ssh.sign-in.method"),
+            (Reason::SignInMore, "store.ssh.sign-in.more"),
+            (Reason::NoShell, "store.ssh.no-shell"),
+            (Reason::NoFiles, "store.ssh.no-files"),
+            (Reason::NoCommonEncryption, "store.ssh.encryption"),
+        ] {
+            assert_eq!(stable(format!("store.auth.{}", reason.code())), code);
+            assert_eq!(find(code).unwrap().family, Family::Whole);
+        }
     }
 
     #[test]

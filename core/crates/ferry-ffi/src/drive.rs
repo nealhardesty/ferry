@@ -759,6 +759,11 @@ mod imp {
                 let _ = shared.db.delete_account(account.id);
             }
         };
+        // Who signs in is known only afterwards, and may be another person
+        // with another Drive (SPEC §6.19): no run begins or goes on until
+        // it is. A sign-in that fails lets them start again.
+        let through = ferry_db::Through::Account(account.id);
+        let still = shared.still_through(through).await?;
         let connection = match shared.connect(id, pending.config.clone()) {
             Ok(connection) => connection,
             Err(error) => {
@@ -773,6 +778,33 @@ mod imp {
         {
             undo().await;
             return Err(error.into());
+        }
+        // Who it is, to name the account by. Not knowing is not a failure.
+        // Before anything below can fail: the new sign-in is already the one
+        // in use.
+        let who = connection.account().await.ok();
+        let email = who.as_ref().and_then(|who| who.email.clone());
+        let name = match (&email, created) {
+            (Some(email), _) => email.clone(),
+            (None, true) => "Google Drive".to_owned(),
+            (None, false) => account.display_name.clone(),
+        };
+        let same = match (&email, &account.login) {
+            (Some(now), Some(before)) => now.eq_ignore_ascii_case(before),
+            // Not known: taken for another person's.
+            _ => false,
+        };
+        // One that is not known is not written down as the one before.
+        let login = email;
+        let spec = spec(&name, login, Some(account_secret(id)));
+        if same {
+            shared.db.update_account(account.id, &spec, now_ms())?;
+            drop(still);
+        } else {
+            shared.lead_elsewhere(still, through, || {
+                locked(&shared.drive.connections).insert(id, connection.clone());
+                Ok(shared.db.redirect_account(account.id, &spec, now_ms())?)
+            })?;
         }
         // Google gives a refresh token on the first consent. Without one
         // the sign-in would last an hour and then fail in a sync.
@@ -796,20 +828,6 @@ mod imp {
             undo().await;
             return Err(error);
         }
-        // Who it is, to name the account by. Not knowing is not a failure.
-        let who = connection.account().await.ok();
-        let email = who.as_ref().and_then(|who| who.email.clone());
-        let name = match (&email, created) {
-            (Some(email), _) => email.clone(),
-            (None, true) => "Google Drive".to_owned(),
-            (None, false) => account.display_name.clone(),
-        };
-        let login = email.or_else(|| account.login.clone());
-        shared.db.update_account(
-            account.id,
-            &spec(&name, login, Some(account_secret(id))),
-            now_ms(),
-        )?;
         shared
             .db
             .set_account_state(account.id, AccountState::Ok, now_ms())?;

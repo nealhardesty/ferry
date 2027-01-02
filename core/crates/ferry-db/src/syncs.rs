@@ -605,7 +605,7 @@ fn has_run(pairs: &[SyncPair]) -> bool {
 
 /// Notes that a sync's definition changed and, if `flag`, makes its next
 /// run show its plan. The flag is only ever raised here, never lowered.
-fn touch_sync(tx: &Sqlite, sync: SyncId, flag: bool, now: UnixMillis) -> Result<()> {
+pub(crate) fn touch_sync(tx: &Sqlite, sync: SyncId, flag: bool, now: UnixMillis) -> Result<()> {
     tx.execute(
         "UPDATE sync SET needs_preview = max(needs_preview, ?3), updated_at = ?2 WHERE id = ?1",
         params![sync, now, flag],

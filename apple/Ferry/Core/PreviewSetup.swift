@@ -21,6 +21,9 @@
         case git
         /// As `populated`, with a Google Drive, signed in.
         case drive
+        /// As `populated`, with a computer over SSH, and one whose key has
+        /// changed since it was accepted.
+        case ssh
     }
 
     /// The setup half of `PreviewCore`: connections, locations, vaults and
@@ -91,8 +94,8 @@
         let documents = "/var/mobile/Containers/Data/Application/PREVIEW/Documents"
 
         /// The scenario a launch asks for with `-FerryPreviewScenario
-        /// fresh|first-location|populated|all-shares|drive`, for the interface tests and the
-        /// screenshots. Without it: populated.
+        /// fresh|first-location|populated|all-shares|drive|ssh`, for the
+        /// interface tests and the screenshots. Without it: populated.
         static var launchScenario: PreviewScenario {
             switch UserDefaults.standard.string(forKey: "FerryPreviewScenario") {
             case "fresh": .fresh
@@ -100,6 +103,7 @@
             case "all-shares": .allShares
             case "git": .git
             case "drive": .drive
+            case "ssh": .ssh
             default: .populated
             }
         }
@@ -129,6 +133,9 @@
             case .drive:
                 Self.populate(&state, documents: documents)
                 Self.addDrive(&state)
+            case .ssh:
+                Self.populate(&state, documents: documents)
+                Self.addComputers(&state)
             }
             self.state = Mutex(state)
         }
@@ -235,6 +242,29 @@
                 PreviewData.location(id: 10, name: "Google Drive", kind: .remote, path: "", connection: 6))
         }
 
+        private static func addComputers(_ state: inout State) {
+            func computer(_ host: String) -> ConnectionSettings {
+                .ssh(
+                    ssh: SshSettings(
+                        host: host, user: "sam", signIn: .key, publicKey: PreviewTerminal.key.publicKey,
+                        hostKey: PreviewTerminal.hostKey.key))
+            }
+            state.connections += [
+                connection(
+                    id: 7, name: "Mac mini", settings: computer(PreviewTerminal.host), state: .ok,
+                    lastSuccess: PreviewData.now - 60_000),
+                connection(
+                    id: 8, name: "Rebuilt", settings: computer(PreviewTerminal.changedHost), state: .needsSignIn,
+                    code: SshCode.hostKeyChanged),
+            ]
+            state.secrets[7] = "sample"
+            state.secrets[8] = "sample"
+            state.locations += [
+                PreviewData.location(id: 11, name: "Mac mini", kind: .remote, path: "", connection: 7),
+                PreviewData.location(id: 12, name: "Rebuilt", kind: .remote, path: "", connection: 8),
+            ]
+        }
+
         static func connection(
             id: Int64, name: String, settings: ConnectionSettings, state: ConnectionState = .unknown,
             code: String? = nil, lastSuccess: Int64? = nil, hasSecret: Bool = true, accountId: Int64? = nil
@@ -330,6 +360,7 @@
             case .s3: .s3
             case .webDav: .webDav
             case .googleDrive: .googleDrive
+            case .ssh: .ssh
             }
         }
     }

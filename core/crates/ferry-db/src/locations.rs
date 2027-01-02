@@ -305,6 +305,33 @@ fn get_vault(c: &Sqlite, id: VaultId) -> Result<Vault> {
         .ok_or_else(|| Error::not_found("vault", id))
 }
 
+/// What [`Db::update_location`] writes, inside a transaction.
+pub(crate) fn put_location(
+    tx: &Sqlite,
+    id: LocationId,
+    spec: &LocationSpec,
+    now: UnixMillis,
+) -> Result<Location> {
+    let n = tx
+        .execute(
+            "UPDATE location SET kind = ?2, name = ?3, connection_id = ?4, root_path = ?5, bookmark = ?6, \
+             vault_id = ?7, updated_at = ?8 WHERE id = ?1",
+            params![
+                id,
+                spec.kind,
+                spec.name,
+                spec.connection_id,
+                spec.root_path,
+                spec.bookmark,
+                spec.vault_id,
+                now
+            ],
+        )
+        .map_err(|e| Error::from(e).on("location"))?;
+    changed_one(n, "location", id)?;
+    get_location(tx, id)
+}
+
 /// Locations.
 impl Db {
     /// Adds a location.
@@ -478,26 +505,7 @@ impl Db {
         spec: &LocationSpec,
         now: UnixMillis,
     ) -> Result<Location> {
-        self.write(|tx| {
-            let n = tx
-                .execute(
-                    "UPDATE location SET kind = ?2, name = ?3, connection_id = ?4, root_path = ?5, bookmark = ?6, \
-                     vault_id = ?7, updated_at = ?8 WHERE id = ?1",
-                    params![
-                        id,
-                        spec.kind,
-                        spec.name,
-                        spec.connection_id,
-                        spec.root_path,
-                        spec.bookmark,
-                        spec.vault_id,
-                        now
-                    ],
-                )
-                .map_err(|e| Error::from(e).on("location"))?;
-            changed_one(n, "location", id)?;
-            get_location(tx, id)
-        })
+        self.write(|tx| put_location(tx, id, spec, now))
     }
 
     /// Replaces the platform's handle to a picked folder. Bookmarks go

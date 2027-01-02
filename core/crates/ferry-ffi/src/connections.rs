@@ -15,7 +15,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ferry_db::{ConnectionId, ConnectionSpec};
+use ferry_db::{ConnectionId, ConnectionSpec, Through};
 use ferry_store::{RelPath, Store};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -24,11 +24,13 @@ use zeroize::Zeroizing;
 use crate::backends::{self, BackendInfo};
 use crate::convert::now_ms;
 use crate::core::{Core, Shared};
+use crate::elsewhere::leads_elsewhere;
 use crate::error::{ErrorKind, FerryError};
 use crate::events::{Definition, Event};
 use crate::job::{Job, JobContext, job_handle};
 use crate::registry::connection_secret;
 use crate::runtime;
+use crate::ssh::SshSettings;
 
 /// The protocol of a connection (SPEC §8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
@@ -42,6 +44,8 @@ pub enum ConnectionKind {
     GoogleDrive,
     /// A WebDAV server (SPEC §8.6).
     WebDav,
+    /// A computer over SSH: its files and a terminal (SPEC §8.12).
+    Ssh,
 }
 
 impl From<ferry_db::ConnectionKind> for ConnectionKind {
@@ -51,6 +55,7 @@ impl From<ferry_db::ConnectionKind> for ConnectionKind {
             ferry_db::ConnectionKind::S3 => Self::S3,
             ferry_db::ConnectionKind::GoogleDrive => Self::GoogleDrive,
             ferry_db::ConnectionKind::WebDav => Self::WebDav,
+            ferry_db::ConnectionKind::Ssh => Self::Ssh,
         }
     }
 }
@@ -238,6 +243,11 @@ pub enum ConnectionSettings {
         /// Its settings.
         drive: DriveSettings,
     },
+    /// A computer over SSH.
+    Ssh {
+        /// Its settings.
+        ssh: SshSettings,
+    },
 }
 
 impl ConnectionSettings {
@@ -249,6 +259,7 @@ impl ConnectionSettings {
             Self::S3 { .. } => ConnectionKind::S3,
             Self::WebDav { .. } => ConnectionKind::WebDav,
             Self::GoogleDrive { .. } => ConnectionKind::GoogleDrive,
+            Self::Ssh { .. } => ConnectionKind::Ssh,
         }
     }
 
@@ -258,6 +269,7 @@ impl ConnectionSettings {
             Self::S3 { s3 } => (s3.endpoint.clone(), None),
             Self::WebDav { webdav } => (Some(webdav.url.clone()), None),
             Self::GoogleDrive { .. } => (None, None),
+            Self::Ssh { ssh } => (Some(ssh.host.clone()), ssh.away_host.clone()),
         }
     }
 }
@@ -479,6 +491,7 @@ fn target_name(settings: &ConnectionSettings) -> String {
         ConnectionSettings::S3 { s3 } => format!("bucket {}", s3.bucket),
         ConnectionSettings::WebDav { webdav } => webdav.url.clone(),
         ConnectionSettings::GoogleDrive { .. } => "Google Drive".to_owned(),
+        ConnectionSettings::Ssh { ssh } => ssh.host.clone(),
     }
 }
 
@@ -489,10 +502,14 @@ const fn kind_name(kind: ConnectionKind) -> &'static str {
         ConnectionKind::S3 => "S3",
         ConnectionKind::GoogleDrive => "Google Drive",
         ConnectionKind::WebDav => "WebDAV",
+        ConnectionKind::Ssh => "Computer over SSH",
     }
 }
 
 fn failure_words(error: &FerryError) -> &'static str {
+    if error.detail().code == "store.ssh.no-files" {
+        return "it allows a terminal only, and no files";
+    }
     match error.kind() {
         ErrorKind::Auth => "the sign-in was refused",
         ErrorKind::Unreachable => "it did not answer",
@@ -657,6 +674,54 @@ async fn smb_session_lines(
     Ok(())
 }
 
+/// Signs in to a computer over SSH, says what was found, and returns where
+/// its paths begin. A connection of its own, so that an earlier refusal is
+/// not repeated from memory: a person asked.
+#[cfg(feature = "ssh")]
+async fn ssh_lines(
+    ssh: &crate::ssh::SshSettings,
+    secret: Option<Zeroizing<String>>,
+    lines: &mut Vec<ReportLine>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    use ferry_store::backend::ssh::HostKey;
+
+    let server = backends::ssh_server(ssh, secret)?;
+    let info = server.sign_in().await?;
+    lines.push(line(
+        "Address",
+        format!(
+            "{} ({})",
+            info.peer,
+            if info.away { "away" } else { "home" }
+        ),
+        true,
+    ));
+    if let Some(key) = ssh.host_key.as_deref().and_then(HostKey::read) {
+        lines.push(line(
+            "Computer's key",
+            format!("{}, as accepted", key.fingerprint),
+            true,
+        ));
+    }
+    lines.push(line("Signed in as", ssh.user.trim(), true));
+    let terminal = if server.has_shell().await? {
+        "yes"
+    } else {
+        "no, this account has files only"
+    };
+    lines.push(line("Terminal", terminal, true));
+    Ok(backends::ssh_on_server(&server, &RelPath::root(), None))
+}
+
+#[cfg(not(feature = "ssh"))]
+async fn ssh_lines(
+    _: &crate::ssh::SshSettings,
+    _: Option<Zeroizing<String>>,
+    _: &mut Vec<ReportLine>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Err(backends::not_built(crate::ssh::WHAT))
+}
+
 /// Whether a list of shares that failed like this ends the test of a
 /// connection to one share. A sign-in that was refused does: tried again with
 /// the same password it only brings the account closer to being locked. All
@@ -730,15 +795,21 @@ async fn examine(
             job.until_cancelled(smb_session_lines(smb, candidate.secret.clone(), &mut lines))
                 .await?;
         }
-        let store = shared
-            .open_backend(
-                &candidate.settings,
-                candidate.secret.clone(),
-                candidate.account_id,
-                &RelPath::root(),
-                None,
-            )
-            .await?;
+        let store = if let ConnectionSettings::Ssh { ssh } = &candidate.settings {
+            // One sign-in for the whole test: a computer counts them.
+            job.until_cancelled(ssh_lines(ssh, candidate.secret.clone(), &mut lines))
+                .await?
+        } else {
+            shared
+                .open_backend(
+                    &candidate.settings,
+                    candidate.secret.clone(),
+                    candidate.account_id,
+                    &RelPath::root(),
+                    None,
+                )
+                .await?
+        };
         let (count, more) = list_root(store.as_ref(), &job).await?;
         let listed = if more {
             format!("more than {count} entries at the top")
@@ -803,6 +874,14 @@ impl Shared {
                 "connection.webdav.url.empty",
                 "a WebDAV connection needs an address",
             ),
+            ConnectionSettings::Ssh { ssh } if ssh.host.trim().is_empty() => invalid(
+                "connection.ssh.host.empty",
+                "a computer over SSH needs an address",
+            ),
+            ConnectionSettings::Ssh { ssh } if ssh.user.trim().is_empty() => invalid(
+                "connection.ssh.user.empty",
+                "a computer over SSH needs a user name",
+            ),
             _ => Ok(()),
         }
     }
@@ -862,6 +941,14 @@ impl Shared {
             );
         }
         self.refuse_share_change_in_use(&existing, &draft.settings)?;
+        // SPEC §6.19. Taken before the secret is replaced: no run signs in
+        // to the old server with the new one's password.
+        let through = Through::Connection(existing.id);
+        let moving = if leads_elsewhere(&existing, &draft) {
+            Some(self.still_through(through).await?)
+        } else {
+            None
+        };
         let mut secret_ref = existing.secret_ref.clone();
         if let Some(secret) = draft.secret.clone() {
             let name = connection_secret(id);
@@ -873,13 +960,20 @@ impl Shared {
                 secret_ref = Some(name);
             }
         }
-        let updated = self.db.update_connection(
-            existing.id,
-            &Self::spec_from(&draft, secret_ref),
-            now_ms(),
-        )?;
-        // Whatever was built from the old settings is stale.
-        self.registry.forget_connection(id, &self.locations_on(id)?);
+        let spec = Self::spec_from(&draft, secret_ref);
+        let updated = match moving {
+            None => {
+                let updated = self.db.update_connection(existing.id, &spec, now_ms())?;
+                // Whatever was built from the old settings is stale.
+                self.registry.forget_connection(id, &self.locations_on(id)?);
+                updated
+            }
+            Some(still) => self.lead_elsewhere(still, through, || {
+                let updated = self.db.redirect_connection(existing.id, &spec, now_ms())?;
+                self.registry.forget_connection(id, &self.locations_on(id)?);
+                Ok(updated)
+            })?,
+        };
         self.bus.emit(Event::DefinitionsChanged {
             what: Definition::Connections,
         });
@@ -899,29 +993,41 @@ impl Shared {
         existing: &ferry_db::Connection,
         settings: &ConnectionSettings,
     ) -> Result<(), FerryError> {
-        let (Ok(ConnectionSettings::Smb { smb: before }), ConnectionSettings::Smb { smb: after }) =
-            (backends::settings_of(existing), settings)
-        else {
-            return Ok(());
+        let (code, message) = match (backends::settings_of(existing), settings) {
+            (Ok(ConnectionSettings::Smb { smb: before }), ConnectionSettings::Smb { smb: after })
+                // Servers compare share names without regard to case.
+                if before.share.trim().to_lowercase() != after.share.trim().to_lowercase() =>
+            {
+                (
+                    "connection.smb.share.in-use",
+                    "Syncs use this connection, and changing its shares would change \
+                     where they point. Add a new connection for the other shares, or \
+                     remove the syncs first.",
+                )
+            }
+            // Where paths begin on a computer over SSH, for the same reason
+            // (SPEC §8.12).
+            (Ok(ConnectionSettings::Ssh { ssh: before }), ConnectionSettings::Ssh { ssh: after })
+                if before.folder.as_deref().unwrap_or_default()
+                    != after.folder.as_deref().unwrap_or_default() =>
+            {
+                (
+                    "connection.ssh.folder.in-use",
+                    "Syncs use this connection, and changing its folder would change \
+                     where they point. Add a new connection for the other folder, or \
+                     remove the syncs first.",
+                )
+            }
+            _ => return Ok(()),
         };
-        // Servers compare share names without regard to case.
-        if before.share.trim().to_lowercase() == after.share.trim().to_lowercase() {
-            return Ok(());
-        }
         for location in self.db.locations()? {
             if location.connection_id != Some(existing.id) {
                 continue;
             }
             if !self.db.location_use(location.id)?.deletable() {
-                return Err(
-                    FerryError::new(ErrorKind::Conflict, "connection.smb.share.in-use")
-                        .with_retryable(false)
-                        .with_message(
-                            "Syncs use this connection, and changing its shares would change \
-                             where they point. Add a new connection for the other shares, or \
-                             remove the syncs first.",
-                        ),
-                );
+                return Err(FerryError::new(ErrorKind::Conflict, code)
+                    .with_retryable(false)
+                    .with_message(message));
             }
         }
         Ok(())
@@ -1072,6 +1178,14 @@ impl Core {
             let job = Job::spawn(&shared.tasks, &shared.root, move |job| async move {
                 let report = examine(Arc::clone(&core), candidate, job).await?;
                 core.record_state(id, &report);
+                // What the test proved good may be used again, if the
+                // computer had refused it before.
+                #[cfg(feature = "ssh")]
+                if report.ok
+                    && let Some(server) = core.ssh_server_in_use(id)
+                {
+                    server.ask_again().await;
+                }
                 Ok(report)
             })?;
             Ok(ConnectionTestRun::new(job))
@@ -1232,6 +1346,17 @@ mod tests {
             secret: Some("s3cr3t-key".into()),
             account_id: None,
         }
+    }
+
+    #[test]
+    fn a_computer_that_gives_no_files_is_not_blamed_on_the_build() {
+        let error = FerryError::from(
+            ferry_store::Error::unsupported("no sftp").with_reason(ferry_store::Reason::NoFiles),
+        );
+        assert_eq!(
+            failure_words(&error),
+            "it allows a terminal only, and no files"
+        );
     }
 
     #[test]
@@ -1422,7 +1547,7 @@ mod tests {
     #[test]
     fn every_backend_is_listed() {
         let (core, _dir) = started();
-        assert_eq!(core.backends().len(), 4);
+        assert_eq!(core.backends().len(), 5);
     }
 }
 

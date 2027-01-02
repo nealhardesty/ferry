@@ -19,7 +19,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ferry_db::{LocationId, LocationKind};
+use ferry_db::{LocationId, LocationKind, Through};
 
 use crate::convert::now_ms;
 use crate::core::{Core, CoreConfig};
@@ -120,6 +120,8 @@ impl Core {
             let existing = shared.db.location(LocationId(id))?;
             let mut spec = existing.spec.clone();
             spec.bookmark = bookmark;
+            let mut folders = Vec::new();
+            let mut moving = None;
             if let Some(path) = path.filter(|path| *path != existing.root_path) {
                 if existing.kind != LocationKind::Device {
                     return Err(FerryError::new(
@@ -133,14 +135,28 @@ impl Core {
                 for folder in shared.db.sub_locations(existing.id)? {
                     if let Some(at) = &folder.parent_path {
                         let moved = Path::new(&path).join(at).to_string_lossy().into_owned();
-                        shared.db.set_location_root(folder.id, &moved, now_ms())?;
-                        shared.registry.rebuild_location(folder.id.0);
+                        folders.push((folder.id, moved));
                     }
                 }
                 spec.root_path = path;
+                moving = Some(shared.still_through(Through::Location(existing.id)).await?);
             }
-            let updated = shared.db.update_location(existing.id, &spec, now_ms())?;
-            shared.registry.rebuild_location(id);
+            let updated = match moving {
+                None => {
+                    let updated = shared.db.update_location(existing.id, &spec, now_ms())?;
+                    shared.registry.rebuild_location(id);
+                    updated
+                }
+                // Another path may be the same folder, moved, or another
+                // one (SPEC §6.19).
+                Some(still) => {
+                    shared.lead_elsewhere(still, Through::Location(existing.id), || {
+                        Ok(shared
+                            .db
+                            .redirect_location(existing.id, &spec, &folders, now_ms())?)
+                    })?
+                }
+            };
             shared.bus.emit(Event::DefinitionsChanged {
                 what: Definition::Locations,
             });

@@ -501,6 +501,7 @@ impl Shared {
                 .with_message("a vault needs a password"));
         }
         check_keeping(request.keep_password, request.unattended)?;
+        let as_of = self.registry.changes();
         let location = self.db.location(LocationId(request.location_id))?;
         let store = self.store(location.id.0).await?;
         let created = VaultStore::create(
@@ -526,7 +527,9 @@ impl Shared {
                 return Err(error);
             }
         };
-        self.registry.keep_vault(vault.id.0, created);
+        // Not kept when its storage was led elsewhere meanwhile: it is
+        // unlocked again at its first use.
+        self.registry.keep_vault(vault.id.0, created, as_of);
         if request.keep_password {
             self.keep_password(&vault, &spec, &password, request.unattended)
                 .await?;
@@ -630,7 +633,11 @@ impl Shared {
         self.vault_status(vault_id)
     }
 
-    fn lock_vault_call(&self, vault_id: i64, reason: LockReason) -> Result<bool, FerryError> {
+    pub(crate) fn lock_vault_call(
+        &self,
+        vault_id: i64,
+        reason: LockReason,
+    ) -> Result<bool, FerryError> {
         self.db.vault(VaultId(vault_id))?;
         let Some(handle) = self.registry.vault(vault_id) else {
             return Ok(false);

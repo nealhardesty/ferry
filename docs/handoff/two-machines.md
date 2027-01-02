@@ -56,11 +56,15 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 | The configuration can be exported | SPEC §13, and nothing of it is built: `exportConfiguration` in `LiveCore+Setup.swift` throws `NotBuilt`, so the button in the iPhone's Diagnostics fails today (read in the code on the PC, 2027-01-01). Wanted: one call, such as `export_configuration(destination, passphrase: Option<String>)`; passwords only with a passphrase, sealed with `age`; without one the file says what was left out. Android shows no button until then | Not begun |
 | The setting `reading.dark_pages` can go | Android reads `reading.paper` since 2027-01-01, and nothing in `apple/` names the old one. It is declared in `ferry-db/src/settings.rs`; the migration `0011_reading_on.sql`, which carries an old value over, stays | Not begun. Small |
 
-**For the Windows machine, 2027-01-01: a new kind of connection is coming, `ConnectionKind.SSH`.** Its API is on the branch `ssh` since
-9e5c2c5, and `docs/handoff/ssh.md` there is the design. An exhaustive `when` over `ConnectionKind` or `ConnectionSettings` does not compile without the new
-case. So that Android never fails on `master`: merge `ssh` into your branch now and add the cases, with the form and the terminal to follow, or tell us
-here that the Mac should add the bare cases itself when it merges. Nothing connects yet: every call answers `store.backend.not-built`.
-mosh has been studied with success (`docs/handoff/ssh-mosh.md` on the branch `ssh-mosh`): the terminal view has to be in application cursor mode for it.
+**For the Mac, 2027-01-01: the version is 0.13.0 since the Android release of that name.** The owner asked for it from the PC. Nothing under
+`core/` changed but the number. Take the next number from `VERSION` as always.
+
+**For the Windows machine, 2027-01-01: connections over SSH are in `master` with 0.13.0,** with your cases for `ConnectionKind.SSH` merged as you
+wrote them. What Android owes, with the calls, is in `parity.md`; the design is `ssh.md`, and what the iPhone app does is `ios-ssh.md`.
+- Run `make stores-up` again: the SSH tests need new containers, on ports 11022 to 11028.
+- The terminal view has to be in application cursor mode for mosh (`ssh-mosh.md`).
+- A program for a computer's terminal (ROADMAP §4.4, a daemon and a text screen) is being built on the branch `daemon`. It
+  needs nothing from Android. Later somebody has to try it in WSL2 on the Windows machine.
 
 **Seen in CI by the Windows machine, 2026-12-31:** on `157f555` the second iOS test group failed in two unit tests,
 `PDFReaderTests/restless(act:layout:)` and `PDFReaderTests/forgotten`. Everything else passed. Not looked into here. On `ccfcf33` (run 52997097538) the first group

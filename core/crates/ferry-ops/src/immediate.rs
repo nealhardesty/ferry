@@ -9,7 +9,7 @@ use ferry_store::{
 };
 
 use crate::error::{OpsError, OpsResult, rel};
-use crate::ops::{Ops, SMALL_READ_LIMIT};
+use crate::ops::{NEW_FILE_LIMIT, Ops};
 use crate::transfer::{sha256_of, write_safely};
 use crate::types::{Item, child};
 
@@ -86,13 +86,14 @@ impl Ops {
 
     /// Makes a file with the given contents (ARCHITECTURE §9.2: Operations,
     /// new file). The app supplies the starting text of a text, Markdown or
-    /// HTML file (SPEC §17.1); it is small, so it crosses the binding as
-    /// bytes (ARCHITECTURE §9.1).
+    /// HTML file (SPEC §17.1), or the pages taken out of a PDF (SPEC
+    /// §22.10). It has them in memory, so they cross the binding as bytes.
     ///
     /// # Errors
     ///
     /// `Conflict` with `conflict.already_exists` when the name is taken;
-    /// `Unsupported` with `unsupported.too_large` for more than 1 MB.
+    /// `Unsupported` with `unsupported.too_large` for more than
+    /// [`NEW_FILE_LIMIT`].
     pub async fn new_file(
         &self,
         location: LocationId,
@@ -100,7 +101,7 @@ impl Ops {
         name: &str,
         contents: Vec<u8>,
     ) -> OpsResult<Item> {
-        if contents.len() as u64 > SMALL_READ_LIMIT {
+        if contents.len() as u64 > NEW_FILE_LIMIT {
             return Err(too_large(contents.len() as u64));
         }
         Ok(self.new_file_inner(location, dir, name, contents).await?)
@@ -178,9 +179,7 @@ pub(crate) fn taken(path: &ferry_store::RelPath) -> Error {
 pub(crate) fn too_large(size: u64) -> OpsError {
     OpsError::new(
         ErrorKind::Unsupported,
-        format!(
-            "{size} bytes is more than the {SMALL_READ_LIMIT} that cross as bytes; open it as a file"
-        ),
+        format!("{size} bytes is more than the {NEW_FILE_LIMIT} a new file is made from"),
     )
     .with_detail("too_large")
 }
