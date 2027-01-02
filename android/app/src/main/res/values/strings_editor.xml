@@ -38,7 +38,7 @@
     <string name="editor_sign_bracket_close">Closing bracket</string>
     <string name="editor_sign_paren_open">Opening parenthesis</string>
     <string name="editor_sign_paren_close">Closing parenthesis</string>
-    <string name="editor_sign_quote">Quotation mark</string>
+    <string name="editor_sign_quote">Double quote</string>
     <string name="editor_sign_apostrophe">Apostrophe</string>
     <string name="editor_sign_equals">Equals</string>
     <string name="editor_sign_slash">Slash</string>
