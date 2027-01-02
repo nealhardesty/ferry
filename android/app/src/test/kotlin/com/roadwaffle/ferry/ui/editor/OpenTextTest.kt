@@ -124,6 +124,52 @@ class OpenTextTest : CoreFixture() {
         }
 
     @Test(timeout = 30_000)
+    fun `what is typed in an empty file is noticed`() =
+        on {
+            // Its text equals the one that stands there before anything is read.
+            file("new.txt").writeText("")
+            val text = open("new.txt")
+            text.edit(pane)
+            text.type("first")
+            assertTrue(text.isDirty)
+            text.saved()
+            assertEquals("first", file("new.txt").readText())
+        }
+
+    @Test(timeout = 30_000)
+    fun `what is typed after the same text was read again is noticed`() =
+        on {
+            file("a.txt").writeText("same")
+            val text = open("a.txt")
+            val before = text.content
+            text.load()
+            until("it is read again") { text.content !== before }
+            text.edit(pane)
+            text.type(" and more")
+            assertTrue(text.isDirty)
+            text.saved()
+            assertEquals("same and more", file("a.txt").readText())
+        }
+
+    @Test(timeout = 30_000)
+    fun `what is typed while the file is read again stays`() =
+        on {
+            file("a.txt").writeText("old")
+            val text = open("a.txt")
+            file("a.txt").writeText("theirs, and longer")
+            text.load()
+            // Reading goes on elsewhere, and this comes between.
+            text.edit(pane)
+            text.type(" mine")
+            delay(1.seconds)
+            assertEquals("old mine", text.content.plain())
+            assertTrue(text.isDirty)
+            text.saved()
+            assertEquals(Saving.Changed, text.saving)
+            assertEquals("theirs, and longer", file("a.txt").readText())
+        }
+
+    @Test(timeout = 30_000)
     fun `a file larger than one piece is read and written whole`() =
         on {
             val line = "0123456789 abcdefghijklmnopqrstuvwxyz äöü\n"

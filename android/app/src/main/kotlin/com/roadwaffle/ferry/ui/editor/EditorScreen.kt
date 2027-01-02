@@ -389,7 +389,7 @@ private fun TextArea(
         factory = {
             EditorView(it, isSecret, isKeyOfText).apply {
                 colorScheme = colors
-                isEditable = mayType
+                this.mayType = mayType
                 isLineNumberEnabled = looks.numbers && model.countsLines
                 isWordwrap = looks.wraps
                 show(content, model.language, isSameFile = false)
@@ -412,12 +412,9 @@ private fun TextArea(
             if (view.isWordwrap != looks.wraps) view.isWordwrap = looks.wraps
             view.setLetters(density.density, density.fontScale)
             view.show(content, model.language, isSameFile = true)
-            if (view.isEditable != mayType) view.isEditable = mayType
+            view.mayType = mayType
             view.isHighlightCurrentLine = mayType
-            if (mayType && model.wantsKeyboard) {
-                model.wantsKeyboard = false
-                view.post { view.beginTyping() }
-            }
+            if (mayType && model.wantsKeyboard) view.beginTyping { model.wantsKeyboard = false }
         },
         onRelease = { view ->
             model.top = view.firstVisibleLine

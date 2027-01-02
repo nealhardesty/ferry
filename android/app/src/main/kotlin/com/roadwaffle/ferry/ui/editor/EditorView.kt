@@ -14,7 +14,6 @@ import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.view.WindowInsets
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -136,32 +135,45 @@ internal class EditorView(
         if (top > 0) post { jumpTo(top) }
     }
 
-    private var waitsForWindow = false
+    /** What was said, where [isEditable] also says no for as long as the lines are laid out. */
+    var mayType = true
+        set(may) {
+            if (field == may) return
+            field = may
+            isEditable = may
+        }
 
-    /** With the keyboard, as soon as a dialog that is just closing has let go of the window. */
-    fun beginTyping() {
-        requestFocus()
-        waitsForWindow = !hasWindowFocus()
-        if (!waitsForWindow) showKeyboard(KEYBOARD_TRIES)
-    }
+    private var isAsking = false
 
     /**
-     * Asked for a moment long: a view just made can take no focus before it has its place, and the keyboard that is
-     * there can still be that of the dialog, and go with it. Once the focus was here and went on, it is left alone.
+     * With the keyboard. It is asked for a moment long: a dialog that is closing still has the window, a view just
+     * made can take no focus before it has its place nor be typed in before its lines are laid out, and the keyboard
+     * that is there can go with the dialog.
+     * [onDone] is not called by a view that is taken away before, and the next one asks.
      */
-    private fun showKeyboard(
-        tries: Int,
-        wasHere: Boolean = false,
-    ) {
-        if (!isEditable || (wasHere && !isFocused)) return
-        val isHere = isFocused || requestFocus()
-        if (isHere && rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true) showSoftInput()
-        if (tries > 1) postDelayed({ showKeyboard(tries - 1, isHere) }, KEYBOARD_AFTER_MS)
+    fun beginTyping(onDone: () -> Unit) {
+        if (isAsking) return
+        isAsking = true
+        post { askForKeyboard(KEYBOARD_ASKED, KEYBOARD_WAITS, onDone) }
     }
 
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus && waitsForWindow) post { beginTyping() }
+    private fun askForKeyboard(
+        times: Int,
+        waits: Int,
+        onDone: () -> Unit,
+    ) {
+        val isHere = hasWindowFocus() && isEditable && (isFocused || (times == KEYBOARD_ASKED && requestFocus()))
+        if (isHere) showSoftInput()
+        val left = if (isHere) times - 1 else times
+        // Once the focus was here and went on, it is left alone.
+        val wentOn = times < KEYBOARD_ASKED && hasWindowFocus() && !isFocused
+        val isOver = left == 0 || waits == 0 || !mayType || wentOn
+        if (!isOver && isAttachedToWindow) {
+            postDelayed({ askForKeyboard(left, waits - 1, onDone) }, KEYBOARD_AFTER_MS)
+            return
+        }
+        isAsking = false
+        if (isOver) onDone()
     }
 
     private var letters = 0f to 0f
@@ -758,7 +770,8 @@ internal class EditorView(
         /** As much as one app can hand another at once, with room for the rest of the message. */
         private const val CLIPBOARD_MOST = 400 * 1024
         private const val LETTERS = 14f
-        private const val KEYBOARD_TRIES = 4
+        private const val KEYBOARD_ASKED = 4
+        private const val KEYBOARD_WAITS = 40
         private const val KEYBOARD_AFTER_MS = 250L
         private const val MARGIN = 6f
         private const val LINE_SPACING = 1.15f

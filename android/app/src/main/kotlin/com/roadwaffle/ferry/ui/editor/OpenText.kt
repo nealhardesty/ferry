@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
@@ -93,8 +94,11 @@ internal class OpenText(
     var phase by mutableStateOf<Phase>(Phase.Loading)
         private set
 
-    /** What the editor shows and changes. Another object is another text. */
-    var content by mutableStateOf(FoldedText(""))
+    /**
+     * What the editor shows and changes. Another object is another text, also where the words are the same: compared
+     * by its words, the text of an empty file would never have taken the place of this one.
+     */
+    var content by mutableStateOf(FoldedText(""), referentialEqualityPolicy())
         private set
     var onlyRead by mutableStateOf<OnlyRead?>(null)
         private set
@@ -223,12 +227,15 @@ internal class OpenText(
                         phase = Phase.Failed(unreadable)
                         return
                     }
+                    val text = withContext(work) { FoldedText(decoded.text) }
+                    // Typed while it was read anew: what is typed stays, and saving it asks about the file.
+                    if (isDirty) return
                     onlyRead = if (mayWrite) null else OnlyRead.READ_ONLY
                     seen = read.seen
                     format = decoded.format
                     saved = decoded.text
                     isMissing = false
-                    show(withContext(work) { FoldedText(decoded.text) })
+                    show(text)
                     phase = Phase.Whole
                     take(draft)
                 }

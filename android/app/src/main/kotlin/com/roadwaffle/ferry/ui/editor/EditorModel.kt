@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
@@ -111,7 +112,7 @@ internal class EditorModel(
     val language: Language get() = Language.of(text.path)
 
     /** The copy a following pane shows. */
-    var followed by mutableStateOf<FoldedText?>(null)
+    var followed by mutableStateOf<FoldedText?>(null, referentialEqualityPolicy())
 
     /** The line at the top, for a view that is made anew. */
     var top = 0

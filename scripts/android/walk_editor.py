@@ -21,6 +21,7 @@ from walk import Stopped, nodes, press, reach, see, shell, tap, wait, words
 
 PICTURES = sys.argv[5]
 HOME = "/sdcard/Ferry/Text"
+VAULT = "/sdcard/Ferry/TextVault"
 PHONE = "wm size 1080x2400; wm density 420"  # as a phone, also on an emulator of a foldable
 SECRET = "harbourmastersecret"
 CODE = """// How far a ferry goes.
@@ -73,10 +74,14 @@ def must(what: str, found, wanted) -> None:
         raise Stopped(f"{what}: {found!r}, and not {wanted!r}")
 
 
+def texts() -> list[str]:
+    """What the editors show, as TalkBack is told."""
+    shown = [n for n in nodes() if n.get("resource-id", "").endswith("ferry-text") or "EditText" in n.get("class", "")]
+    return [n.get("text", "") for n in shown]
+
+
 def text() -> str:
-    """What the editor shows, as TalkBack is told."""
-    field = [n for n in nodes() if n.get("resource-id", "").endswith("ferry-text") or "EditText" in n.get("class", "")]
-    return field[-1].get("text", "") if field else ""
+    return (texts() or [""])[-1]
 
 
 def shows(part: str) -> None:
@@ -127,8 +132,13 @@ def saved(name: str, wanted: bytes) -> None:
     wait(f"{name} as it was typed", lambda: content(name) == wanted)
 
 
+def top(name: str) -> None:
+    see(name)
+    press(walk.top_button(name))
+
+
 def menu(entry: str) -> None:
-    press(walk.top_button("More"))
+    top("More")
     chosen(entry)
 
 
@@ -143,7 +153,7 @@ def chosen(entry: str) -> None:
 
 def begin() -> None:
     shell(PHONE)
-    wait("the files of the last walk to go", lambda: shell(f"rm -rf {HOME}; ls -d {HOME} 2>/dev/null").strip() == "")
+    wait("the files of the last walk to go", lambda: shell(f"rm -rf {HOME} {VAULT}; ls -d {HOME} {VAULT} 2>/dev/null").strip() == "")
     walk.fresh_install()
     put("crossing.rs", CODE.encode())
     put("letter.txt", "Dear harbour master,\r\n".encode("utf-16"))
@@ -348,7 +358,7 @@ def large() -> None:
 
 
 def made() -> None:
-    press(walk.top_button("More"))
+    top("More")
     chosen("New Text File")
     tap("Create")
     see("Hide Keyboard")
@@ -399,7 +409,7 @@ def vault() -> None:
     reach("Create Vault")
     see("TextVault")
     see("New Folder")
-    press(walk.top_button("More"))
+    top("More")
     chosen("New Text File")
     tap("Create")
     see("Undo")
@@ -442,11 +452,22 @@ def locked_from_browse() -> None:
         walk.go_back()
     tap("Keep Editing")
     # Lock All is in the list of locations, in a pane of its own.
-    menu("Two Panes")
-    wait("the list of locations", lambda: any(words(n) == "Add Location" for n in nodes()))
+    menu("Show Two Panes")
+    locations_beside()
     walk.button_of("TextVault", "More")
     tap("Lock")
     see("Locked")
+
+
+def locations_beside() -> None:
+    """The list of locations, in the pane that has just opened."""
+    time.sleep(1)
+    for _ in range(6):
+        if any(words(n) == "Add Location" for n in nodes()):
+            return
+        press(see("Back", last=True))
+        time.sleep(1)
+    raise Stopped("the second pane has no list of locations")
 
 
 def forms() -> None:
@@ -479,9 +500,19 @@ def forms() -> None:
     time.sleep(3)
     shows("//kept")
     picture("25-wide")
-    menu("Two Panes")
-    time.sleep(2)
+    menu("Show Two Panes")
+    locations_beside()
+    for part in ("This Phone", "Ferry", "Text", "crossing.rs"):
+        press(see(part, last=True))
+        time.sleep(1)
+    # One text in both: the other pane has what was typed here and is in no file yet.
+    wait("the text in both panes", lambda: len([t for t in texts() if "//kept" in t]) == 2)
     picture("26-two-panes")
+    write("//both")
+    wait("what is typed in one, in the other", lambda: len([t for t in texts() if "//both" in t]) == 2)
+    picture("27-typed-in-one")
+    ctrl("s")
+    saved("crossing.rs", CODE.encode() + b"//kept//both")
 
 
 def nowhere(when: str) -> None:
