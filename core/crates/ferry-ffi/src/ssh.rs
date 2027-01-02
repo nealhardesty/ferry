@@ -115,6 +115,7 @@ pub enum SshFiles {
     Commands,
 }
 
+#[cfg(feature = "ssh")]
 impl SshFiles {
     pub(crate) const fn words(self) -> &'static str {
         match self {
