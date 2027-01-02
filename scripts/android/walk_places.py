@@ -451,7 +451,7 @@ def usb_drive() -> None:
     if volume()[2] in shell("ls /storage"):
         raise Stopped("the disk is mounted like a card, not like a USB drive")
     picture("15-usb")
-    shell(f"rm -f /sdcard/Ferry/{NAME}/*; echo 'from the phone' >/sdcard/Ferry/{NAME}/drive.txt")
+    shell(f"mkdir -p /sdcard/Ferry/{NAME}; rm -f /sdcard/Ferry/{NAME}/*; echo 'from the phone' >/sdcard/Ferry/{NAME}/drive.txt")
     drive = next(words(n) for n in nodes() if words(n).startswith(CARD))
     open_work()
     copy_to("drive.txt", drive)

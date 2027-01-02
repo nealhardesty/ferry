@@ -263,24 +263,26 @@ def slideshow_plays() -> None:
 
 
 def slideshow_keys() -> None:
-    at = lambda: next((words(n) for n in nodes() if re.fullmatch(r"\d of 5", words(n))), "")
-    # At the film, whose own controls would take the keys.
-    for _ in range(5):
-        if wait("a slide", at) == "3 of 5":
-            break
-        tap("Next")
-        time.sleep(1)
-    tap("Full Screen")
-    gone("Full Screen")
+    """Also at a film, whose own controls take the keyboard. That screen may not be described, so the ones beside it are."""
+    work()
+    tap("Trip")
+    see("1 of 5")
+    full, forward = see("Full Screen"), see("Next")
+    for button in (forward, forward, full):
+        press(button)
+        time.sleep(2)
     shell("input keyevent BACK")
-    before = "3 of 5"
-    see(before)
+    time.sleep(2)
     keys(22)
-    wait("the next by the arrow", lambda: at() not in ("", before))
+    see("4 of 5")
     keys(21)
-    wait("back by the arrow", lambda: at() == before)
-    keys(62)
-    gone("Play")
+    time.sleep(2)
+    keys(22)
+    see("4 of 5")
+    keys(21)
+    time.sleep(2)
+    keys(62)  # plays the slideshow and not the film alone: it comes to the last picture by itself
+    shows(GREEN, 40)
     keys(111)
     see("Play")
     keys(CTRL, 8)
