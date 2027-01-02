@@ -176,7 +176,7 @@ pub(crate) fn leads_elsewhere(before: &ferry_db::Connection, after: &ConnectionD
 /// What decides which files a connection reaches, each part written in one
 /// way only. A setting added to a kind has to be placed here or ignored by
 /// name.
-fn place(settings: &ConnectionSettings) -> Vec<String> {
+pub(crate) fn place(settings: &ConnectionSettings) -> Vec<String> {
     use crate::connections::{DriveSettings, S3Settings, SmbSettings, WebDavSettings};
     use crate::ssh::SshSettings;
     let host = |host: &str| host.trim().trim_end_matches('.').to_lowercase();

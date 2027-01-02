@@ -464,6 +464,25 @@ impl Setup {
         }
     }
 
+    /// Shows every secret in it to `see`, each JSON value inside one too:
+    /// for a log that must never write one.
+    pub fn secrets(&self, mut see: impl FnMut(&str)) {
+        let of_accounts = self
+            .accounts
+            .iter()
+            .flat_map(|account| [&account.token, &account.client]);
+        let others = self
+            .connections
+            .iter()
+            .map(|connection| &connection.secret)
+            .chain(self.vaults.iter().map(|vault| &vault.password))
+            .chain(self.shares.iter().map(|share| &share.secret))
+            .chain(self.repositories.iter().map(|repository| &repository.token));
+        for secret in of_accounts.chain(others).flatten() {
+            see(secret.expose());
+        }
+    }
+
     /// Every secret that is not in the file and that using it will ask
     /// for. The password of a vault is among them also when Ferry never
     /// kept it: without it the vault is lost.

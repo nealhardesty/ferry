@@ -13,15 +13,15 @@ pub struct Stamp {
     /// The year.
     pub year: i64,
     /// The month, 1 to 12.
-    pub month: u8,
+    pub month: u32,
     /// The day, 1 to 31.
-    pub day: u8,
+    pub day: u32,
     /// The hour, 0 to 23.
-    pub hour: u8,
+    pub hour: u32,
     /// The minute.
-    pub minute: u8,
+    pub minute: u32,
     /// The second.
-    pub second: u8,
+    pub second: u32,
 }
 
 /// The longest a device's name may be in the name of a file.

@@ -174,6 +174,7 @@ pub(crate) struct Shared {
     pub(crate) terminals: crate::ssh::terminal::Terminals,
     /// What is kept for repositories (`git`).
     pub(crate) git: crate::git::State,
+    pub(crate) backup: crate::backup::State,
     /// What is kept for unattended sync (`background.rs`).
     pub(crate) background: crate::background::Background,
     /// What this process knows about the Ferry PIN (`pin.rs`).
@@ -283,6 +284,7 @@ impl Core {
                 app_locked: AtomicBool::new(false),
                 asks_first: AtomicBool::new(false),
                 git: crate::git::State::default(),
+                backup: crate::backup::State::default(),
                 background: crate::background::Background::default(),
                 pin: crate::pin::PinGuard::default(),
                 log,
@@ -311,9 +313,11 @@ impl Core {
             // A clone that was whole and not yet listed (SPEC §11.1). Not
             // waited for: the secret store may not answer yet.
             let core = Arc::clone(&shared);
-            shared
-                .tasks
-                .spawn(async move { core.finish_clones().await });
+            shared.tasks.spawn(async move {
+                // And what a restore that was cut off left there (SPEC §13).
+                core.finish_restores().await;
+                core.finish_clones().await;
+            });
             Ok(Arc::new(Self { shared }))
         })
         .await

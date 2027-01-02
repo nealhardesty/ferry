@@ -116,7 +116,12 @@ fn plain(name: &str) -> String {
     }
 }
 
-pub(super) fn valid_pin(fingerprint: &str) -> Result<(), FerryError> {
+/// Whether a folder can have this name when it is cloned into.
+pub(crate) fn is_clone_name(name: &str) -> bool {
+    !(name.is_empty() || name.contains('/') || name.starts_with('.'))
+}
+
+pub(crate) fn valid_pin(fingerprint: &str) -> Result<(), FerryError> {
     ferry_store::backend::net::CertFingerprint::from_hex(fingerprint)
         .map(drop)
         .map_err(FerryError::from)
@@ -205,10 +210,31 @@ impl Shared {
         self: &Arc<Self>,
         request: RepoCloneRequest,
     ) -> Result<Arc<RepoCloneRun>, FerryError> {
+        self.start_clone_of(std::future::ready(Ok(request)), false)
+    }
+
+    /// As [`start_clone`](Self::start_clone), with a request that takes a
+    /// moment to make. `any_branch`: when the branch it names is not
+    /// there, the remote's own default.
+    pub(crate) fn start_clone_of(
+        self: &Arc<Self>,
+        request: impl Future<Output = Result<RepoCloneRequest, FerryError>> + Send + 'static,
+        any_branch: bool,
+    ) -> Result<Arc<RepoCloneRun>, FerryError> {
         self.ensure_running()?;
         let shared = Arc::clone(self);
         let job = Job::spawn(&self.tasks, &self.root, |job| async move {
-            let result = shared.clone_now(request, &job).await;
+            let request = request.await?;
+            let again = any_branch.then(|| RepoCloneRequest {
+                branch: None,
+                ..request.clone()
+            });
+            let mut result = shared.clone_now(request, &job).await;
+            if let (Err(error), Some(again)) = (&result, again)
+                && error.detail().code == "git.branch.missing"
+            {
+                result = shared.clone_now(again, &job).await;
+            }
             if let Err(error) = &result {
                 crate::log::warn(&shared, "git", &format!("clone: {}", error.detail().code));
             }
@@ -241,7 +267,7 @@ impl Shared {
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .map_or_else(|| address.folder_name(), str::to_owned);
-        if name.contains('/') || name.starts_with('.') {
+        if !is_clone_name(&name) {
             return Err(refused("git.clone.name").with_path(name));
         }
         let parent = match request.location_id {

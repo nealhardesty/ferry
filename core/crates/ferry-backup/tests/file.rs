@@ -539,7 +539,7 @@ proptest! {
     }
 
     #[test]
-    fn names_of_copies_are_safe_and_found_again(device in ".{0,60}", day in 1_u8..29) {
+    fn names_of_copies_are_safe_and_found_again(device in ".{0,60}", day in 1_u32..29) {
         let at = Stamp { year: 2027, month: 2, day, hour: 0, minute: 0, second: 0 };
         let name = file_name(Some(&device), "abcdef12", at, false);
         prop_assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.'));

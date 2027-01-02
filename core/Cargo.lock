@@ -1106,6 +1106,7 @@ version = "0.13.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "ferry-backup",
  "ferry-db",
  "ferry-engine",
  "ferry-git",
@@ -1122,6 +1123,7 @@ dependencies = [
  "scrypt",
  "serde",
  "serde_json",
+ "sha2",
  "subtle",
  "tempfile",
  "tokio",
