@@ -366,6 +366,7 @@ impl Shared {
                 if let Some(abilities) = probed {
                     store = store.with_abilities(abilities);
                 }
+                let store = store.with_names_of_its_drive();
                 // A folder iCloud keeps is the same folder with the
                 // platform's help (`cloud.rs`).
                 Ok(self.device_store(&location.root_path, store))

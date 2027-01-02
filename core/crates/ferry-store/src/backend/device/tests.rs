@@ -1000,6 +1000,8 @@ fn a_drive_that_a_server_holds_is_known_by_the_list_of_mounts() {
     ] {
         assert!(!is(folder), "{folder}");
     }
+    assert!(windows_holds(mounts, Path::new("/mnt/c/Users")));
+    assert!(!windows_holds(mounts, Path::new("/home/one")));
     assert!(!a_servers("nothing that makes sense", Path::new("/")));
     let (dir, store) = fresh();
     assert!(!on_a_server(dir.path()));

@@ -188,6 +188,21 @@ impl DeviceStore {
         self.rebuilt(|inner| inner.abilities = abilities)
     }
 
+    /// This store holding only the names that the drive under it really
+    /// holds (SPEC §6.5). WSL2 writes any name into a folder of Windows
+    /// without a word: `con.txt`, which no Windows program can open, and
+    /// `a:b`, which Windows sees with another character. A probe cannot
+    /// tell, since WSL2 reads back what it was given.
+    #[must_use]
+    pub fn with_names_of_its_drive(&self) -> Self {
+        if on_a_windows_drive(&self.inner.root) {
+            let names = self.inner.abilities.names.intersect(&NameRules::portable());
+            self.rebuilt(|inner| inner.abilities.names = names)
+        } else {
+            self.clone()
+        }
+    }
+
     /// This store with every write flushed to the device before it returns
     /// (the default), or not. Turning it off is for tests and for scratch
     /// data: a write that returned could then be lost to a power cut.
@@ -521,6 +536,30 @@ fn on_a_server(folder: &Path) -> bool {
 #[cfg(not(target_vendor = "apple"))]
 fn real(folder: &Path) -> PathBuf {
     fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned())
+}
+
+/// Whether a folder is one of Windows, seen from Linux in WSL2.
+#[cfg(target_os = "linux")]
+fn on_a_windows_drive(folder: &Path) -> bool {
+    let in_windows = fs::read_to_string("/proc/sys/kernel/osrelease")
+        .is_ok_and(|system| system.to_lowercase().contains("microsoft"));
+    in_windows
+        && fs::read_to_string("/proc/self/mountinfo")
+            .is_ok_and(|mounts| windows_holds(&mounts, &real(folder)))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn on_a_windows_drive(_folder: &Path) -> bool {
+    false
+}
+
+/// The same, in WSL2, from Linux's list of mounts.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn windows_holds(mounts: &str, folder: &Path) -> bool {
+    matches!(
+        kind_of_drive(mounts, folder),
+        Some("9p" | "drvfs" | "virtiofs")
+    )
 }
 
 /// The same, from Linux's list of mounts.

@@ -3669,7 +3669,7 @@ Devices stay separate; only the setup is copied.
 
 ### 28.12 Windows
 
-First WSL2, with the Linux program as it is. Windows folders are reached under `/mnt/c`, looked at on a timer (§28.6), and a Linux system that cannot keep the difference between `a.txt` and `A.txt` there is treated as any other store that cannot (§6).
+First WSL2, with the Linux program as it is. Windows folders are reached under `/mnt/c`, looked at on a timer (§28.6), and a Linux system that cannot keep the difference between `a.txt` and `A.txt` there is treated as any other store that cannot (§6). Names that Windows cannot use (`con.txt`, a dot or a space at the end, any of `\ / : * ? " < > |`) are skipped and reported there, as on an SMB share (§6.5): WSL2 would write them without a word, some with other characters in them, and Windows programs could not open them. A Windows share mounted with `cifs` is not treated so yet.
 
 Native Windows comes later, and is kept possible: the socket, the service, the watcher and the secret store are each behind one interface (ARCHITECTURE §15), and no other part of the daemon or the screen may assume Unix.
 
