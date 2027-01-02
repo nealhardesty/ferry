@@ -91,7 +91,9 @@ variables afterwards.
   file's `unlock = "stored"` keeps the password and does not set the second, and a vault opened by hand
   locks when the last command ends and no sync runs (both step 6). Otherwise a sync with a vault waits,
   and `ferry status` says which command to give.
-- **Nothing of it has run in WSL2 yet**, and the screen not on Linux either.
+- **Nothing of it has run in WSL2 yet.** On Linux the screen has run in its tests only.
+- Of the screen, these were not tried by hand: SMB, S3, Google Drive, cloning a repository, and a daemon
+  of another version.
 - `/mnt/c` in WSL2 is known by its kind of drive (`9p`), which is tested from a list of mounts and not
   yet in WSL2. The same goes for network drives: none was mounted in a test.
 - The Wi-Fi name cannot be read on a Mac by a program without the permission for it. A sync with
@@ -158,5 +160,7 @@ two minutes, 46 MB resident. **A release build there: 27 MB**, 17 of them the pr
 threads; two arenas for glibc's allocator instead of its usual number save nothing. A
 new file was in the other folder after 5.5 s. The first run of 400 files
 used to be followed by one more that found nothing to do: more than 400 names told at once were taken
-as "anything may have changed". It is 20,000 now. To build it there with 7 GB of memory, two jobs and
+as "anything may have changed". It is 20,000 now. **Into a vault that second run
+stays**: the names in its folder are encrypted, so a change there says only that something changed,
+and whether the run itself made it is known by comparing. It ends there, since it writes nothing. To build it there with 7 GB of memory, two jobs and
 `CARGO_PROFILE_DEV_DEBUG=0` are needed, or the linker is killed.
