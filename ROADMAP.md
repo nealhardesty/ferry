@@ -466,6 +466,7 @@ Proposed and not committed.
 
 | Item | Why | Size |
 |---|---|---|
+| Files on a computer over SSH that has no SFTP | Asked about by the owner on 2027-01-01, whose computer gave a terminal only. SCP alone copies files whole; it cannot list, rename or delete, which browsing and syncing need. So: list, move and delete with the computer's own commands over SSH, and copy through the same connection, used only when SFTP is missing. Names with odd characters, exact times and a safe replacement of a file (SPEC §7) decide whether it may sync or only browse | Medium |
 | Files app location on iOS; document provider on Android | Ferry's locations and unlocked vaults inside other apps' pickers. Apple engineers cite a 20 MB memory limit for the extension, so the core must be proven to fit (V-02) | Large |
 | Automatic trusted certificates through Let's Encrypt | No browser warning on any device, for users with their own domain. DNS challenge, so the phone need not be reachable from the internet | Medium |
 | OneDrive and Dropbox | More stores. Each needs its own sign-in work. SFTP: §4.7 | Medium each |
