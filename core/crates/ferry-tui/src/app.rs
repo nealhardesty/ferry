@@ -1459,6 +1459,8 @@ impl App {
                 "Passwords",
                 match info.map(|info| info.secrets.as_str()) {
                     Some("keychain") => "in the login keychain",
+                    Some("keyring") => "in the keyring of this desktop",
+                    Some("systemd") => "in a file that systemd encrypts for you",
                     Some("file") => "in a file that only you can read, not encrypted",
                     Some("memory") => "nowhere: they are forgotten when the daemon stops",
                     _ => "nowhere yet",

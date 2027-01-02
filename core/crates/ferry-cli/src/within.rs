@@ -13,14 +13,14 @@ use ferry_ffi::{Core, StartReport};
 use tokio::sync::Notify;
 
 use crate::caller::{Caller, Elsewhere};
-use crate::secrets::Choice;
+use crate::secrets::Secrets;
 
 /// What the commands in one daemon share.
 pub(crate) struct Within {
     /// The daemon's core.
     pub core: Arc<Core>,
-    /// Where the daemon keeps secrets.
-    pub secrets: Choice,
+    /// The daemon's secrets, and where they are kept.
+    pub secrets: Arc<Secrets>,
     /// The daemon's setup file.
     pub setup: Arc<Keeper>,
     /// Which vaults are open, and for how many commands.
@@ -39,7 +39,7 @@ pub(crate) struct Within {
 impl Within {
     pub(crate) fn new(
         core: Arc<Core>,
-        secrets: Choice,
+        secrets: Arc<Secrets>,
         setup: Arc<Keeper>,
         started_ms: i64,
     ) -> Self {
@@ -125,6 +125,10 @@ impl Commands for Daemon {
 
     fn name(&self, args: &[String]) -> String {
         crate::name_of(args)
+    }
+
+    fn secrets(&self) -> String {
+        self.0.secrets.name().to_owned()
     }
 }
 

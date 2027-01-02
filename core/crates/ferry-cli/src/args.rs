@@ -61,7 +61,7 @@ pub(crate) const GLOBAL: &[Flag] = &[
     Flag::value(
         "secrets",
         "STORE",
-        "where secrets are kept: keychain, file or memory (or FERRY_SECRETS)",
+        "where secrets are kept: keychain, keyring, systemd, file or memory (or FERRY_SECRETS)",
     ),
     Flag::switch(
         "password-stdin",

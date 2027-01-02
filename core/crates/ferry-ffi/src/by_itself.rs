@@ -24,6 +24,35 @@ use crate::files::{FileEntry, ListRequest, sorted};
 use crate::runtime;
 use crate::sync_runs::{RunTrigger, SyncAction, SyncItemState};
 
+impl Core {
+    /// The names under which the secret store may have something of this
+    /// core's, for moving them to another store. What is set aside is among
+    /// them. Not the app lock's, which a computer does not have.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    #[doc(hidden)]
+    pub async fn secret_names(&self) -> Result<Vec<String>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let mut names = Vec::new();
+            for connection in shared.db.connections()? {
+                names.push(crate::registry::connection_secret(connection.id.0));
+            }
+            for vault in shared.db.vaults()? {
+                names.push(crate::registry::vault_secret(vault.id.0));
+            }
+            for account in shared.db.accounts()? {
+                names.push(crate::registry::account_secret(account.id.0));
+                names.push(crate::drive::client_secret_name(account.id.0));
+            }
+            Ok(names)
+        })
+        .await
+    }
+}
+
 /// The reason of a sync that is owed a run and paused.
 pub(crate) const PAUSED: &str = "paused";
 

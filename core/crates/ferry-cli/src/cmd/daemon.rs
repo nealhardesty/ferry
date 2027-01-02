@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use ferry_config::{Standing, Watch};
 use ferry_daemon::by_itself::{ByItself, Parts};
 use ferry_daemon::server::Server;
+use ferry_daemon::service::{ENV_STARTED_BY, Service};
 use ferry_ffi::{BuildInfo, ErrorKind};
 use ferry_wire::{ConnectError, Connection, DaemonInfo, PROTOCOL, socket};
 use serde::Serialize;
@@ -22,15 +23,13 @@ use tokio::sync::Notify;
 use crate::app::{App, ENV_COMPUTER, ENV_CONFIG, utc_offset_minutes};
 use crate::args::{Args, Flag};
 use crate::fail::{EXIT_NO_DAEMON, Failure};
+use crate::install::{self, Refused};
+use crate::secrets::{self, Choice};
 use crate::within::{Daemon, Within};
 use crate::{Command, action, out, through};
 
 /// What the lock says a daemon is doing.
 pub(crate) const NAME: &str = "daemon";
-
-/// Says to a daemon that `ferry daemon start` started it: it leaves the
-/// terminal it came from.
-const ENV_STARTED_BY: &str = "FERRY_DAEMON_STARTED_BY";
 
 /// How long the runs under way have to wind down when the daemon stops.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -48,6 +47,14 @@ const SOON: Duration = Duration::from_secs(2);
 const LOG: &[Flag] = &[
     Flag::switch("follow", "go on showing what is added, until interrupted").short('f'),
     Flag::value("lines", "N", "how many of the last lines to show (200)"),
+];
+
+const INSTALL: &[Flag] = &[
+    Flag::switch(
+        "linger",
+        "on Linux: also run while you are logged out, from the start of the computer",
+    ),
+    Flag::switch("no-linger", "on Linux: only run while you are logged in"),
 ];
 
 pub(crate) const COMMAND: Command = Command {
@@ -84,16 +91,16 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "install",
             "",
-            "start it at every login (not available yet)",
-            &[],
+            "start it now and at every login",
+            INSTALL,
             install
         ),
         action!(
             "uninstall",
             "",
-            "undo install (not available yet)",
+            "undo install; the setup and all files stay",
             &[],
-            install
+            uninstall
         ),
     ],
 };
@@ -186,15 +193,21 @@ impl Shown {
 
 fn describe(shown: &Shown) -> String {
     let Some(info) = &shown.daemon else {
-        return "No daemon is running: 'ferry daemon start' starts one.".to_owned();
+        return "No daemon is running: 'ferry daemon start' starts one, and 'ferry daemon install' \
+                does so at every login."
+            .to_owned();
     };
     let mut text = format!(
-        "running   since {} UTC (process {})\nversion   {}\nstarted   by 'ferry daemon {}'\n\
+        "running   since {} UTC (process {})\nversion   {}\nstarted   {}\n\
          secrets   {}\ndata      {}\nsetup     {}\n",
         out::time(info.started_ms),
         info.pid,
         info.version,
-        info.started_by,
+        match info.started_by.as_str() {
+            "launchd" | "systemd" =>
+                "by this computer: 'ferry daemon install' set it up".to_owned(),
+            how => format!("by 'ferry daemon {how}'"),
+        },
         info.secrets,
         info.data_dir,
         shown.setup.file,
@@ -232,7 +245,9 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
             format!("a daemon is running already (process {})", found.info.pid),
         ));
     }
-    let started_by = match app.caller.variable(ENV_STARTED_BY) {
+    let started_by = match app.caller.variable(ENV_STARTED_BY).as_deref() {
+        Some("launchd") => "launchd",
+        Some("systemd") => "systemd",
         Some(_) => {
             // Out of the terminal's session, so that closing it is nothing
             // to the daemon. It cannot fail for a process just started.
@@ -251,7 +266,11 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
     );
     let core = app.core().await?;
     let dir = app.whole_data_dir()?;
-    let runtime_dir = app.caller.variable("XDG_RUNTIME_DIR").map(PathBuf::from);
+    // That folder goes when this user has logged out everywhere, and with it
+    // the service, but not a daemon that somebody started by hand.
+    let runtime_dir = (started_by == "systemd")
+        .then(|| app.caller.variable("XDG_RUNTIME_DIR").map(PathBuf::from))
+        .flatten();
     let no_socket = |error: std::io::Error| {
         Failure::new(
             ErrorKind::Internal,
@@ -267,11 +286,12 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
         started_ms: ferry_daemon::now_ms(),
         started_by: started_by.to_owned(),
         data_dir: dir.to_string_lossy().into_owned(),
+        // The server asks again each time.
         secrets: app.secrets.name().to_owned(),
     };
     let within = Arc::new(Within::new(
         Arc::clone(&core),
-        app.secrets,
+        Arc::clone(&app.secrets),
         Arc::clone(&app.setup),
         info.started_ms,
     ));
@@ -413,6 +433,11 @@ async fn begin(app: &App, secrets: Option<&str>) -> Result<(), Failure> {
 
 async fn launch(app: &App, secrets: Option<&str>) -> Result<Shown, Failure> {
     refuse_root()?;
+    if let Some(service) = install::installed(app)
+        && app.secrets.asked().is_none()
+    {
+        return launch_service(app, service).await;
+    }
     let cannot = |error: &dyn std::fmt::Display| {
         Failure::new(
             ErrorKind::Internal,
@@ -442,11 +467,9 @@ async fn launch(app: &App, secrets: Option<&str>) -> Result<Shown, Failure> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    let chosen = if app.secrets_chosen {
-        Some(app.secrets.name())
-    } else {
-        secrets.filter(|name| *name != "none")
-    };
+    let asked = app.secrets.asked().map(Choice::name);
+    // Any other place is remembered by the data folder.
+    let chosen = asked.or_else(|| secrets.filter(|name| *name == Choice::Memory.name()));
     if let Some(name) = chosen {
         command.args(["--secrets", name]);
     }
@@ -484,6 +507,30 @@ async fn launch(app: &App, secrets: Option<&str>) -> Result<Shown, Failure> {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
+}
+
+/// Has the service started, and waits until its daemon answers.
+async fn launch_service(app: &App, service: Service) -> Result<Shown, Failure> {
+    let cannot = |why: String| Failure::new(ErrorKind::Internal, "cli.daemon.service", why);
+    let refused = |error| cannot(format!("the system did not start the daemon: {error}"));
+    service.start().map_err(refused)?;
+    let started = Instant::now();
+    let mut asked = started;
+    while started.elapsed() < READY + app.wait {
+        if let Ok(Some(found)) = find(app).await {
+            return Ok(Shown::of(app, found.info));
+        }
+        if asked.elapsed() >= Duration::from_secs(1) {
+            service.start_again().map_err(refused)?;
+            asked = Instant::now();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(cannot(
+        "the system started the daemon and it does not answer. 'ferry daemon log' may say why, \
+         and 'ferry daemon run' runs it here"
+            .to_owned(),
+    ))
 }
 
 /// What `stop` prints.
@@ -655,12 +702,204 @@ async fn log(app: Arc<App>, args: Args) -> Result<(), Failure> {
     }
 }
 
-async fn install(_: Arc<App>, _: Args) -> Result<(), Failure> {
-    Err(Failure::new(
-        ErrorKind::Unsupported,
-        "cli.daemon.not-built",
-        "starting the daemon at every login is not available yet: it is step 5 of ROADMAP §4.4. \
-         'ferry daemon start' starts it now, and 'ferry daemon run' runs it for a supervisor of \
-         your own",
-    ))
+/// What `install` prints.
+#[derive(Serialize)]
+struct InstalledShown {
+    file: String,
+    /// The daemon runs while nobody is logged in. `None`: no question here.
+    lingers: Option<bool>,
+    /// Folders the daemon may not look into.
+    refused: Vec<Refused>,
+    #[serde(flatten)]
+    shown: Shown,
+}
+
+async fn install(app: Arc<App>, args: Args) -> Result<(), Failure> {
+    args.done()?;
+    refuse_root()?;
+    let (on, off) = (args.has("linger"), args.has("no-linger"));
+    if on && off {
+        return Err(Failure::usage(
+            "--linger and --no-linger exclude each other",
+        ));
+    }
+    let Some(service) = install::service(&app) else {
+        return Err(install::no_service(&app));
+    };
+    if app.secrets.asked() == Some(Choice::Memory) {
+        return Err(Failure::usage(
+            "'memory' keeps no password, and a daemon that starts by itself has nobody to ask",
+        ));
+    }
+    let running = find(&app).await?;
+    let data_dir = app.ready_data_dir().await?;
+    let before = service.installed();
+    if let Some(other) = before.as_ref().filter(|other| other.data_dir != data_dir) {
+        return Err(Failure::new(
+            ErrorKind::Conflict,
+            "cli.daemon.installed-elsewhere",
+            format!(
+                "it is installed for another data folder, {}. 'ferry daemon uninstall --data-dir \
+                 {0}' undoes that",
+                other.data_dir.display()
+            ),
+        ));
+    }
+    let lasting = secrets::remembered(&data_dir)?;
+    if lasting != app.secrets.choice() {
+        return Err(Failure::usage(format!(
+            "passwords are kept in '{}' here, and the daemon uses that: leave --secrets and \
+             FERRY_SECRETS out, or 'ferry secrets move {}' first",
+            lasting.map_or("none", Choice::name),
+            app.secrets.name()
+        )));
+    }
+    app.out.note(&install::explained(&service));
+
+    // Lingering is switched on last of all but noted first, so that
+    // `uninstall` knows whose doing it was.
+    let lingers = service.lingers();
+    let switch_on = lingers == Some(false)
+        && !off
+        && (on
+            || (!app.out.is_json()
+                && crate::prompt::yes(
+                    "ferry: it stops when you log out, as all of a user's programs do here. \
+                     Keep it running then, and start it with the computer? [y/N] ",
+                )));
+    let mut ours = before.is_some_and(|before| before.linger);
+    let mut lingers = lingers;
+    if switch_on {
+        match service.linger() {
+            Ok(()) => (ours, lingers) = (true, Some(true)),
+            Err(error) => app.out.note(&format!(
+                "{error}. An administrator can switch it on: sudo loginctl enable-linger {}",
+                socket::this_user()
+            )),
+        }
+    } else if lingers == Some(false) && !off {
+        app.out.note(
+            "it runs while you are logged in. 'ferry daemon install --linger' keeps it running \
+             after that",
+        );
+    }
+    if lingers == Some(true) && app.secrets.choice() == Some(Choice::Keyring) {
+        app.out.note(
+            "the keyring is locked while you are logged out, so syncs that need a password wait \
+             then. 'ferry secrets move systemd' or 'file' changes that",
+        );
+    }
+
+    let cannot = |error: &dyn std::fmt::Display| {
+        Failure::new(
+            ErrorKind::Internal,
+            "cli.daemon.install",
+            format!("it could not be installed: {error}"),
+        )
+    };
+    let start = install::start(&app, data_dir);
+    let changed = service
+        .install(&start, ours)
+        .map_err(|error| cannot(&error))?;
+    let by_us = service.kind().word();
+    let shown = match running {
+        // Nothing to mend.
+        Some(found) if !changed && found.info.started_by == by_us => {
+            let shown = Shown::of(&app, found.info);
+            if shown.same_version {
+                shown
+            } else {
+                replace(&app).await?
+            }
+        }
+        Some(found) => {
+            end(found).await?;
+            launch_service(&app, service).await?
+        }
+        None => launch_service(&app, service).await?,
+    };
+    let refused = install::refused_folders(&app).await;
+    let Some(service) = install::service(&app) else {
+        return Err(install::no_service(&app));
+    };
+    let installed = InstalledShown {
+        file: service.file().to_string_lossy().into_owned(),
+        lingers,
+        refused,
+        shown,
+    };
+    app.out.result(&installed, |installed| {
+        let mut text = format!("Installed.\n{}", describe(&installed.shown));
+        for refused in &installed.refused {
+            text.push_str(&format!(
+                "The daemon cannot look into {}: {}.\n",
+                refused.folder, refused.why
+            ));
+        }
+        if !installed.refused.is_empty() {
+            text.push_str(&install::allow());
+            text.push('\n');
+        }
+        if install::in_wsl() {
+            text.push_str(
+                "Windows may stop WSL when its last terminal closes, and the daemon with it. It \
+                 starts again when WSL does.\n",
+            );
+        }
+        text
+    });
+    Ok(())
+}
+
+/// What `uninstall` prints.
+#[derive(Serialize)]
+struct Uninstalled {
+    was_installed: bool,
+}
+
+async fn uninstall(app: Arc<App>, args: Args) -> Result<(), Failure> {
+    args.done()?;
+    refuse_root()?;
+    let Some(service) = install::service(&app) else {
+        return Err(install::no_service(&app));
+    };
+    let data_dir = app
+        .whole_data_dir()
+        .unwrap_or_else(|_| app.data_dir.clone());
+    let was_installed = match service.installed() {
+        Some(installed) if installed.data_dir == data_dir || !installed.data_dir.exists() => true,
+        Some(other) => {
+            return Err(Failure::new(
+                ErrorKind::Conflict,
+                "cli.daemon.installed-elsewhere",
+                format!(
+                    "it is installed for another data folder: 'ferry daemon uninstall --data-dir \
+                     {}'",
+                    other.data_dir.display()
+                ),
+            ));
+        }
+        None => false,
+    };
+    if was_installed {
+        // Told to stop first: the system would only give it so long.
+        let by_us = service.kind().word();
+        if let Some(found) = find(&app).await?
+            && found.info.started_by == by_us
+        {
+            end(found).await?;
+        }
+        service
+            .uninstall()
+            .map_err(|error| Failure::new(ErrorKind::Internal, "cli.daemon.install", error))?;
+    }
+    app.out.result(&Uninstalled { was_installed }, |done| {
+        if done.was_installed {
+            "Ferry no longer starts by itself. Your setup, its history and all files stay."
+                .to_owned()
+        } else {
+            "It was not installed.".to_owned()
+        }
+    });
+    Ok(())
 }

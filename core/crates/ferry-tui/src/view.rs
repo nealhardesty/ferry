@@ -538,6 +538,8 @@ fn welcome(app: &App, paint: &mut Paint<'_>, area: Rect) {
     };
     let secrets = match app.info.as_ref().map(|info| info.secrets.as_str()) {
         Some("keychain") => "Passwords are kept in the login keychain.",
+        Some("keyring") => "Passwords are kept in the keyring of this desktop.",
+        Some("systemd") => "Passwords are kept in a file that systemd encrypts for you.",
         Some("file") => "Passwords are kept in a file that only you can read; it is not encrypted.",
         _ => "Passwords are not kept: they are forgotten when the daemon stops.",
     };

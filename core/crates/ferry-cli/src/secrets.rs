@@ -1,96 +1,376 @@
-//! Where the command-line tool keeps secrets (SPEC §14.2, SPEC §25).
+//! Where the command-line tool keeps secrets (SPEC §28.5, §14.2, §25).
 //!
 //! The core never stores a secret: it hands each one to the app's secret
 //! store under a name. On a phone that is the Keychain or the Keystore.
-//! Here it is one of three, **chosen and never fallen back to silently**:
+//! Here it is the first of these that works, **said when it is chosen,
+//! remembered for the data folder, and never changed silently**:
 //!
 //! * `keychain`: the macOS login keychain, through `/usr/bin/security`.
-//!   The default on macOS.
-//! * `file`: one file in the data directory, readable by its owner only.
-//!   Not encrypted. For a server with no keyring; it must be asked for.
-//! * `memory`: nothing is kept past this one command. For tests and for
-//!   trying things.
+//! * `keyring`: the keyring of a Linux desktop (Secret Service), if it can
+//!   be read with nobody there.
+//! * `systemd`: one file in the data folder, sealed for this user on this
+//!   computer by `systemd-creds`.
+//! * `file`: one file in the data folder, readable by its owner only. Not
+//!   encrypted.
 //!
-//! On anything but macOS there is no default: a command that needs a
-//! secret fails and says how to choose.
+//! `memory` is for tests and for trying things: nothing is kept past the
+//! process. It is used when it is asked for and never remembered.
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use ferry_ffi::{ErrorKind, FerryError, MemorySecretStore, SecretStore};
 use zeroize::Zeroizing;
 
-/// Which secret store a command line asked for.
+#[cfg(target_os = "linux")]
+#[path = "keyring.rs"]
+mod keyring;
+
+/// A place for secrets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Choice {
     Keychain,
+    Keyring,
+    Systemd,
     File,
     Memory,
-    /// Nothing was chosen and this system has no default.
-    Unchosen,
 }
 
+/// The places, best first: the order in which they are tried.
+const IN_ORDER: [Choice; 4] = [
+    Choice::Keychain,
+    Choice::Keyring,
+    Choice::Systemd,
+    Choice::File,
+];
+
+/// The file in the data folder that remembers the place.
+const REMEMBERED: &str = "secrets.place";
+
+/// The file `--secrets file` keeps, in the data folder.
+pub(crate) const FILE_NAME: &str = "secrets.json";
+
+/// The file of `--secrets systemd`.
+const SEALED_NAME: &str = "secrets.cred";
+
 impl Choice {
-    /// Reads `--secrets`, then `FERRY_SECRETS`, then the system's default.
-    pub(crate) fn from(flag: Option<&str>, env: Option<&str>) -> Result<Self, String> {
-        match flag.or(env).filter(|text| !text.is_empty()) {
-            Some("keychain") if cfg!(target_os = "macos") => Ok(Self::Keychain),
-            Some("keychain") => Err("the keychain store is only on macOS".to_owned()),
-            Some("file") => Ok(Self::File),
-            Some("memory") => Ok(Self::Memory),
-            Some(other) => Err(format!(
-                "'{other}' is not a secret store: keychain, file or memory"
+    /// Reads a place's name.
+    pub(crate) fn named(name: &str) -> Result<Self, String> {
+        match name {
+            "keychain" if cfg!(target_os = "macos") => Ok(Self::Keychain),
+            "keychain" => Err("the keychain is only on macOS".to_owned()),
+            "keyring" if cfg!(target_os = "linux") => Ok(Self::Keyring),
+            "keyring" => Err("the keyring is only on Linux".to_owned()),
+            "systemd" => Ok(Self::Systemd),
+            "file" => Ok(Self::File),
+            "memory" => Ok(Self::Memory),
+            other => Err(format!(
+                "'{other}' is not a place for secrets: keychain (macOS), keyring or systemd \
+                 (Linux), file or memory"
             )),
-            None if cfg!(target_os = "macos") => Ok(Self::Keychain),
-            None => Ok(Self::Unchosen),
         }
     }
 
-    /// The word for it, as given on the command line.
+    /// Reads `--secrets`, then `FERRY_SECRETS`. `None` when neither names
+    /// a place.
+    pub(crate) fn asked(flag: Option<&str>, env: Option<&str>) -> Result<Option<Self>, String> {
+        let name = flag.or(env).filter(|text| !text.is_empty());
+        name.map(Self::named).transpose()
+    }
+
+    /// The name, as it is given and shown.
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Keychain => "keychain",
+            Self::Keyring => "keyring",
+            Self::Systemd => "systemd",
             Self::File => "file",
             Self::Memory => "memory",
-            Self::Unchosen => "none",
+        }
+    }
+
+    /// Where that is, in words: "Stored …".
+    pub(crate) const fn words(self) -> &'static str {
+        match self {
+            Self::Keychain => "in the login keychain",
+            Self::Keyring => "in the keyring of this desktop",
+            Self::Systemd => {
+                "in a file in the data folder, encrypted by systemd for you on this computer"
+            }
+            Self::File => {
+                "in a file in the data folder that only you can read. It is not encrypted"
+            }
+            Self::Memory => "nowhere: they are forgotten when ferry ends",
         }
     }
 
     /// Opens the store.
-    pub(crate) fn open(self, data_dir: &Path) -> Arc<dyn SecretStore> {
+    fn open(self, data_dir: &Path) -> Arc<dyn SecretStore> {
         match self {
             Self::Keychain => Arc::new(Keychain::for_data_dir(data_dir)),
+            #[cfg(target_os = "linux")]
+            Self::Keyring => Arc::new(keyring::Keyring::new(directory_tag(&absolute(data_dir)))),
+            // `named` lets nobody ask for it here.
+            #[cfg(not(target_os = "linux"))]
+            Self::Keyring => Arc::new(MemorySecretStore::default()),
+            Self::Systemd => Arc::new(FileSecrets::sealed(data_dir.join(SEALED_NAME))),
             Self::File => Arc::new(FileSecrets::new(data_dir.join(FILE_NAME))),
             Self::Memory => Arc::new(MemorySecretStore::default()),
-            Self::Unchosen => Arc::new(Unchosen),
+        }
+    }
+
+    /// Why this place cannot be used here, if it cannot.
+    pub(crate) async fn fails(self) -> Option<String> {
+        match self {
+            Self::Keychain if cfg!(target_os = "macos") => None,
+            Self::Keychain => Some("it is only on macOS".to_owned()),
+            #[cfg(target_os = "linux")]
+            Self::Keyring => keyring::fails().await,
+            #[cfg(not(target_os = "linux"))]
+            Self::Keyring => Some("it is only on Linux".to_owned()),
+            Self::Systemd => {
+                let there_and_back = seal(b"ferry").and_then(|sealed| unseal(&sealed));
+                match there_and_back {
+                    Ok(back) if back.as_slice() == b"ferry" => None,
+                    Ok(_) => Some("systemd-creds gave back something else".to_owned()),
+                    Err(why) => Some(why),
+                }
+            }
+            Self::File | Self::Memory => None,
         }
     }
 }
 
-/// The file `--secrets file` keeps, in the data directory.
-pub(crate) const FILE_NAME: &str = "secrets.json";
+/// The secrets of one data folder, wherever they are. The core gets this,
+/// so that `ferry secrets move` can change the place under a daemon.
+pub(crate) struct Secrets {
+    /// What `--secrets` or `FERRY_SECRETS` named.
+    asked: Option<Choice>,
+    now: RwLock<Option<Open>>,
+}
 
-/// The store when none was chosen: every use says how to choose.
-struct Unchosen;
+#[derive(Clone)]
+struct Open {
+    choice: Choice,
+    store: Arc<dyn SecretStore>,
+}
 
-fn unchosen() -> FerryError {
-    FerryError::new(ErrorKind::Unsupported, "cli.secrets.unchosen")
-        .with_message("no secret store was chosen, and this system has no default")
+impl Secrets {
+    pub(crate) const fn new(asked: Option<Choice>) -> Self {
+        Self {
+            asked,
+            now: RwLock::new(None),
+        }
+    }
+
+    fn now(&self) -> Option<Open> {
+        let now = self.now.read().unwrap_or_else(PoisonError::into_inner);
+        now.clone()
+    }
+
+    /// What was asked for, if something was.
+    pub(crate) const fn asked(&self) -> Option<Choice> {
+        self.asked
+    }
+
+    /// The place that is used, or asked for while none is.
+    pub(crate) fn choice(&self) -> Option<Choice> {
+        self.now().map(|now| now.choice).or(self.asked)
+    }
+
+    /// Its name. `none` while nothing was chosen.
+    pub(crate) fn name(&self) -> &'static str {
+        self.choice().map_or("none", Choice::name)
+    }
+
+    /// Settles the place for a data folder that is there: what was asked
+    /// for, or what is remembered, or the first that works, which is then
+    /// remembered. `Some` when nobody had chosen and it has just been done,
+    /// for somebody to be told.
+    pub(crate) async fn settle(&self, data_dir: &Path) -> Result<Option<Choice>, FerryError> {
+        let remembered = remembered(data_dir)?;
+        let (choice, chosen) = match (self.asked, remembered) {
+            (Some(asked), _) => (asked, false),
+            (None, Some(remembered)) => (remembered, false),
+            // From before the place was remembered.
+            (None, None) if data_dir.join(FILE_NAME).is_file() => (Choice::File, false),
+            (None, None) => (first_that_works().await, true),
+        };
+        if remembered.is_none() && choice != Choice::Memory {
+            remember(data_dir, choice)?;
+        }
+        self.turn_to(choice, choice.open(data_dir));
+        Ok(chosen.then_some(choice))
+    }
+
+    /// Uses this place from now on.
+    fn turn_to(&self, choice: Choice, store: Arc<dyn SecretStore>) {
+        *self.now.write().unwrap_or_else(PoisonError::into_inner) = Some(Open { choice, store });
+    }
+
+    /// Moves the secrets with these names to another place: copies each and
+    /// reads it back, uses and remembers the new place, and only then
+    /// deletes the old ones. When anything fails before that, nothing has
+    /// changed but for copies that the next move writes over. Returns how
+    /// many there were, and how many stayed in the old place as well.
+    pub(crate) async fn move_to(
+        &self,
+        to: Choice,
+        data_dir: &Path,
+        names: &[String],
+    ) -> Result<(usize, usize), FerryError> {
+        let old = self.store()?;
+        let new = to.open(data_dir);
+        let mut moved = Vec::new();
+        for name in names {
+            let Some(secret) = old.get(name.clone()).await?.map(Zeroizing::new) else {
+                continue;
+            };
+            new.set(name.clone(), secret.as_str().to_owned()).await?;
+            let back = new.get(name.clone()).await?.map(Zeroizing::new);
+            if back.as_deref() != Some(&*secret) {
+                return Err(FerryError::internal(
+                    "cli.secrets.move",
+                    "a secret did not come back as it was stored; the old place is still used",
+                ));
+            }
+            moved.push(name);
+        }
+        remember(data_dir, to)?;
+        self.turn_to(to, new);
+        let mut left = 0;
+        for name in &moved {
+            if old.delete((*name).clone()).await.is_err() {
+                left += 1;
+            }
+        }
+        Ok((moved.len(), left))
+    }
+
+    fn store(&self) -> Result<Arc<dyn SecretStore>, FerryError> {
+        self.now().map(|now| now.store).ok_or_else(|| {
+            FerryError::internal("cli.secrets.unsettled", "no place for secrets was settled")
+        })
+    }
 }
 
 #[async_trait::async_trait]
-impl SecretStore for Unchosen {
-    async fn get(&self, _: String) -> Result<Option<String>, FerryError> {
-        Err(unchosen())
+impl SecretStore for Secrets {
+    async fn get(&self, name: String) -> Result<Option<String>, FerryError> {
+        self.store()?.get(name).await
     }
-    async fn set(&self, _: String, _: String) -> Result<(), FerryError> {
-        Err(unchosen())
+    async fn set(&self, name: String, value: String) -> Result<(), FerryError> {
+        self.store()?.set(name, value).await
     }
-    async fn delete(&self, _: String) -> Result<(), FerryError> {
-        Err(unchosen())
+    async fn delete(&self, name: String) -> Result<(), FerryError> {
+        self.store()?.delete(name).await
+    }
+}
+
+async fn first_that_works() -> Choice {
+    for choice in IN_ORDER {
+        if choice.fails().await.is_none() {
+            return choice;
+        }
+    }
+    Choice::File
+}
+
+/// The place that is remembered for a data folder.
+pub(crate) fn remembered(data_dir: &Path) -> Result<Option<Choice>, FerryError> {
+    let path = data_dir.join(REMEMBERED);
+    match std::fs::read_to_string(&path) {
+        // Never another place instead: the secrets would seem to be gone.
+        Ok(name) => Choice::named(name.trim()).map(Some).map_err(|why| {
+            FerryError::new(ErrorKind::Corrupt, "cli.secrets.place")
+                .with_path(path.to_string_lossy())
+                .with_message(why)
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(FerryError::from_io("cli.secrets.place", &path, &error)),
+    }
+}
+
+fn remember(data_dir: &Path, choice: Choice) -> Result<(), FerryError> {
+    let path = data_dir.join(REMEMBERED);
+    write_private(&path, format!("{}\n", choice.name()).as_bytes())
+        .map_err(|error| FerryError::from_io("cli.secrets.place", &path, &error))
+}
+
+/// The data folder by its own name, which two ways to it share.
+fn absolute(data_dir: &Path) -> PathBuf {
+    std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_owned())
+}
+
+/// Writes a file that only its owner can read, whole or not at all.
+fn write_private(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let mut partial = path.to_owned().into_os_string();
+    partial.push(format!(".new-{}", std::process::id()));
+    let partial = PathBuf::from(partial);
+    let written = (|| {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&partial)?;
+        file.write_all(content)?;
+        file.sync_all()?;
+        std::fs::rename(&partial, path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    written
+}
+
+/// What `systemd-creds` is told the sealed thing is called. It refuses to
+/// open it under another name.
+const CREDENTIAL: &str = "--name=ferry-secrets";
+
+/// Seals bytes for this user on this computer. Called each time from here
+/// and not through the service's file (`LoadCredentialEncrypted=`), which
+/// Debian 13's systemd refuses for a user's service.
+fn seal(plain: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+    systemd_creds("encrypt", plain)
+}
+
+fn unseal(sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+    systemd_creds("decrypt", sealed)
+}
+
+fn systemd_creds(what: &str, input: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+    let mut child = Command::new("systemd-creds")
+        .args(["--user", what, CREDENTIAL, "-", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("systemd-creds: {error}"))?;
+    // It reads all of its input before it prints, and the secrets are small.
+    if let Some(mut stdin) = child.stdin.take() {
+        // One that ended early says why below.
+        let _ = stdin.write_all(input);
+    }
+    let mut output = Zeroizing::new(Vec::new());
+    if let Some(mut stdout) = child.stdout.take() {
+        stdout
+            .read_to_end(&mut output)
+            .map_err(|error| format!("systemd-creds: {error}"))?;
+    }
+    let ended = child
+        .wait_with_output()
+        .map_err(|error| format!("systemd-creds: {error}"))?;
+    if ended.status.success() {
+        Ok(output)
+    } else {
+        let why = String::from_utf8_lossy(&ended.stderr);
+        Err(format!("systemd-creds: {}", why.trim()))
     }
 }
 
@@ -99,14 +379,22 @@ impl SecretStore for Unchosen {
 /// The file is JSON, a flat object of name to value, written whole to a
 /// new file and moved into place, so an interruption leaves the old file.
 /// It is created with mode 0600, and a file found with wider permissions
-/// is refused, the way `ssh` refuses a private key.
+/// is refused, the way `ssh` refuses a private key. Sealed, the same JSON
+/// goes through `systemd-creds` and is never on the disk in clear.
 pub(crate) struct FileSecrets {
     path: PathBuf,
+    sealed: bool,
 }
 
 impl FileSecrets {
     pub(crate) const fn new(path: PathBuf) -> Self {
-        Self { path }
+        let sealed = false;
+        Self { path, sealed }
+    }
+
+    const fn sealed(path: PathBuf) -> Self {
+        let sealed = true;
+        Self { path, sealed }
     }
 
     fn io(&self, code: &str, error: &std::io::Error) -> FerryError {
@@ -114,15 +402,24 @@ impl FileSecrets {
     }
 
     fn read(&self) -> Result<BTreeMap<String, Zeroizing<String>>, FerryError> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(text) => Zeroizing::new(text),
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => Zeroizing::new(bytes),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(BTreeMap::new());
             }
             Err(error) => return Err(self.io("cli.secrets.file.read", &error)),
         };
         self.check_private()?;
-        let parsed: BTreeMap<String, String> = serde_json::from_str(&text).map_err(|_| {
+        let bytes = if self.sealed {
+            unseal(&bytes).map_err(|why| {
+                FerryError::new(ErrorKind::Locked, "cli.secrets.systemd.open")
+                    .with_path(self.path.to_string_lossy())
+                    .with_message(why)
+            })?
+        } else {
+            bytes
+        };
+        let parsed: BTreeMap<String, String> = serde_json::from_slice(&bytes).map_err(|_| {
             // Not the parser's message: it can quote the file.
             FerryError::new(ErrorKind::Corrupt, "cli.secrets.file.damaged")
                 .with_path(self.path.to_string_lossy())
@@ -165,31 +462,17 @@ impl FileSecrets {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
-        let text = Zeroizing::new(
-            serde_json::to_string_pretty(&plain)
+        let mut text = Zeroizing::new(
+            serde_json::to_vec_pretty(&plain)
                 .map_err(|error| FerryError::internal("cli.secrets.file.write", error))?,
         );
-        let mut partial = self.path.clone().into_os_string();
-        partial.push(format!(".new-{}", std::process::id()));
-        let partial = PathBuf::from(partial);
-        let written = (|| {
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options.open(&partial)?;
-            file.write_all(text.as_bytes())?;
-            file.write_all(b"\n")?;
-            file.sync_all()?;
-            std::fs::rename(&partial, &self.path)
-        })();
-        written.map_err(|error| {
-            let _ = std::fs::remove_file(&partial);
-            self.io("cli.secrets.file.write", &error)
-        })
+        text.push(b'\n');
+        if self.sealed {
+            text = seal(&text).map_err(|why| {
+                FerryError::new(ErrorKind::Locked, "cli.secrets.systemd.seal").with_message(why)
+            })?;
+        }
+        write_private(&self.path, &text).map_err(|error| self.io("cli.secrets.file.write", &error))
     }
 }
 
@@ -271,9 +554,8 @@ fn directory_tag(data_dir: &Path) -> String {
 
 impl Keychain {
     pub(crate) fn for_data_dir(data_dir: &Path) -> Self {
-        let absolute = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_owned());
         Self {
-            service: format!("ferry-cli.{}", directory_tag(&absolute)),
+            service: format!("ferry-cli.{}", directory_tag(&absolute(data_dir))),
         }
     }
 
@@ -400,26 +682,95 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_store_is_chosen_and_never_guessed() {
-        assert_eq!(Choice::from(Some("file"), Some("memory")), Ok(Choice::File));
-        assert_eq!(Choice::from(None, Some("memory")), Ok(Choice::Memory));
-        assert!(Choice::from(Some("vault"), None).is_err());
-        let default = Choice::from(None, None).unwrap();
-        if cfg!(target_os = "macos") {
-            assert_eq!(default, Choice::Keychain);
-        } else {
-            assert_eq!(default, Choice::Unchosen);
-            assert!(Choice::from(Some("keychain"), None).is_err());
+    fn a_place_is_asked_for_by_its_name() {
+        let of = Choice::asked;
+        assert_eq!(of(Some("file"), Some("memory")), Ok(Some(Choice::File)));
+        assert_eq!(of(None, Some("memory")), Ok(Some(Choice::Memory)));
+        assert_eq!(of(None, None), Ok(None));
+        assert_eq!(of(None, Some("")), Ok(None));
+        assert!(of(Some("vault"), None).is_err());
+        assert_eq!(
+            of(Some("keychain"), None).is_ok(),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(of(Some("keyring"), None).is_ok(), cfg!(target_os = "linux"));
+        for choice in IN_ORDER.into_iter().chain([Choice::Memory]) {
+            if let Ok(named) = Choice::named(choice.name()) {
+                assert_eq!(named, choice);
+            }
         }
     }
 
     #[test]
-    fn an_unchosen_store_says_how_to_choose() {
+    fn the_place_is_remembered_and_another_one_never_taken_instead() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Choice::Unchosen.open(dir.path());
-        let error = block_on(store.get("a".into())).unwrap_err();
-        assert_eq!(error.detail().code, "cli.secrets.unchosen");
-        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        block_on(async {
+            // Asked for once, it stays without being asked for.
+            let secrets = Secrets::new(Some(Choice::File));
+            assert_eq!(secrets.settle(dir.path()).await?, None);
+            secrets.set("a".into(), "1".into()).await?;
+            let secrets = Secrets::new(None);
+            assert_eq!(secrets.name(), "none");
+            assert_eq!(secrets.settle(dir.path()).await?, None);
+            assert_eq!(secrets.choice(), Some(Choice::File));
+            assert_eq!(secrets.get("a".into()).await?.as_deref(), Some("1"));
+            // For one command only.
+            let secrets = Secrets::new(Some(Choice::Memory));
+            secrets.settle(dir.path()).await?;
+            assert_eq!(secrets.get("a".into()).await?, None);
+            assert_eq!(remembered(dir.path())?, Some(Choice::File));
+            // Not this program's word: nothing else is used for it.
+            std::fs::write(dir.path().join(REMEMBERED), "elsewhere\n").unwrap();
+            let error = Secrets::new(None).settle(dir.path()).await.unwrap_err();
+            assert_eq!(error.detail().code, "cli.secrets.place");
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_file_of_secrets_from_before_is_still_used() {
+        let dir = tempfile::tempdir().unwrap();
+        block_on(async {
+            let before = FileSecrets::new(dir.path().join(FILE_NAME));
+            before.set("a".into(), "1".into()).await?;
+            let secrets = Secrets::new(None);
+            assert_eq!(secrets.settle(dir.path()).await?, None);
+            assert_eq!(secrets.choice(), Some(Choice::File));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn nothing_moves_unless_all_of_it_arrives() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = ["a", "b", "none"].map(str::to_owned);
+        block_on(async {
+            let secrets = Secrets::new(Some(Choice::File));
+            secrets.settle(dir.path()).await?;
+            secrets.set("a".into(), "1".into()).await?;
+            secrets.set("b".into(), "zwei \"2\"\n".into()).await?;
+            // The new place refuses: a folder is where its file would be.
+            let sealed = dir.path().join(SEALED_NAME);
+            std::fs::create_dir(&sealed).unwrap();
+            let moved = secrets.move_to(Choice::Systemd, dir.path(), &names).await;
+            assert!(moved.is_err());
+            assert_eq!(secrets.choice(), Some(Choice::File));
+            assert_eq!(remembered(dir.path())?, Some(Choice::File));
+            assert_eq!(secrets.get("a".into()).await?.as_deref(), Some("1"));
+
+            let moved = secrets.move_to(Choice::Memory, dir.path(), &names).await?;
+            assert_eq!(moved, (2, 0));
+            assert_eq!(
+                secrets.get("b".into()).await?.as_deref(),
+                Some("zwei \"2\"\n")
+            );
+            let old = FileSecrets::new(dir.path().join(FILE_NAME));
+            assert_eq!(old.get("a".into()).await?, None);
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

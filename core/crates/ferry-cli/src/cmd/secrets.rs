@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use ferry_config::needs_secret;
 use ferry_ffi::{
-    ConnectionDraft, ConnectionRecord, ConnectionSettings, SshSignIn, VaultSettings, VaultStatus,
+    ConnectionDraft, ConnectionRecord, ConnectionSettings, ErrorKind, SshSignIn, VaultSettings,
+    VaultStatus,
 };
 use serde::Serialize;
 
-use crate::app::{App, ENV_CONNECTION_SECRET};
+use crate::app::{App, ENV_CONNECTION_SECRET, ENV_SECRETS};
 use crate::args::{Args, Flag};
 use crate::cmd::config::{told, use_now};
 use crate::fail::Failure;
@@ -27,8 +28,10 @@ pub(crate) const COMMAND: Command = Command {
     name: "secrets",
     summary: "passwords and keys: where they are stored, and which are missing",
     about: "The setup file never holds a password or a key. They are stored apart from it, in the\n\
-            place that --secrets or FERRY_SECRETS names. After copying a setup file to another\n\
-            computer, 'ferry secrets ask' goes through what that computer does not have yet.",
+            first place that works: the login keychain of a Mac, the keyring of a Linux desktop,\n\
+            a file that systemd encrypts, or a file that only you can read. 'ferry secrets list'\n\
+            says which. After copying a setup file to another computer, 'ferry secrets ask' goes\n\
+            through what that computer does not have yet.",
     actions: &[
         action!(
             "list",
@@ -44,12 +47,19 @@ pub(crate) const COMMAND: Command = Command {
             ASK,
             ask
         ),
+        action!(
+            "move",
+            "<keychain|keyring|systemd|file>",
+            "move all of them to another place, and keep them there from now on",
+            &[],
+            move_to
+        ),
     ],
 };
 
 #[derive(Serialize)]
 struct Listed {
-    /// `keychain`, `file`, `memory` or `none`.
+    /// `keychain`, `keyring`, `systemd`, `file` or `memory`.
     stored_in: &'static str,
     secrets: Vec<Secret>,
 }
@@ -61,13 +71,9 @@ struct Secret {
     stored: bool,
 }
 
-const fn place(choice: Choice) -> &'static str {
-    match choice {
-        Choice::Keychain => "in the login keychain",
-        Choice::File => "in a file in the data folder that only you can read. It is not encrypted",
-        Choice::Memory => "nowhere: they are forgotten when ferry ends",
-        Choice::Unchosen => "nowhere yet: choose with --secrets file",
-    }
+/// Where they are, in words.
+fn place(app: &App) -> &'static str {
+    app.secrets.choice().map_or("nowhere yet", Choice::words)
 }
 
 async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
@@ -111,10 +117,85 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
             .collect();
         format!(
             "Stored {}.\n{}",
-            place(app.secrets),
+            place(&app),
             out::table(&["KIND", "NAME", "PASSWORD OR KEY"], &rows)
         )
     });
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct Moved {
+    stored_in: &'static str,
+    moved: usize,
+    /// So many could not be deleted in the old place.
+    left: usize,
+}
+
+async fn move_to(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let to = Choice::named(&args.next("the new place")?).map_err(Failure::usage)?;
+    args.done()?;
+    if to == Choice::Memory {
+        return Err(Failure::usage(
+            "'memory' keeps nothing: it can only be given to one command, with --secrets",
+        ));
+    }
+    let core = app.core().await?;
+    // Nobody stores another one meanwhile.
+    let change = app.changes_setup().await?;
+    if app.secrets.choice() == Some(to) {
+        drop(change);
+        let stored_in = to.name();
+        let none = Moved {
+            stored_in,
+            moved: 0,
+            left: 0,
+        };
+        app.out
+            .result(&none, |_| format!("They are {} already.", to.words()));
+        return Ok(());
+    }
+    if let Some(why) = to.fails().await {
+        return Err(Failure::new(
+            ErrorKind::Unsupported,
+            "cli.secrets.place.unusable",
+            format!(
+                "'{}' cannot be used here: {why}. Nothing was moved",
+                to.name()
+            ),
+        ));
+    }
+    let names = core.secret_names().await?;
+    let (moved, left) = app
+        .secrets
+        .move_to(to, &app.whole_data_dir()?, &names)
+        .await?;
+    drop(change);
+    let stored_in = to.name();
+    let done = Moved {
+        stored_in,
+        moved,
+        left,
+    };
+    app.out.result(&done, |done| {
+        let mut text = format!(
+            "{} moved. Passwords and keys are now kept {}.\n",
+            done.moved,
+            to.words()
+        );
+        if done.left > 0 {
+            text.push_str(&format!(
+                "{} could not be deleted in the old place.\n",
+                done.left
+            ));
+        }
+        text
+    });
+    if app.caller.variable(ENV_SECRETS).is_some() {
+        app.out.note(
+            "FERRY_SECRETS still names a place: it goes before this one until you take it out",
+        );
+    }
     Ok(())
 }
 

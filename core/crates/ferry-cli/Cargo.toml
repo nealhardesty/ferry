@@ -41,12 +41,16 @@ ferry-wire = { path = "../ferry-wire" }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "process", "rt", "signal", "sync", "time"] }
 tokio-util = { workspace = true }
 zeroize = { workspace = true }
 # Turning the terminal's echo off for a password, and this computer's name,
 # without writing `unsafe`.
 rustix = { workspace = true, features = ["process", "system", "termios"] }
+
+# The keyring of a Linux desktop (SPEC §28.5).
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

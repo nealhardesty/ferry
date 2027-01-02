@@ -15,7 +15,7 @@ workspace = true
 ferry-ffi = { path = "../ferry-ffi", default-features = false }
 ferry-wire = { path = "../ferry-wire" }
 notify = { workspace = true }
-rustix = { workspace = true, features = ["fs"] }
+rustix = { workspace = true, features = ["fs", "process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }

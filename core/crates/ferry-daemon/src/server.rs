@@ -41,6 +41,9 @@ pub trait Commands: Send + Sync + 'static {
     /// The command's name, for the log: `sync run`. Never an argument,
     /// which may be somebody's name for something.
     fn name(&self, args: &[String]) -> String;
+
+    /// Where secrets are kept now: `ferry secrets move` changes it.
+    fn secrets(&self) -> String;
 }
 
 /// The server, listening and not yet serving.
@@ -198,10 +201,14 @@ async fn converse(
             return Ok(None);
         }
     };
+    let info = DaemonInfo {
+        secrets: shared.commands.secrets(),
+        ..shared.info.clone()
+    };
     let hello = if same {
-        FromDaemon::Hello(shared.info.clone())
+        FromDaemon::Hello(info)
     } else {
-        FromDaemon::OtherVersion(shared.info.clone())
+        FromDaemon::OtherVersion(info)
     };
     say(to, &hello).await?;
     match soon(shared, &mut from).await? {

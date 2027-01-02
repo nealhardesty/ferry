@@ -196,8 +196,6 @@ fn a_daemon_is_started_asked_after_restarted_and_stopped() {
             .out
             .contains("location add: ended")
     );
-    let install = bench.run(&["daemon", "install", "--json"]).fails(8);
-    assert_eq!(install.error()["code"], "cli.daemon.not-built");
     // Alone again, with the same data.
     bench.run(&["ls", "A:"]).ok();
 }

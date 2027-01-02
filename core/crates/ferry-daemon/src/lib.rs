@@ -21,6 +21,7 @@ pub mod folders;
 pub mod lock;
 mod outbox;
 pub mod server;
+pub mod service;
 pub mod state;
 pub mod system;
 

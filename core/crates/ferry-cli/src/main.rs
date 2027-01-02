@@ -25,6 +25,7 @@ mod args;
 mod caller;
 mod cmd;
 mod fail;
+mod install;
 mod out;
 mod prompt;
 mod screen;

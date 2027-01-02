@@ -175,9 +175,8 @@ impl Failure {
                 "This vault is in a format Ferry does not read (SPEC §10.1). Open it with \
                  Cryptomator and migrate it to format 8."
             }
-            "cli.secrets.unchosen" => {
-                "Choose where secrets are kept: --secrets keychain (macOS), --secrets file \
-                 (a 0600 file in the data directory), or set FERRY_SECRETS."
+            "cli.secrets.keyring.locked" => {
+                "Once it is open, 'ferry secrets move' puts them where they can always be read."
             }
             "store.backend.not-built" => {
                 "This build of ferry leaves that kind of connection out. 'ferry doctor' lists \

@@ -14,8 +14,8 @@ use ferry_daemon::folders::Known;
 use ferry_daemon::lock::{self, DataLock, Holder, Tried};
 use ferry_ffi::{
     BuildInfo, ConnectionRecord, Core, CoreConfig, DeviceEnvironment, ErrorKind, Event,
-    EventListener, FerryError, FileJob, FileReport, LocationKind, LocationRecord, Services,
-    StartReport, Tuning, VaultStatus,
+    EventListener, FerryError, FileJob, FileReport, LocationKind, LocationRecord, SecretStore,
+    Services, StartReport, Tuning, VaultStatus,
 };
 
 use ferry_wire::{ConnectError, Connection};
@@ -27,7 +27,7 @@ use crate::caller::Caller;
 use crate::fail::Failure;
 use crate::out::{self, Out};
 use crate::prompt::{self, Secret, Source};
-use crate::secrets::Choice;
+use crate::secrets::{Choice, Secrets};
 use crate::through;
 use crate::within::Within;
 
@@ -55,14 +55,12 @@ pub(crate) struct App {
     pub caller: Arc<dyn Caller>,
     /// Where the database is, as it was given.
     pub data_dir: PathBuf,
-    /// Which secret store is used.
-    pub secrets: Choice,
+    /// The secrets, and where they are kept.
+    pub secrets: Arc<Secrets>,
     /// The setup file.
     pub setup: Arc<Keeper>,
     /// The setup file was looked at, as it is once for each command.
     looked: AtomicBool,
-    /// It was asked for, and is not only the default.
-    pub secrets_chosen: bool,
     /// `--password-stdin` was given.
     pub password_stdin: bool,
     /// `--skip-unreadable` was given to a command that reads
@@ -309,22 +307,20 @@ impl App {
             None => default_data_dir(caller.as_ref())?,
         };
         let chosen = given(ENV_SECRETS);
-        let secrets =
-            Choice::from(args.value("secrets"), chosen.as_deref()).map_err(Failure::usage)?;
-        let secrets_chosen = args.value("secrets").is_some_and(|name| !name.is_empty())
-            || (args.value("secrets").is_none() && chosen.is_some());
-        let secrets = match &within {
-            Some(within) if secrets_chosen && within.secrets != secrets => {
+        let asked =
+            Choice::asked(args.value("secrets"), chosen.as_deref()).map_err(Failure::usage)?;
+        let secrets = match (&within, asked) {
+            (Some(within), Some(asked)) if within.secrets.choice() != Some(asked) => {
                 return Err(Failure::usage(format!(
                     "the daemon keeps secrets in '{}' and this command asks for '{}': leave it \
-                     out, or 'ferry daemon restart --secrets {}'",
+                     out, or 'ferry secrets move {}'",
                     within.secrets.name(),
-                    secrets.name(),
-                    secrets.name()
+                    asked.name(),
+                    asked.name()
                 )));
             }
-            Some(within) => within.secrets,
-            None => secrets,
+            (Some(within), _) => Arc::clone(&within.secrets),
+            (None, asked) => Arc::new(Secrets::new(asked)),
         };
         let setup = match &within {
             Some(within) => Arc::clone(&within.setup),
@@ -348,7 +344,6 @@ impl App {
             secrets,
             setup,
             looked: AtomicBool::new(false),
-            secrets_chosen,
             password_stdin: args.has("password-stdin"),
             skip_unreadable: AtomicBool::new(false),
             what: if what == "daemon run" {
@@ -515,8 +510,10 @@ impl App {
             caches_dir: text(dir.join("cache")),
             temp_dir: text(dir.join("tmp")),
         };
+        self.settle_secrets(&dir).await?;
+        let secrets: Arc<dyn SecretStore> = Arc::<Secrets>::clone(&self.secrets);
         let services = Services {
-            secrets: self.secrets.open(&dir),
+            secrets,
             platform_stores: Vec::new(),
         };
         let tuning = Tuning {
@@ -534,6 +531,26 @@ impl App {
         let core = Arc::clone(self.core.get_or_init(|| core));
         self.follow_setup(&core).await;
         Ok(core)
+    }
+
+    /// Settles where secrets are kept, and says so when nobody had chosen.
+    async fn settle_secrets(&self, dir: &Path) -> Result<(), Failure> {
+        if let Some(chosen) = self.secrets.settle(dir).await? {
+            self.out.note(&format!(
+                "passwords are kept {}. 'ferry secrets move' puts them elsewhere",
+                chosen.words()
+            ));
+        }
+        Ok(())
+    }
+
+    /// The data folder, made if it is not there, with a place for secrets
+    /// that the next start of Ferry finds again.
+    pub(crate) async fn ready_data_dir(&self) -> Result<PathBuf, Failure> {
+        make_private_dir(&self.at(&self.data_dir)?)?;
+        let dir = self.whole_data_dir()?;
+        self.settle_secrets(&dir).await?;
+        Ok(dir)
     }
 
     /// Makes a setup file that changed true before the command looks at
