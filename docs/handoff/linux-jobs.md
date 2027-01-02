@@ -60,15 +60,19 @@ subvolumes count as different disks; a private file cannot be read by others whi
 ## The daemon again, with what was found mended
 
 Points 2 to 5 and 7 under "Found", and the tests that depended on speed, are mended on **`daemon`** at `49f71236`. Thank you: each of them was right.
-On the Mac and in a Linux container (arm64): 1993 tests passed, none failed. `make test-scenarios` can stop on a temporary file that a finished run
-left behind. That fault is older and is being looked for on the Mac; nothing was lost by it.
+On the Mac and in a Linux container (arm64): 1993 tests passed, none failed. The temporary file that a finished run could
+leave behind is mended too: take **`c1c9c841`** for the jobs below.
 
 | | Job | It passes when | Result |
 |---|---|---|---|
 | L-20 | The whole core tests on `49f71236`, `--no-fail-fast`, once under load | No failure, also of the tests that failed under load before | |
 | L-21 | L-4 again on `/mnt/c`: the file that Windows holds open, and the names Windows cannot use | The file is copied by itself after it is free (the first try after 5 minutes); `con.txt`, `dot.`, `space ` are left out and reported, and nothing is written under them | |
 | L-22 | L-7 again, 50 kills, `when = ["change"]` only | After each start the run goes on by itself once its wait of 5 minutes is over (shorten the trial by killing in a few folders side by side) | |
+| L-23 | **The random histories of the engine's nine promises, as many as this machine can run in some hours:** `make test-scenarios SEED=n COUNT=m`, several side by side, each with its own range, beginning with seed 1900000000 so that they are not the Mac's. A process stops at its first failure: note the seed and go on behind it | Every seed that fails, with what it says. No need to look for causes. Five are known and being mended on the Mac: 1798887087, 1798992744, 1798998720, 1798999935, 1799001240. The Mac had 5 in 22,000 | |
 | L-11 | The screen (the row above): `docs/handoff/daemon.md` on this commit says how to try it | As above | |
+
+`ferry daemon install` is built (systemd as a user's service; `docs/handoff/daemon.md`). In WSL2 it is to be tried with L-8, **after the owner's yes**: it adds a service to
+their account. Take it out again with `ferry daemon uninstall`.
 
 **These go before L-14, L-15 and L-19** if there is not time for all. L-5 stays undone unless there is a virtual machine for it.
 
