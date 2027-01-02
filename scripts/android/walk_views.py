@@ -264,9 +264,9 @@ def slideshow_plays() -> None:
 
 def slideshow_keys() -> None:
     at = lambda: next((words(n) for n in nodes() if re.fullmatch(r"\d of 5", words(n))), "")
-    before = at()
+    before = wait("a slide", at)
     keys(22)
-    wait("the next by the arrow", lambda: at() != before)
+    wait("the next by the arrow", lambda: at() not in ("", before))
     keys(21)
     wait("back by the arrow", lambda: at() == before)
     keys(62)
