@@ -34,11 +34,13 @@ class Ferry(
     val folders: AppFolders,
     private val scope: CoroutineScope,
 ) {
-    val core: CoreInterface get() = live
-
     private val mutableEvents =
         MutableSharedFlow<Event>(extraBufferCapacity = 4096, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val events: SharedFlow<Event> = mutableEvents.asSharedFlow()
+    internal val vaults = OpenedVaults(live, scope, { transfers.state.value.active }) { mutableEvents.tryEmit(it) }
+
+    /** The core for whoever shows something or asks for it: what is in a vault only once a person opened it. */
+    val core: CoreInterface = GuardedCore(live, vaults)
 
     // Letting go of this ends the subscription. Nothing reads it, so without @Keep the release build
     // leaves the field out, and some seconds later no screen hears of any change.
@@ -106,7 +108,8 @@ class Ferry(
     private val changes = ChangeWatcher(context, core, scope, storage)
     val notices = Notices(context, core, events, scope)
     private val wakes = WakeLog(File(folders.support, "background/wakes.jsonl"))
-    val background = Background(context, core, scope, syncs, transfers, repositories, device, changes, notices, wakes)
+    val background =
+        Background(context, core, scope, syncs, transfers, repositories, device, changes, notices, wakes, vaults)
     val selfTest = SelfTest(core, events, scope)
     val welcome = Welcome(context, core)
 
@@ -117,7 +120,7 @@ class Ferry(
             live.subscribe(
                 object : EventListener {
                     override fun onEvent(event: Event) {
-                        mutableEvents.tryEmit(event)
+                        if (vaults.hear(event)) mutableEvents.tryEmit(event)
                     }
                 },
             )

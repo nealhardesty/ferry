@@ -56,6 +56,7 @@ class Background(
     private val changes: ChangeWatcher,
     private val notices: Notices,
     val log: WakeLog,
+    private val vaults: OpenedVaults,
 ) {
     private val work get() = WorkManager.getInstance(context)
     private val asks = Channel<Unit>(Channel.CONFLATED)
@@ -186,6 +187,8 @@ class Background(
                 delay(LOOK_MS)
             }
             limit.cancel()
+            // This process may stand still from here on, with the keys of a vault in it.
+            vaults.lockUnused()
             if (SyncService.isHolding) onHeld()
             notices.deliver()
             if (wakes.decrementAndGet() == 0) quietly { arrange(name) }

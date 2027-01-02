@@ -69,6 +69,9 @@ data class ReviewState(
     val failed: Problem? = null,
 ) {
     val pair: PairPlan? = pairs?.firstOrNull { it.pairId == pairId }
+
+    /** Nothing is listed until a vault is opened. */
+    val needsVault: Boolean = problem?.code == "vault.locked"
     val firstRun: Boolean = pairs.orEmpty().any { it.firstRun }
     val allWaiting: Boolean = pairs.orEmpty().let { all -> all.isNotEmpty() && all.all { it.waiting != null } }
 
@@ -137,7 +140,21 @@ class ReviewModel(
         load()
         viewModelScope.launch {
             // A vault that was opened meanwhile: the folders can be read now.
-            events.collect { if (it is Event.VaultUnlocked && state.value.pairs.isWaiting()) load() }
+            events.collect {
+                val now = state.value
+                when (it) {
+                    is Event.VaultUnlocked -> {
+                        if (now.pairs.isWaiting() || now.needsVault) load()
+                    }
+
+                    // The names in it leave the screen with its keys.
+                    is Event.VaultLocked -> {
+                        if (!now.working) load()
+                    }
+
+                    else -> {}
+                }
+            }
         }
     }
 
