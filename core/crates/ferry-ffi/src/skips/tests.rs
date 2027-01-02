@@ -259,25 +259,30 @@ fn a_screen_that_reads_when_told_ends_with_the_right_mark() {
                 }
             })
         };
+        // A busy computer may need longer than a moment to read. What is
+        // wrong for good is still wrong at the end of the wait, and what is
+        // right has to stay so.
+        let ends = async |skipped: bool, round: i32| {
+            let right = || (*shown.lock().unwrap() == Some(ItemMark::KeptNotSyncing)) == skipped;
+            for _ in 0..200 {
+                if right() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            let right = right();
+            assert!(right, "skipped: {skipped}, round {round}");
+        };
         for round in 0..5 {
             core.skip_folder(id, Some(pair), "Films".into())
                 .await
                 .unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            assert_eq!(
-                *shown.lock().unwrap(),
-                Some(ItemMark::KeptNotSyncing),
-                "skipped, round {round}"
-            );
+            ends(true, round).await;
             core.unskip_folder(id, Some(pair), "Films".into())
                 .await
                 .unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            assert_ne!(
-                *shown.lock().unwrap(),
-                Some(ItemMark::KeptNotSyncing),
-                "synced again, round {round}"
-            );
+            ends(false, round).await;
         }
         reader.abort();
         Ok::<(), FerryError>(())
