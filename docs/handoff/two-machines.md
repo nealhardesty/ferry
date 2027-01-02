@@ -56,6 +56,9 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 | The configuration can be exported | SPEC §13, and nothing of it is built: `exportConfiguration` in `LiveCore+Setup.swift` throws `NotBuilt`, so the button in the iPhone's Diagnostics fails today (read in the code on the PC, 2027-01-01). Wanted: one call, such as `export_configuration(destination, passphrase: Option<String>)`; passwords only with a passphrase, sealed with `age`; without one the file says what was left out. Android shows no button until then | Not begun |
 | The setting `reading.dark_pages` can go | Android reads `reading.paper` since 2027-01-01, and nothing in `apple/` names the old one. It is declared in `ferry-db/src/settings.rs`; the migration `0011_reading_on.sql`, which carries an old value over, stays | Not begun. Small |
 
+**For the Mac, 2027-01-01: the version is 0.13.0 since the Android release of that name.** The owner asked for it from the PC. Nothing under
+`core/` changed but the number. Take the next number from `VERSION` as always.
+
 **For the Windows machine, 2027-01-01: a new kind of connection is coming, `ConnectionKind.SSH`.** Its API is on the branch `ssh` since
 9e5c2c5, and `docs/handoff/ssh.md` there is the design. An exhaustive `when` over `ConnectionKind` or `ConnectionSettings` does not compile without the new
 case. So that Android never fails on `master`: merge `ssh` into your branch now and add the cases, with the form and the terminal to follow, or tell us
