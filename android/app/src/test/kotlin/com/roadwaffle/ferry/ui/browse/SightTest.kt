@@ -1,6 +1,8 @@
 package com.roadwaffle.ferry.ui.browse
 
 import com.roadwaffle.ferry.runtime.CoreFixture
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -9,6 +11,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.ferry_ffi.BrowsePage
+import uniffi.ferry_ffi.BrowseRequest
+import uniffi.ferry_ffi.CoreInterface
+import uniffi.ferry_ffi.Event
 import java.io.File
 
 /** Show in Folder: the folder finds the file, wherever in its list it is (SPEC §16.2). */
@@ -57,6 +63,36 @@ class SightTest : CoreFixture() {
             assertFalse(then.showHidden)
             val again = FolderModel(core, events, places.phone().id, "Box")
             assertTrue(again.until { it.loaded }.items.none { it.name == ".secret" })
+        }
+
+    @Test
+    fun `a store that answers while the hidden files are still listed does not make one of them gone`() =
+        runBlocking {
+            folder("a.txt", ".secret").until { it.loaded && !it.refreshing }
+            val asked = CompletableDeferred<Unit>()
+            val goOn = CompletableDeferred<Unit>()
+            val slow =
+                object : CoreInterface by core {
+                    override suspend fun browse(request: BrowseRequest): BrowsePage {
+                        if (request.showHidden == true) {
+                            asked.complete(Unit)
+                            goOn.await()
+                        }
+                        return core.browse(request)
+                    }
+                }
+            val said = MutableSharedFlow<Event>()
+            val phone = places.phone().id
+            val model = FolderModel(slow, said, phone, "Box")
+            model.bring("Box/.secret")
+            asked.await()
+            said.subscriptionCount.first { it > 0 }
+            said.emit(Event.ListingRefreshed(phone, "Box", changed = false))
+            // The second is taken only when the first has been dealt with.
+            said.emit(Event.ListingRefreshed(phone, "Elsewhere", changed = false))
+            goOn.complete(Unit)
+            val then = model.until { it.marked != null || it.notThere != null }
+            assertEquals("Box/.secret", then.marked)
         }
 
     @Test

@@ -121,14 +121,14 @@ class FolderModel(
                 if (isHere(event.locationId, event.path)) {
                     if (event.changed) load(BrowseMode.CACHE_ONLY)
                     mutableState.update { it.copy(refreshing = false, problem = null) }
-                    if (!event.changed) seek()
+                    if (!event.changed) seekUnlessLoading()
                 }
             }
 
             is Event.ListingRefreshFailed -> {
                 if (isHere(event.locationId, event.path)) {
                     fail(event.error)
-                    seek()
+                    seekUnlessLoading()
                 }
             }
 
@@ -176,6 +176,11 @@ class FolderModel(
     fun bring(path: String) {
         wanted = path
         mutableState.update { it.copy(marked = null, notThere = null) }
+        seekUnlessLoading()
+    }
+
+    /** While a listing comes in, the files here are the ones of before, and it seeks itself when it is whole. */
+    private fun seekUnlessLoading() {
         if (loading?.isActive != true) seek()
     }
 
