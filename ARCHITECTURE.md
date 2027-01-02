@@ -554,8 +554,10 @@ The cryptography provider is aws-lc-rs, which is what `reqwest`'s `rustls` featu
 | What the server lacks | Is known once the channel for files is open, from the extensions it names, and `abilities()` is corrected then |
 | Breaking a broken line apart from a refusal | The library answers "refused" in both cases. The connection being closed by then, and whether the computer sent a goodbye, tell them apart |
 | Commands | Built in `quote.rs` and nowhere else: `exec /bin/sh -c '…'`, with every byte of a path that is not plain written as an octal number for `printf`. The command `mosh-server` is to run is itself written so, inside the first |
-| Terminal | `SshServer::terminal` gives two halves, output and input. `ferry-ffi` joins them to a `TerminalSession` through a seam that knows nothing of SSH, so that mosh can be another carrier |
-| mosh | `SshServer::start_mosh` runs `mosh-server` with one command and reads the port and the key from what it prints, which is never shown, not even by Debug. `ferry-ffi` (`ssh/mosh.rs`) gives both to `ferry-mosh` at once, and `ssh/carry.rs` decides between it and SSH. Nothing is taken from the session's input before mosh answered, so the change to SSH loses nothing; nor before the probe of widths says that it is done (`Client::probed`, five seconds at most), because it reads the same terminal. The SSH connection is not needed after the start |
+| Terminal | `SshServer::terminal` gives two halves, output and input. `ferry-ffi` joins them to a `TerminalSession` through a seam that knows nothing of SSH, so that mosh and tmux are other carriers. `ssh/carry.rs` tries them in order |
+| mosh | `SshServer::start_mosh` runs `mosh-server` with one command and reads the port and the key from what it prints, which is never shown, not even by Debug. `ferry-ffi` (`ssh/mosh.rs`) gives both to `ferry-mosh` at once, and Nothing is taken from the session's input before mosh answered, so the change to another way loses nothing; nor before the probe of widths says that it is done (`Client::probed`, five seconds at most), because it reads the same terminal. The SSH connection is not needed after the start |
+| tmux | `tmux.rs` in `ferry-store` builds each command through `quote.rs` and reads the answers; it holds no state. `ssh/tmux.rs` in `ferry-ffi` chooses the session, carries the terminal and comes back. A session is known by its number and the moment it was made, never by its name. A mark in the output (`ESC _ferry-tmux … ESC \\`) says which process and terminal tmux is about to draw in; it is taken out of what is shown. Choosing and claiming a session is one step under one lock, so two terminals opened at once get two. Ferry's own terminals are noted in `meta` (`terminal.tmux`) on this device and not exported |
+| A line that is dead | TCP notices late. 700 ms after something was typed, and whenever the app comes to the front or the network changes, `is_heard` asks the computer for an answer; that also proves that what was typed arrived |
 
 ---
 
@@ -1177,6 +1179,9 @@ The engine is killed in these tests by a wrapper around the simulated store that
 | SSH, asking | The same, asking for the password in its own words only | port 11026 | Keyboard-interactive |
 | SSH, Dropbear | Dropbear in place of OpenSSH, with OpenSSH's `sftp-server` and `mosh-server` | port 11027 | What small systems use. Every SSH test runs a second time with it in the place of 11022 |
 | SSH, no files | Dropbear with no `sftp-server` | port 11028 | A terminal and no files |
+| SSH, tmux | OpenSSH on Alpine with ten tmux from 2.3 to 3.6, built from `scripts/stores/ssh-tmux/` | port 11041 | An account for each tmux, and for shells and start-up files that matter to it (`accounts.sh`) |
+| SSH, tmux elsewhere | Debian, tmux only in `/opt/homebrew/bin` | port 11042 | What a shell that is no login shell does not find |
+| SSH, tmux without UTF-8 | The same with no UTF-8 locale | port 11043 | tmux cannot be used |
 
 `scripts/stores/env.sh` prints their settings as `FERRY_TEST_*` exports, and the test scripts read them from it, so nothing has to be set by hand.
 

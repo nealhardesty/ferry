@@ -52,7 +52,7 @@ Names are fixed here; the Rust documentation in the code is the full text. Every
 ```
 ConnectionKind::Ssh
 ConnectionSettings::Ssh { ssh: SshSettings }
-SshSettings { host, away_host?, port = 22, user, sign_in: SshSignIn, public_key?, host_key?, folder?, mosh: bool = false }
+SshSettings { host, away_host?, port = 22, user, sign_in: SshSignIn, public_key?, host_key?, folder?, terminal: SshTerminal }   // since 2027-01-02, in place of `mosh: bool`: ssh-tmux.md
 SshSignIn { Password, Key }
 SshHostKey { key, kind, fingerprint }          // key goes into SshSettings.host_key
 SshKey { private_key, public_key, fingerprint, kind }   // private_key goes into ConnectionDraft.secret and nowhere else
@@ -61,7 +61,7 @@ ssh_host_key(host, port) -> SshHostKey          // contacts the server, signs in
 ssh_make_key(comment) -> SshKey
 ssh_read_key(text, passphrase?) -> SshKey        // connection.ssh.key.passphrase, .key.wrong-passphrase, .key.unreadable
 
-Core::terminal_support(connection_id) -> TerminalSupport { shell, mosh }
+Core::terminal_support(connection_id) -> TerminalSupport { shell, mosh, tmux }
 Core::open_terminal(connection_id, folder?, TerminalSize { columns, rows }) -> TerminalSession
 TerminalSession: next_output() -> bytes? (waits; none when it has ended), send(bytes), resize(size), end(),
                  state() -> TerminalState { Connecting, Open, Waiting { since_ms }, Ended { exit_status?, error? } }, over_mosh(),
