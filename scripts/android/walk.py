@@ -241,6 +241,7 @@ def fresh_install(welcome: bool = False) -> None:
     # A tap on something that is still sliding in goes nowhere.
     for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {scale} 0")
+    shell("cmd statusbar collapse")  # a walk that stopped among the notifications leaves them open over everything
     adb("uninstall", PACKAGE)
     out = adb("install", APK)
     if "Success" not in out:
