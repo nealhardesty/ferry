@@ -284,6 +284,55 @@ pub(crate) fn put_connection(
     get_connection(tx, id)
 }
 
+/// Adds an account, with the number it is to have or the next one.
+pub(crate) fn insert_account(
+    tx: &Sqlite,
+    id: Option<AccountId>,
+    spec: &AccountSpec,
+    now: UnixMillis,
+) -> Result<AccountId> {
+    tx.execute(
+        "INSERT INTO account (id, kind, display_name, login, secret_ref, scopes, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+        params![
+            id,
+            spec.kind,
+            spec.display_name,
+            spec.login,
+            spec.secret_ref,
+            AsJson(&spec.scopes),
+            now
+        ],
+    )?;
+    Ok(AccountId(tx.last_insert_rowid()))
+}
+
+/// Adds a connection, with the number it is to have or the next one.
+pub(crate) fn insert_connection(
+    tx: &Sqlite,
+    id: Option<ConnectionId>,
+    spec: &ConnectionSpec,
+    now: UnixMillis,
+) -> Result<ConnectionId> {
+    tx.execute(
+        "INSERT INTO connection (id, kind, name, settings, secret_ref, account_id, home_address, away_address, \
+         created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+        params![
+            id,
+            spec.kind,
+            spec.name,
+            AsJson(&spec.settings),
+            spec.secret_ref,
+            spec.account_id,
+            spec.home_address,
+            spec.away_address,
+            now
+        ],
+    )
+    .map_err(|e| Error::from(e).on("connection"))?;
+    Ok(ConnectionId(tx.last_insert_rowid()))
+}
+
 /// Accounts.
 impl Db {
     /// Adds an account.
@@ -293,12 +342,8 @@ impl Db {
     /// If the database cannot be written.
     pub fn create_account(&self, spec: &AccountSpec, now: UnixMillis) -> Result<Account> {
         self.write(|tx| {
-            tx.execute(
-                "INSERT INTO account (kind, display_name, login, secret_ref, scopes, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-                params![spec.kind, spec.display_name, spec.login, spec.secret_ref, AsJson(&spec.scopes), now],
-            )?;
-            get_account(tx, AccountId(tx.last_insert_rowid()))
+            let id = insert_account(tx, None, spec, now)?;
+            get_account(tx, id)
         })
     }
 
@@ -406,22 +451,8 @@ impl Db {
     /// [`Error::InUse`] if it names an account that does not exist.
     pub fn create_connection(&self, spec: &ConnectionSpec, now: UnixMillis) -> Result<Connection> {
         self.write(|tx| {
-            tx.execute(
-                "INSERT INTO connection (kind, name, settings, secret_ref, account_id, home_address, away_address, \
-                 created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
-                params![
-                    spec.kind,
-                    spec.name,
-                    AsJson(&spec.settings),
-                    spec.secret_ref,
-                    spec.account_id,
-                    spec.home_address,
-                    spec.away_address,
-                    now
-                ],
-            )
-            .map_err(|e| Error::from(e).on("connection"))?;
-            get_connection(tx, ConnectionId(tx.last_insert_rowid()))
+            let id = insert_connection(tx, None, spec, now)?;
+            get_connection(tx, id)
         })
     }
 

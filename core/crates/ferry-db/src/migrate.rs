@@ -97,6 +97,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0011_reading_on.sql"),
         rebuilds_tables: false,
     },
+    Migration {
+        version: 12,
+        name: "restored_folders",
+        sql: include_str!("migrations/0012_restored_folders.sql"),
+        rebuilds_tables: false,
+    },
 ];
 
 /// The schema number this build creates and understands.
