@@ -61,3 +61,13 @@ What an app does with it:
 computer, odd names of folders and sessions, five login shells and start-up files, no tmux, no UTF-8 locale, a server of another version.
 `make test-stores` runs them too. Screens: `ONLY=FerryTests/TerminalTests`, `ONLY=FerryUITests/TerminalFlowTests`.
 Containers: 11041 (an account for each tmux), 11042 (tmux where Homebrew puts it), 11043 (no UTF-8 locale).
+
+## Not proven, and limits
+
+- **No real phone was used.** What iOS does to a terminal behind a locked screen was imitated by cutting and freezing the line. Scrolling
+  was tried with one finger on a simulator. VoiceOver's labels are checked by tests; nobody has listened to them.
+- While megabytes wait to be sent on a slow line, opening a terminal over tmux may take longer than its ten seconds. It is then a plain
+  shell, and the quiet line says why.
+- Over mosh there is no scrolling back, and the session ends when the system ends Ferry. mosh with tmux inside would change both.
+- When `master` holds the configuration backup, add one test: a connection with `terminal` and `files` set goes through a backup and back
+  unchanged. Settings travel whole there, so no code should be needed.
