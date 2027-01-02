@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.IntentCompat
 import com.roadwaffle.ferry.words.FileNames
@@ -21,7 +22,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.net.URI
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
@@ -283,11 +286,36 @@ object Inbox {
         context: Context,
         uri: Uri,
     ): String {
-        val given =
-            context.contentResolver
-                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        val (given, taken) =
+            context.contentResolver.query(uri, null, null, null, null)?.use {
+                if (!it.moveToFirst()) return@use null
+                val name = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val time = it.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
+                Pair(if (name < 0) null else it.getString(name), if (time < 0) 0L else it.getLong(time))
+            } ?: Pair(null, 0L)
+        val isPicked = uri.authority == MediaStore.AUTHORITY && uri.path.orEmpty().startsWith("/picker")
+        if (given != null && isPicked) pickedName(given, taken, ZoneId.systemDefault())?.let { return it }
         val isName = given != null && given != UNFINISHED && given.isNotBlank() && given.trim('.').isNotEmpty()
         return if (isName) given else "Shared"
     }
+}
+
+/**
+ * The system's photo picker keeps a picture's own name to itself and gives its number, "31534.png". When it was taken
+ * says more. `null` for a name that is one.
+ */
+internal fun pickedName(
+    given: String,
+    taken: Long,
+    zone: ZoneId,
+): String? {
+    val ending = given.substringAfterLast('.', "").ifEmpty { return null }
+    if (taken <= 0 || !given.substringBeforeLast('.').all(Char::isDigit)) return null
+    val stamp =
+        Instant
+            .ofEpochMilli(
+                taken,
+            ).atZone(zone)
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", Locale.ROOT))
+    return "$stamp.$ending"
 }
