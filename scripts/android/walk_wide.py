@@ -437,8 +437,8 @@ def damaged() -> None:
     picture("18-damaged")
     shell("input keyevent BACK")
     tap("Cut.txt")
-    see("That file is damaged.")
-    tap("OK")
+    see("This file was cut short and cannot be opened. It can be renamed or deleted.")
+    shell("input keyevent BACK")
 
 
 def settings() -> None:

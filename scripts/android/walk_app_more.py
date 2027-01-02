@@ -470,21 +470,22 @@ def told() -> None:
     time.sleep(2)
     ask("SYNC", f"--el sync {number}", KEY[0])
     notice("“Plan” needs approval")
-    see("Approve and Sync")
+    see("Approve")
     picture("10-told-changed")
-    tap("Don’t Run")
+    walk.go_back()  # it stays stopped
     shell(f"mkdir -p {HOME}/First; echo a >{HOME}/First/a.txt")
     new_sync("First", "A New Folder on This Phone", review=True)
     tap("Review Changes")
-    tap("Don’t Run")
+    see("Approve")
+    walk.go_back()
     number = sync_number("First")
     shell("input keyevent HOME")
     time.sleep(2)
     ask("SYNC", f"--el sync {number}", KEY[0])
     notice("“First” needs approval")
-    see("Approve and Sync")
+    see("Approve")
     picture("11-told-first")
-    tap("Don’t Run")
+    walk.go_back()
 
 
 def told_vault() -> None:
@@ -521,6 +522,8 @@ def new_sync(name: str, to: str, review: bool) -> None:
     if to == "Safe":
         fill("Password", "walk-the-plank")
         tap("Unlock")
+        see("With this")
+        tap(to)  # open now, and chosen
     if review:
         reach("Review the First Run")
     reach("Start Syncing")

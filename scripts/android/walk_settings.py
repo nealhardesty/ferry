@@ -171,7 +171,10 @@ def recents() -> None:
         time.sleep(1)
         shell(f"am force-stop {walk.PACKAGE}")
         walk.launch()
-        wait(f"{left} again", lambda: not shown("This Phone"))
+        see(left)
+        time.sleep(2)
+        if shown("Add Location"):
+            raise Stopped(f"Ferry does not go on in {left}")
         walk.tab("Browse")
         see("Add Location")
 
