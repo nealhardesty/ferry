@@ -3407,7 +3407,7 @@ Decided by the owner on 2027-01-01 (D-21). On a Mac, on Linux and in Windows thr
 
 There is no desktop app with windows. Previews, media, a PDF reader and a file manager are left to what the computer already has.
 
-**Built so far:** everything in §28.2 to §28.10 but what each section says it lacks: `keep_wsl_running` (§28.4) and the gaps of the screen (§28.9). Not built: copying a setup to another computer with a command and taking one over from the phone (§28.11), and ready-made downloads. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
+**Built so far:** everything in §28.2 to §28.10 but what each section says it lacks: `keep_wsl_running` (§28.4) and the gaps of the screen (§28.9). Not built: copying a setup to another computer with a command and taking one over from the phone (§28.11). The downloads of §28.15 are built and published nowhere yet. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
 
 ### 28.1 What it is for
 
@@ -3715,3 +3715,19 @@ Added to §24.3: the setup file's format and its `version`, the daemon's command
 | Loosening a guard for a sync | The same guards everywhere |
 | Desktop apps, a menu bar icon, mounting a vault as a drive | D-21 |
 | Running as root for several users | One user, one daemon |
+
+### 28.15 What people download
+
+The page for a person, from installing to removing, is `docs/guides/command-line.md`, and it is in each package. **Nothing is published yet**: when, and under which signature, is the owner's to say.
+
+| Package | Runs on |
+|---|---|
+| `ferry-macos-arm64.tar.gz`, `ferry-macos-x86_64.tar.gz` | macOS 13 or later |
+| `ferry-linux-arm64.tar.gz`, `ferry-linux-x86_64.tar.gz` | Linux and WSL2 with glibc 2.31 or later (Ubuntu 20.04, Debian 11). Not Alpine, whose C library is another |
+
+In each: the program, this licence, the licences of everything linked in, and the page. Beside them are `ferry-checksums.txt` (SHA-256), `install.sh` and the Homebrew formula `ferry.rb`.
+
+- **Every kind of storage is in every package**: SMB, S3, WebDAV, Google Drive and SSH. mosh is not: it is for the terminal of the phone apps (§8.12), and `ferry` opens no terminal on another computer.
+- **The install script** puts one file, `ferry`, into `~/.local/bin` (`FERRY_INSTALL_DIR`), never as root, and changes no shell file: it says which line is missing. A download whose checksum differs, or a program that does not run here, leaves what was there. Run again it updates, and restarts a daemon that runs.
+- **Homebrew** installs the same files, with completions for bash, zsh and fish.
+- **The Mac's signature** names nobody until the owner has a Developer ID certificate used for it (`FERRY_SIGN_IDENTITY`). Until then a package fetched with a browser is stopped by Gatekeeper, one fetched by the script or Homebrew is not, and after an update macOS may ask again for the keychain and for the folders it guards ⚠ V-51.

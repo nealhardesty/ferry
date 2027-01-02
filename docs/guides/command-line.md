@@ -51,7 +51,7 @@ From then on Ferry syncs by itself: when a file changes, and on the schedule you
 
 | On | To know |
 |---|---|
-| A Mac | If a sync has a folder in Desktop, Documents, Downloads or on another disk, macOS guards it. Ferry says so, and where to allow it |
+| A Mac | If a sync has a folder in Desktop, Documents, Downloads or on another disk, macOS lets no program in unasked. Ferry says so, and where to allow it |
 | Linux | To sync also while you are logged out: `ferry daemon install --linger` |
 | WSL2 | It needs systemd. If that is off, Ferry says how to switch it on |
 

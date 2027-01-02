@@ -1049,6 +1049,7 @@ The Makefile is the only entry point (D-05). People and CI run the same targets,
 | Bindings | `bindings-swift` `bindings-kotlin` `xcframework` `android-libs` |
 | iOS | `ios-assets` `ios-project` `ios-build` `ios-run` `ios-test` `ios-screenshot` `ios-lint` `ios-strings` `ios-strings-check` `ios-archive` `ios-export` `ios-validate` `ios-upload` `ios-release` |
 | Android | `android-setup` `android-setup-build` `android-build` `android-run` `android-emulator` `android-emulator-stop` `android-screenshot` `android-test` `android-connected-test` `android-walk` `android-lint` `android-fmt` `android-key` `android-release` `android-verify` `android-publish` |
+| Packages of the tool | `cli-package` `cli-package-sums` `cli-package-check` `cli-formula-check` |
 | Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
 | Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` `icon` |
 
@@ -1128,6 +1129,23 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 - A full clone is fetched in release jobs, because the build number is the commit count.
 - There is no iOS certificate or provisioning profile among the secrets: signing is automatic and Apple holds the distribution certificate (§12.2).
 - On a laptop the same values may sit in `~/.config/ferry/dev.env` and the key in `~/.appstoreconnect/private_keys/`; `scripts/ios/release.sh` reads both and prints neither.
+
+### 12.5 Packages of the command-line tool
+
+What they are is SPEC §28.15. `mk/package.mk` and `scripts/cli/` make and try them; **no workflow does yet**, and no target publishes.
+
+| Target | Does |
+|---|---|
+| `make cli-package` | The four packages, the checksums, the install script and the formula, into `dist/cli/`. `ONLY="linux-arm64"` makes some |
+| `make cli-package-check` | Gets each from a web server with the install script, in an empty account: on this Mac, and in containers of Ubuntu 20.04, Debian 12 and 13 and Fedora for both processors (the other one emulated). Installs, updates while the daemon runs, refuses a damaged download, removes. Then `check-package.sh`, below. `STORES=1` also syncs a folder to the SSH, SMB, WebDAV and S3 servers of `make stores-up` |
+| `make cli-formula-check` | Style, install, test and removal of the formula, in Homebrew's own container |
+
+- **Built the way it is shipped:** `-p ferry-cli` alone, with its own features. `check-package.sh` names the five kinds of storage itself, so that one left out of the program's list is missed too, and has each go as far as the network or Google's page.
+- **Linux** is built in a container of Ubuntu 20.04 for its old C library; either processor builds for both. musl would run everywhere, but does not find names such as `nas.local`, which the system's resolver knows.
+- **Mac:** both processors on one Mac, for macOS 13. It needs `rustup target add x86_64-apple-darwin`.
+- **No path of the computer it was built on** is in a program; the check looks for it.
+
+To publish, a release needs two jobs that run `make cli-package ONLY=…`, one on a Mac and one on Linux, then `make cli-package-sums` with all four, and the files of `dist/cli` among the release's. The formula goes into a repository `homebrew-ferry`. The Mac's certificate would be one more secret (§12.4).
 
 ---
 
