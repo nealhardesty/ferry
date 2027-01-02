@@ -26,8 +26,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use ferry_db::{
-    ConflictId, ConflictResolution, EntryKind as RowKind, ItemOutcome, ItemState, NewConflict,
-    NewTrashEntry, PairId, RunId, RunItemId, Side, SideState, SnapshotChange, SnapshotEntry,
+    ConflictId, ConflictResolution, EntryKind as RowKind, ItemOutcome, ItemState, LocationId,
+    NewConflict, NewTrashEntry, PairId, RunId, RunItemId, Side, SideState, SnapshotChange,
+    SnapshotEntry,
 };
 use ferry_store::{
     Ability, Body, ByteStream, CancelToken, ContentHash, Entry, EntryKind, ErrorKind,
@@ -39,6 +40,7 @@ use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
 use super::Inner;
+use super::hidden::{Growing, HiddenNames};
 use crate::event::{Event, FOLDERS_PER_EVENT};
 use crate::filter::{IGNORE_FILE, TRASH_DIR};
 use crate::names::{join, split_parent, temp_name, trash_path};
@@ -49,6 +51,8 @@ use crate::plan::{Action, IgnoreFile, Moved, Plan, PlanItem, db_hash, key_of, si
 pub(crate) struct PairStores {
     pub(crate) hub: Arc<dyn Store>,
     pub(crate) target: Arc<dyn Store>,
+    pub(crate) hub_location: LocationId,
+    pub(crate) target_location: LocationId,
 }
 
 impl PairStores {
@@ -1130,6 +1134,17 @@ impl<'a> Applier<'a> {
         Ok(written)
     }
 
+    /// Where hidden names on a side are written down.
+    fn hidden(&self, side: Side) -> HiddenNames<'_> {
+        HiddenNames::of(
+            &self.engine.db,
+            match side {
+                Side::Hub => self.stores.hub_location,
+                Side::Target => self.stores.target_location,
+            },
+        )
+    }
+
     /// Removes a temporary file and forgets its name. If the file cannot
     /// be removed now, the name stays in the journal and the next run
     /// removes it.
@@ -1173,7 +1188,7 @@ impl<'a> Applier<'a> {
         for attempt in 1..=50 {
             let path = RelPath::new(trash_path(&self.date, entry.path.as_str(), attempt))
                 .map_err(Fail::Trash)?;
-            match move_to_trash(store, &entry.path, &path, self.cancel).await {
+            match move_to_trash(store, &entry.path, &path, self.cancel, &self.hidden(side)).await {
                 Ok(_) => return Ok(Some(self.trash_record(side, entry, &path))),
                 Err(error) if trash_name_taken(&error) => {}
                 Err(error) => return Err(Fail::Trash(error)),
@@ -1263,6 +1278,7 @@ impl<'a> Applier<'a> {
             return Ok(Done::Changed);
         }
         let limit = self.engine.config.hash_limit;
+        let hidden = self.hidden(side);
         let entry = match in_one_step(store, &from.path, to).await? {
             Some(entry) => entry,
             None => {
@@ -1272,9 +1288,9 @@ impl<'a> Applier<'a> {
                     self.engine.db.begin_item(id, Some(to.as_str()), now)?;
                 }
                 if from.kind == EntryKind::Folder {
-                    move_tree_by_file(store, &from.path, to, limit, self.cancel).await?
+                    move_tree_by_file(store, &from.path, to, limit, self.cancel, &hidden).await?
                 } else {
-                    carry_file(store, &from.path, to, None, self.cancel).await?
+                    carry_file(store, &from.path, to, None, self.cancel, &hidden).await?
                 }
             }
         };
@@ -1362,10 +1378,11 @@ pub async fn move_file(
     from: &RelPath,
     to: &RelPath,
     cancel: &CancelToken,
+    hidden: &HiddenNames<'_>,
 ) -> ferry_store::Result<Entry> {
     match in_one_step(store, from, to).await? {
         Some(entry) => Ok(entry),
-        None => carry_file(store, from, to, None, cancel).await,
+        None => carry_file(store, from, to, None, cancel, hidden).await,
     }
 }
 
@@ -1378,10 +1395,11 @@ pub(crate) async fn move_to_trash(
     from: &RelPath,
     to: &RelPath,
     cancel: &CancelToken,
+    hidden: &HiddenNames<'_>,
 ) -> ferry_store::Result<Entry> {
     match in_one_step(store, from, to).await? {
         Some(entry) => Ok(entry),
-        None => carry_file(store, from, to, Some(""), cancel).await,
+        None => carry_file(store, from, to, Some(""), cancel, hidden).await,
     }
 }
 
@@ -1394,6 +1412,7 @@ async fn carry_file(
     to: &RelPath,
     growing: Option<&str>,
     cancel: &CancelToken,
+    names: &HiddenNames<'_>,
 ) -> ferry_store::Result<Entry> {
     let can = store.abilities();
     if store.try_stat(to).await?.is_some() {
@@ -1411,14 +1430,29 @@ async fn carry_file(
     } else {
         None
     };
+    // Written down before the first byte, so that whatever cuts this off
+    // the next run finds the file by its name.
+    let noted = hidden.as_ref().map(|path| names.begin(path)).transpose()?;
     let first = hidden.as_ref().unwrap_or(to);
-    let copied = copy_file(store, &source, first, cancel).await?;
-    let taken_back = async |error: ferry_store::Error| {
-        let _ = store.delete(first).await;
+    let taken_back = async |noted: Option<Growing<'_>>, error: ferry_store::Error| {
+        match noted {
+            Some(noted) => noted.remove(store, first).await,
+            None => {
+                let _ = store.delete(first).await;
+            }
+        }
         Err(error)
+    };
+    let copied = match copy_file(store, &source, first, cancel).await {
+        Ok(copied) => copied,
+        // Without a hidden name this is the real one, and what is there may
+        // be another's: `copy_file` has removed what was its own.
+        Err(error) if noted.is_none() => return Err(error),
+        Err(error) => return taken_back(noted, error).await,
     };
     if copied.size != source.size {
         return taken_back(
+            noted,
             ferry_store::Error::corrupt("the copy is not as long as the file")
                 .with_reason(StoreReason::SizeMismatch)
                 .with_path(to),
@@ -1431,21 +1465,25 @@ async fn carry_file(
         Ok(Some(now)) if still(&source, &now) => {}
         Ok(_) => {
             return taken_back(
+                noted,
                 ferry_store::Error::conflict("the file changed while it was moved")
                     .with_reason(StoreReason::VersionMismatch)
                     .with_path(from),
             )
             .await;
         }
-        Err(error) => return taken_back(error).await,
+        Err(error) => return taken_back(noted, error).await,
     }
     let entry = match &hidden {
         None => copied,
         Some(hidden) => match store.rename(hidden, to).await {
             Ok(entry) => entry,
-            Err(error) => return taken_back(error).await,
+            Err(error) => return taken_back(noted, error).await,
         },
     };
+    if let Some(noted) = noted {
+        noted.gone();
+    }
     store.delete(from).await?;
     Ok(entry)
 }
@@ -1539,10 +1577,11 @@ async fn move_or_finish(
     to: &RelPath,
     limit: u64,
     cancel: &CancelToken,
+    hidden: &HiddenNames<'_>,
 ) -> ferry_store::Result<()> {
     match store.try_stat(to).await? {
         None => {
-            move_file(store, &source.path, to, cancel).await?;
+            move_file(store, &source.path, to, cancel, hidden).await?;
             Ok(())
         }
         Some(there) => {
@@ -1567,6 +1606,7 @@ pub(crate) async fn resume_move(
     to: &RelPath,
     limit: u64,
     cancel: &CancelToken,
+    hidden: &HiddenNames<'_>,
 ) -> ferry_store::Result<()> {
     let (Some(source), Some(dest)) = (store.try_stat(from).await?, store.try_stat(to).await?)
     else {
@@ -1581,7 +1621,7 @@ pub(crate) async fn resume_move(
             Ok(())
         }
         (EntryKind::Folder, EntryKind::Folder) => {
-            match move_tree_by_file(store, from, to, limit, cancel).await {
+            match move_tree_by_file(store, from, to, limit, cancel, hidden).await {
                 Ok(_) => Ok(()),
                 // A file that differs at the destination: leave both.
                 Err(error) if error.reason() == Some(StoreReason::AlreadyExists) => Ok(()),
@@ -1648,6 +1688,7 @@ async fn move_tree_by_file(
     to: &RelPath,
     limit: u64,
     cancel: &CancelToken,
+    hidden: &HiddenNames<'_>,
 ) -> ferry_store::Result<Entry> {
     let mut below = store.walk_all(from).await?;
     below.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
@@ -1660,7 +1701,7 @@ async fn move_tree_by_file(
         let dest = to.join_path(&rest);
         match entry.kind {
             EntryKind::Folder => store.create_dir(&dest).await?,
-            EntryKind::File => move_or_finish(store, entry, &dest, limit, cancel).await?,
+            EntryKind::File => move_or_finish(store, entry, &dest, limit, cancel, hidden).await?,
             // Links and special files are not content; they stay.
             _ => {}
         }

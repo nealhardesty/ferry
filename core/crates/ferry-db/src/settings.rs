@@ -536,6 +536,55 @@ impl Db {
     }
 }
 
+/// Hidden files being written, kept in `meta` under the location and the
+/// path, so that one an interruption leaves is found by the next run
+/// (SPEC §6.13).
+impl Db {
+    /// Writes down a hidden file that is about to be written.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn note_hidden_file(&self, location: LocationId, path: &str) -> Result<()> {
+        self.set_meta(&hidden_key(location, path), path)
+    }
+
+    /// Strikes a hidden file off: it has its real name now, or is gone.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn forget_hidden_file(&self, location: LocationId, path: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "DELETE FROM meta WHERE key = ?1",
+                [hidden_key(location, path)],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The hidden files written down for a location.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn hidden_files(&self, location: LocationId) -> Result<Vec<String>> {
+        let from = hidden_key(location, "");
+        self.read(|c| {
+            Ok(c.prepare_cached(
+                "SELECT value FROM meta WHERE key >= ?1 AND substr(key, 1, length(?1)) = ?1 ORDER BY key",
+            )?
+            .query_map([from], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+        })
+    }
+}
+
+fn hidden_key(location: LocationId, path: &str) -> String {
+    format!("hidden_file:{}:{path}", location.0)
+}
+
 /// The locations Recents leaves out, read on the caller's connection.
 pub(crate) fn recents_excluded(c: &Sqlite) -> Result<Vec<LocationId>> {
     get(c, &keys::RECENTS_EXCLUDED_LOCATIONS)
@@ -585,6 +634,25 @@ mod tests {
         assert_eq!(db.setting(&keys::SYNC_TRASH_DAYS).unwrap(), 14);
         db.reset_setting(&keys::SYNC_TRASH_DAYS).unwrap();
         assert_eq!(db.setting(&keys::SYNC_TRASH_DAYS).unwrap(), 30);
+    }
+
+    #[test]
+    fn hidden_files_are_kept_by_location_until_they_are_struck_off() {
+        let db = Db::open_in_memory().unwrap();
+        db.note_hidden_file(LocationId(1), "a/.b.~tmp-1").unwrap();
+        db.note_hidden_file(LocationId(1), "a/.b.~tmp-1").unwrap();
+        db.note_hidden_file(LocationId(1), ".c%.~tmp-2").unwrap();
+        db.note_hidden_file(LocationId(12), ".d.~tmp-3").unwrap();
+        assert_eq!(
+            db.hidden_files(LocationId(1)).unwrap(),
+            [".c%.~tmp-2", "a/.b.~tmp-1"]
+        );
+        db.forget_hidden_file(LocationId(1), ".c%.~tmp-2").unwrap();
+        db.forget_hidden_file(LocationId(1), "never there").unwrap();
+        assert_eq!(db.hidden_files(LocationId(1)).unwrap(), ["a/.b.~tmp-1"]);
+        assert_eq!(db.hidden_files(LocationId(12)).unwrap(), [".d.~tmp-3"]);
+        assert!(db.hidden_files(LocationId(2)).unwrap().is_empty());
+        assert!(db.device_id().is_ok());
     }
 
     #[test]

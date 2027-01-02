@@ -26,6 +26,7 @@ use ferry_store::{
 use futures_util::{StreamExt, stream};
 
 use super::apply::{hash_file, still};
+use super::hidden::HiddenNames;
 use super::{CreatedSync, Engine, prepare};
 use crate::error::{Error, Result};
 use crate::filter::{
@@ -492,7 +493,7 @@ impl Engine {
         };
         let location = db.location(location)?;
         let store = self.inner.stores.open(&location).await?;
-        self.write_skip(&store, path).await?;
+        self.write_skip(location.id, &store, path).await?;
         let now = self.inner.clock.now();
         for pair in &pairs {
             db.note_skipped_folder(pair.id, side, path, now)?;
@@ -519,7 +520,12 @@ impl Engine {
 
     /// Puts the text that skips a folder into its `.syncignore`. `None`
     /// when the file skips the folder already.
-    async fn write_skip(&self, store: &Arc<dyn Store>, path: &str) -> Result<Option<Written>> {
+    async fn write_skip(
+        &self,
+        location: LocationId,
+        store: &Arc<dyn Store>,
+        path: &str,
+    ) -> Result<Option<Written>> {
         let dir = RelPath::new(path)?;
         if dir.is_root() {
             return Err(Error::invalid(
@@ -540,7 +546,7 @@ impl Engine {
             return Ok(None);
         }
         let now = skip_text(before.as_deref());
-        self.put_text(store, &file, &now, old.as_ref())
+        self.put_text(location, store, &file, &now, old.as_ref())
             .await
             .map_err(read_only)?;
         Ok(Some(Written { file, before, now }))
@@ -550,6 +556,7 @@ impl Engine {
     /// is cut short says something nobody meant.
     async fn put_text(
         &self,
+        location: LocationId,
         store: &Arc<dyn Store>,
         file: &RelPath,
         text: &str,
@@ -582,9 +589,10 @@ impl Engine {
             parent,
             &temp_name(name, &id, can.names.max_name_bytes as usize),
         ))?;
+        let noted = HiddenNames::of(&self.inner.db, location).begin(&temp)?;
         let options = WriteOptions::new().expect_size(size);
         if let Err(error) = store.write(&temp, body(), options).await {
-            let _ = store.delete(&temp).await;
+            noted.remove(store, &temp).await;
             return Err(error);
         }
         // The old file stands aside under the name that is put back by
@@ -596,16 +604,17 @@ impl Engine {
         if replaces.is_some()
             && let Err(error) = store.rename(file, &aside).await
         {
-            let _ = store.delete(&temp).await;
+            noted.remove(store, &temp).await;
             return Err(error);
         }
         if let Err(error) = store.rename(&temp, file).await {
             if replaces.is_some() {
                 let _ = store.rename(&aside, file).await;
             }
-            let _ = store.delete(&temp).await;
+            noted.remove(store, &temp).await;
             return Err(error);
         }
+        noted.gone();
         if replaces.is_some() {
             let _ = store.delete(&aside).await;
         }
@@ -615,7 +624,12 @@ impl Engine {
     /// Takes the text that skips its folder out of a `.syncignore`, and the
     /// file with it when no pattern is left. `false` when there is no file
     /// or it does not skip its folder.
-    async fn take_skip(&self, store: &Arc<dyn Store>, dir: &str) -> Result<bool> {
+    async fn take_skip(
+        &self,
+        location: LocationId,
+        store: &Arc<dyn Store>,
+        dir: &str,
+    ) -> Result<bool> {
         let file = file_in(dir)?;
         let Some(entry) = store.try_stat(&file).await? else {
             return Ok(false);
@@ -630,7 +644,7 @@ impl Engine {
                 other => other.map_err(read_only)?,
             },
             Some(rest) => self
-                .put_text(store, &file, &rest, Some(&entry))
+                .put_text(location, store, &file, &rest, Some(&entry))
                 .await
                 .map_err(read_only)?,
         }
@@ -695,7 +709,7 @@ impl Engine {
                 Err(_) => continue,
             };
             for dir in spelled {
-                match self.take_skip(&store, dir).await {
+                match self.take_skip(location.id, &store, dir).await {
                     Ok(true) => {
                         out.files += 1;
                         break;
@@ -1020,7 +1034,7 @@ impl Engine {
         let mut failed = None;
         if let Some(store) = &store {
             for path in skip {
-                match self.write_skip(store, path).await {
+                match self.write_skip(spec.hub_location_id, store, path).await {
                     Ok(new) => {
                         written.extend(new);
                         by_file.push(path.clone());
@@ -1045,7 +1059,7 @@ impl Engine {
             Err(error) => {
                 if let Some(store) = &store {
                     for file in written.iter().rev() {
-                        self.put_back(store, file).await;
+                        self.put_back(spec.hub_location_id, store, file).await;
                     }
                 }
                 return Err(error);
@@ -1078,7 +1092,7 @@ impl Engine {
     }
 
     /// Undoes a file this call wrote, if it is still as it was written.
-    async fn put_back(&self, store: &Arc<dyn Store>, file: &Written) {
+    async fn put_back(&self, location: LocationId, store: &Arc<dyn Store>, file: &Written) {
         let Ok(Some(entry)) = store.try_stat(&file.file).await else {
             return;
         };
@@ -1087,7 +1101,10 @@ impl Engine {
         }
         let _ = match &file.before {
             None => store.delete(&file.file).await,
-            Some(text) => self.put_text(store, &file.file, text, Some(&entry)).await,
+            Some(text) => {
+                self.put_text(location, store, &file.file, text, Some(&entry))
+                    .await
+            }
         };
     }
 }

@@ -14,6 +14,7 @@ use super::apply::{
     delete_from_trash, hash_equals, hash_file, move_to_trash, partial_leftovers, resume_move,
 };
 use super::feed::Made;
+use super::hidden::HiddenNames;
 use super::skip::{IgnoreRead, Remembered};
 use super::{Engine, PairReport, RunCtx, pair_unmet, unopened};
 use crate::error::{Error, Result};
@@ -587,6 +588,9 @@ impl Engine {
         target: &Arc<dyn Store>,
     ) -> Result<()> {
         let db = &self.inner.db;
+        let names = |side| hidden_names(db, ctx, pair, side);
+        names(Side::Hub).clear(&ctx.hub).await?;
+        names(Side::Target).clear(target).await?;
         for item in db.leftover_temp_files(pair.id)? {
             // An item of this very run is in flight, not left over.
             if Some(item.run_id) == ctx.run {
@@ -643,6 +647,7 @@ impl Engine {
                         &path,
                         self.inner.config.hash_limit,
                         &ctx.options.cancel,
+                        &names(side),
                     )
                     .await
                     .is_ok(),
@@ -678,11 +683,12 @@ impl Engine {
         }
         let now = self.inner.clock.now();
         let date = date_stamp(ctx.started, self.inner.config.utc_offset_minutes);
+        let hidden = hidden_names(&self.inner.db, ctx, pair, side);
         for attempt in 1..=50 {
             let Ok(to) = RelPath::new(trash_path(&date, entry.path.as_str(), attempt)) else {
                 return false;
             };
-            match move_to_trash(store, &entry.path, &to, &ctx.options.cancel).await {
+            match move_to_trash(store, &entry.path, &to, &ctx.options.cancel, &hidden).await {
                 Ok(_) => {
                     let record = NewTrashEntry::file(
                         side,
@@ -947,4 +953,20 @@ impl PlanJob {
         .await
         .map_err(|error| Error::Task(error.to_string()))
     }
+}
+
+/// Where the hidden names on one side of a pair are written down.
+fn hidden_names<'a>(
+    db: &'a ferry_db::Db,
+    ctx: &RunCtx<'_>,
+    pair: &SyncPair,
+    side: Side,
+) -> HiddenNames<'a> {
+    HiddenNames::of(
+        db,
+        match side {
+            Side::Hub => ctx.hub_location.id,
+            Side::Target => pair.target_location_id,
+        },
+    )
 }

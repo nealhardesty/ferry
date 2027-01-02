@@ -425,7 +425,7 @@ So a `Docs` that appears beside a `docs` a phone has carried for months is the o
 6. The old destination file moves to trash, the temporary file is renamed into place, and the modified time is set where the store allows.
 7. The snapshot row for that path is written **in the same database transaction** that marks the item done.
 
-Temporary files older than 24 hours are removed at the start of a run.
+A temporary file that an interruption left is known by its name, which was written down before its first byte, and the next run removes it whatever its age. One that nobody wrote down, as another device's, is removed at the start of a run when it is older than 24 hours.
 
 ### 6.7 Conflicts
 
@@ -692,7 +692,7 @@ Where the sections above were silent, or two of them pulled apart, the engine wa
 **Writing, trash and interruption (§6.6, §6.8, §6.13)**
 
 16. Where a day's trash folder already holds the path, or holds a file where a folder is wanted, the file goes to `.sync-trash/<date>.<n>/…`. A file moved to trash is recorded at once, not when its item completes.
-17. The journal names what an interrupted item may have left: its temporary file; the destination of a move made by copy and delete on a store that cannot rename; and the real name of a file written directly on a store that has neither atomic writes nor rename. The next run finishes the move if the destination holds the same bytes; a file shorter than the one being sent is the engine's own partial write and is moved to trash (not deleted, in case it is not what it seems); anything else is left for the planner to look at afresh.
+17. The journal names what an interrupted item may have left: its temporary file; the hidden copy of a file on its way to another disk of the same store, for the trash or a new folder; the destination of a move made by copy and delete on a store that cannot rename; and the real name of a file written directly on a store that has neither atomic writes nor rename. The next run finishes the move if the destination holds the same bytes; a file shorter than the one being sent is the engine's own partial write and is moved to trash (not deleted, in case it is not what it seems); anything else is left for the planner to look at afresh.
 18. On a store with no atomic way to swap two files, a run that is killed while replacing a file, or whose store becomes unreachable at that moment, may stop between the old file reaching trash and the new one landing. The old content is in trash (P1) and the next run puts the new file in place (P4). This is the only moment a file can be absent from where an add-only sync or a first run found it.
 
 **Guards and several targets (§6.9 to §6.11)**
@@ -3082,6 +3082,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2027-01-02 | **A hidden copy that nothing remembers stays for a day.** A file that goes to another disk of the same drive is copied and then deleted; the drive went away in between, the hidden copy could not be removed, and its name was written nowhere. The test that kills a run at every call passed all the while: it compared the files and never looked for hidden ones | `spec_6_13_a_drive_that_goes_away_keeps_no_hidden_copy`; scenario seeds 1798882507, 1798882902 and 1798884032 |
 | 2027-01-02 | `systemctl --user start` does nothing and says nothing when the service's process is just ending: it still counts as running. Whoever stops a daemon by other means and starts the service right after has none | systemd 257, `ferry daemon restart` in a container. The stand-in of the tests had not shown it, and does now |
 | 2027-01-02 | `launchctl bootstrap gui/…` takes an agent from any folder, whatever `HOME` says, and runs it in the session of whoever is logged in. A test with a home folder of its own is therefore none of launchd's: only a `PATH` without `launchctl` is | A test of Ferry's on macOS 27.3 |
 | 2027-01-02 | GNOME's keyring is asked for its default collection and names one that is not there, the first time it is ever opened in a session without a screen. From the second login on it is there. `secret-tool` fails the same way | gnome-keyring 48 in a container |

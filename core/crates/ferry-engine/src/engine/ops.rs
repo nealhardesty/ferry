@@ -384,6 +384,8 @@ impl Engine {
         let stores = PairStores {
             hub: inner.stores.open(&hub_location).await?,
             target: inner.stores.open(&target_location).await?,
+            hub_location: hub_location.id,
+            target_location: target_location.id,
         };
         // A name the vault left out would be taken for a file that is
         // gone, and the choice carried out against it (SPEC §10.4).

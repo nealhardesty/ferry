@@ -7,6 +7,7 @@
 mod apply;
 mod feed;
 mod handoff;
+mod hidden;
 mod one_path;
 mod ops;
 mod prepare;
@@ -14,6 +15,7 @@ mod skip;
 
 pub use apply::move_file;
 pub use handoff::{Handoff, HandoffClaim, Settled};
+pub use hidden::HiddenNames;
 
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1359,6 +1361,8 @@ impl Engine {
         let stores = PairStores {
             hub: Arc::clone(&ctx.hub),
             target: Arc::clone(&prepared.target),
+            hub_location: ctx.hub_location.id,
+            target_location: prepared.pair.target_location_id,
         };
         let date = date_stamp(ctx.started, inner.config.utc_offset_minutes);
         let mut stop: Option<Stop> = None;

@@ -3347,7 +3347,59 @@ async fn spec_6_8_trash_and_renames_reach_over_another_disk_and_survive_a_kill_a
                 for content in ["deleted here, to trash there", "the old text"] {
                     assert!(trashed.iter().any(|t| t == content), "{what}: {trashed:?}");
                 }
+                assert_eq!(temporary_files(w.target()), Vec::<String>::new(), "{what}");
             }
         }
     }
+}
+
+/// The names of the temporary files in a store.
+fn temporary_files(store: &ferry_store::backend::sim::SimStore) -> Vec<String> {
+    let files = store.files();
+    let names = files.keys().filter(|path| path.contains(".~tmp-"));
+    names.cloned().collect()
+}
+
+/// The drive goes away at any call while files go to another disk of it, and
+/// then the copy that grows under a hidden name cannot be removed either. The
+/// run after it is back removes it, whatever its age (SPEC §6.13).
+#[tokio::test]
+async fn spec_6_13_a_drive_that_goes_away_keeps_no_hidden_copy() {
+    let mut met = 0;
+    for cut in 0..60 {
+        let w = World::new(SyncMode::TwoWay);
+        w.target().mkdir(&p("usb")).unwrap();
+        w.target().set_other_disk(Some(&p("usb")));
+        put(&w.hub, "usb/gone.txt", "deleted here, to trash there");
+        put(&w.hub, "usb/moved.txt", "goes to the other disk");
+        put(&w.hub, "other.txt", "beside");
+        w.first_run().await;
+        w.hub.advance_clock(600_000);
+        w.hub.remove(&p("usb/gone.txt"));
+        ferry_store::Store::rename(&w.hub, &p("usb/moved.txt"), &p("moved.txt"))
+            .await
+            .unwrap();
+        w.target().fail_after(
+            cut,
+            ferry_store::Error::new(ferry_store::ErrorKind::Unreachable, "the drive is away"),
+        );
+        w.run_yes().await;
+        met += temporary_files(w.target()).len();
+        w.target().clear_faults();
+        w.run_yes().await;
+        assert_eq!(
+            temporary_files(w.target()),
+            Vec::<String>::new(),
+            "cut {cut}"
+        );
+        assert_eq!(user_files(w.target()), user_files(&w.hub), "cut {cut}");
+        let trashed = trash_files(w.target());
+        assert!(
+            trashed
+                .values()
+                .any(|b| b.as_ref() == b"deleted here, to trash there"),
+            "cut {cut}: {trashed:?}"
+        );
+    }
+    assert!(met > 0, "no cut left a hidden copy, so nothing was tested");
 }
