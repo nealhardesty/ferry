@@ -164,7 +164,7 @@ fun Layout(
             Over(ferry, shell, plan)
             Tasks(shell, isTask, screens)
         }
-        Beginning(ferry, shell, plan)
+        Beginning(ferry, shell, plan, isTask)
         ShellKeys(shell, plan)
         SideEffect {
             Key.held = isTask
@@ -264,6 +264,7 @@ private fun Beginning(
     ferry: Ferry,
     shell: Shell,
     plan: WindowPlan,
+    isTask: Boolean,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
@@ -272,9 +273,11 @@ private fun Beginning(
         key(area) {
             val entry by shell.pane(area).controller.currentBackStackEntryAsState()
             var begun by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(plan.wide, entry?.id, places.listed.size, syncs.loaded) {
+            LaunchedEffect(plan.wide, entry?.id, places.listed.size, syncs.loaded, isTask) {
                 val now = entry ?: return@LaunchedEffect
                 if (plan.wide && now.on<SettingsRoute>()) {
+                    // A page opened from it covers it, and goes back to it: it is moved once that page is closed.
+                    if (isTask) return@LaunchedEffect
                     shell.pane(area).toTop()
                     shell.openSettings()
                     return@LaunchedEffect
