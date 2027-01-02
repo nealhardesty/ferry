@@ -2449,6 +2449,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Copying out of and into other apps | Files are shared through the system's sheet, and other apps can share files to Ferry, which asks where they go |
 | Settings | The accent color is the wallpaper's, and has no setting. The theme is set as the system's night mode for the app, so it holds from the first frame after a restart. The device name begins as the maker and model. Each kind of notification (§21.4) has a channel of its own: Ferry's switch decides whether Ferry says it, Android's whether it is shown, and a row whose channel is off says so and leads there. With Keep recents off nothing is listed; what was noted before is hidden and not erased. Show Vaults' Encrypted Files is not there, since the list of places leaves those out |
 | Help | Pages of its own on files on the phone, on reading, and on what differs from the iPhone; none on Shortcuts, iCloud Drive or sharing on your network (§22.5) |
+| Editor | The keyboard neither corrects nor takes dictation there, and a file with mixed line endings is saved with the one most lines have (§22.2) |
 | Reading a PDF | As §22.10. Android's renderer draws the pages and gives the words. **Chapters, pictures, links and new documents come from Ferry's own reading of the file**, written from ISO 32000 (`ui/viewers/pdf/file/`), since Android gives no table of contents and passes over many links; where that cannot read a file there are no chapters, and pages cannot be saved. Search, selecting, Show as Text, Read Aloud and opening with a password need Android 15, or Android 12 to 14 with Google's update of the system (extension 13); where they are missing they are not offered, and a file with a password says that this Android cannot open it and offers another app. A held web link selects its words; the card is for links inside the document. Chapters offer the other pane only while two are shown. **Not there:** Recognize Text (the recognizer Google offers reports its use to Google and cannot be told not to), Notes Beside It (no editor yet), a selection over more than one page, and Read Aloud from Here in Show as Text |
 | Git on the phone's storage | A clone can go to **`Ferry/Repositories/`**, which other apps can see, or to Ferry's own storage. Android's shared storage has no symbolic links and no executable bit, takes `Readme` and `README` for one file, and cannot exchange two files in one step. Git keeps a link as a small text file there, and links and executable files stay what they are on the server |
 
@@ -2629,6 +2630,16 @@ Sora Editor's licence obliges Ferry to let users replace that library. On Androi
 - A remote file saves by §9.3, including the check that the remote copy has not changed.
 - An unsaved buffer is kept on disk if the app is closed, and offered back on next launch.
 - A file inside a synced folder is picked up by the next run. If the sync has the on-change trigger, that run starts a few seconds after saving.
+
+**On Android.**
+
+- One file that is open in two panes is one text. The second pane follows it and says that it is being edited in the other; Edit there takes the typing over.
+- Whoever leaves a changed text by the sidebar loses nothing: it is kept, with its Undo, and a short message says so.
+- The unsaved text of a file in a vault is kept in memory only, never on disk (§10.5). It comes back when the vault is unlocked, and goes when Ferry is closed.
+- A file with mixed line endings is saved with the one that most of its lines have.
+- A line of more than 4,000 characters is shown in pieces and without colors. The file keeps it whole.
+- A page of a large file has no line numbers, since nobody knows yet which line of the file it begins with.
+- The keyboard writes what was typed and corrects nothing, which costs dictation and the keyboard's emoji. Whoever has a keyboard for a language that is composed, such as Japanese, Chinese, Korean or Hindi, keeps the ordinary field, and the keyboard may correct there.
 
 ### 22.3 First launch and permissions
 
@@ -3355,3 +3366,8 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | A Compose layout that says it is taller than its room is put in the middle of it, so a page made larger landed in the wrong place | `PdfCanvas.kt` |
 | 2027-01-01 | The system's bar over a selection is in no `uiautomator` dump: a walk has to press it by its place | `walk_pdf_words.py` |
 | 2027-01-01 | A trailing block goes to the last parameter of a Compose function, also to a new one. One more parameter at the end of `EmptyState` made four screens do at once, while drawing, what their button was for: no error, and no unit test saw it | `Common.kt`; found by walking the joined app |
+| 2027-01-02 | **Google's keyboard corrects although it is asked not to.** With `TYPE_TEXT_FLAG_NO_SUGGESTIONS` it still made "recieve" into "receive" in a text that was edited. In a field for a visible password it writes what was typed. `adb shell input text` goes past the keyboard and hides it: the keys themselves have to be tapped | Gboard, Android 17 emulator |
+| 2027-01-02 | Compose's `mutableStateOf` drops a new object that `equals` the old one, and Sora's texts are equal when their words are. So the text of an empty file never took its place, and nothing typed in a new file was noticed. Such a state needs `referentialEqualityPolicy` | `OpenText.content`, and its test |
+| 2027-01-02 | A `WebView` in Compose needs `MATCH_PARENT`, or the page is told that it is 0 high (`100vh`) and what is as high as the window is gone | An SVG's preview was empty |
+| 2027-01-02 | Of three ways to show 5 MB of text on Android, Sora Editor opened it in 0.16 s with 26 MB, `EditText` in 6.8 s with 120 MB, and a Compose text field not within 90 s. One line of 5 MB ended Sora, out of memory | Release build, emulator, 192 MB of heap |
+| 2027-01-02 | Sora's `isEditable` is false while it lays out its lines, and its Undo joins a replacement of nothing with the deletion before it | `EditorView.kt`, `FoldedText.kt` |

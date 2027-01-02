@@ -49,7 +49,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 21 | Slideshow and Tree views | M | **Done** 2027-01-01 |
 | 22 | Links, icon shortcuts, automation from other apps | M | **Done** 2027-01-01 |
 | 23 | Welcome, Diagnostics, keyboard shortcuts, haptics, decoration | M | **Done** 2027-01-01, except the export of the configuration, which the core does not have. Nobody has listened to it with TalkBack |
-| 24 | Text editor | L | Being built since 2027-01-01 |
+| 24 | Text editor | L | Done 2027-01-02, [android-editor.md](android-editor.md) |
 | 25 | Everything in [android-catch-up.md](android-catch-up.md) | L | Found by reading both apps again, 2027-01-01. **Where it and the tables below disagree, it is right** |
 
 ## Faults found while reading
@@ -300,11 +300,11 @@ file and by its words, not read line by line or run.
 | Kind of file | iOS/iPadOS: `Features/Viewers/ViewerRegistry.swift` | Android: `ui/viewers/Viewers.kt` | Size | Rank |
 |---|---|---|---|---|
 | Pictures, with zoom | Yes | JPEG, PNG, GIF, WebP, HEIC, AVIF, BMP | – | Same |
-| SVG, TIFF, raw photos | SVG its own viewer; the rest as the system can | Another app | S | Later |
-| PDF | `Features/Viewers/`, SPEC §22.10 | `ui/viewers/pdf/`. All of it but Recognize Text, Notes Beside It and a selection over more than one page; the words of a page from Android 15, or with Google's update of the system | – | Same |
+| SVG, TIFF, raw photos | SVG its own viewer; the rest as the system can | SVG with its source, `ui/editor/SvgPage.kt`; the rest in another app | S | TIFF and raw later |
+| PDF | `Features/Viewers/`, SPEC §22.10 | `ui/viewers/pdf/`. All of it but Recognize Text and a selection over more than one page; the words of a page from Android 15, or with Google's update of the system | – | Same |
 | Sound and video, played from the server | Yes. Picture in picture | Yes. Pauses when Ferry is left | S | Later |
-| Text and code | Editor, with colors and line numbers | Plain, to read and copy. An unknown extension goes to another app | L | 24 |
-| Very large text | Read page by page | *Not checked* beyond what the core's small read allows | S | Later |
+| Text and code | Editor, with colors and line numbers | `ui/editor/` | – | Same |
+| Very large text | Read page by page | The same, `TextPages.kt` | – | Same |
 | Markdown | Shown as a page, with the source beside it | `ui/viewers/PageViewer.kt`, by the iPhone app's own rules, until the core does it for both | – | Same |
 | HTML | Shown as a page, scripts off, two switches | `ui/viewers/PageViewer.kt`; the switches are in a menu, and scripts bring the internet with them | – | Same, but for that |
 | Office documents | Quick Look | Another app | – | Platform |
@@ -316,7 +316,7 @@ file and by its words, not read line by line or run.
 | Slideshow in the viewer | Yes | `ui/viewers/ViewerSlideshow.kt` | – | Same |
 | Share, Get Info | Both | Share; Get Info from the file's row | S | Later |
 | How far a file has been fetched | A bar with the size | A turning circle | S | 6 |
-| Editing, find and replace, undo, extra keys, unsaved text kept | `Features/Editor/` | None | L | 24 |
+| Editing, find and replace, undo, extra keys, unsaved text kept | `Features/Editor/` | `ui/editor/` | – | Same |
 
 ## Settings, App Lock, Welcome, Help, Diagnostics
 
@@ -376,7 +376,7 @@ file and by its words, not read line by line or run.
 | Largest text size | *Not checked* here; an audit test exists | Looked at on the main screens, Welcome, Diagnostics, Notifications and the top of a conflict. *Not checked* elsewhere | S | Rest open |
 | Reduce Motion | Followed | Followed: Android's Remove Animations | – | Same |
 | Keyboard shortcuts | About 30: folder, sidebar, tree, slideshow | The same, with Ctrl. `ui/wide/Keys.kt` | – | Same |
-| Haptics | Transfer done or failed, sync finished, saved, path copied | The same, without “saved”, which needs the editor | – | Same |
+| Haptics | Transfer done or failed, sync finished, saved, path copied | The same | – | Same |
 | Moving ferry, drawings on empty lists | `SyncStatusStrip.swift` | `ui/common/`. None at pull to refresh | – | Same |
 | Colors from the wallpaper | – | `ui/FerryTheme.kt` | – | Platform |
 | Themed icon | *Not checked* | Yes, a one-color layer | – | Platform |

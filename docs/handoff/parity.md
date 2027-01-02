@@ -43,7 +43,6 @@ stand for several there; keep the two in agreement.
 | SSH: a computer that gives a terminal and no files is added with Add It for the Terminal, and its folder leads on with Open Terminal | SPEC §16.2. `store.ssh.no-files`; added without a probe. The core's summary for it ("this build cannot use it") is not shown | iPhone and iPad, 2027-01-01 | Open |
 | What a second look at both apps' code found, 2027-01-01 | [android-catch-up.md](android-catch-up.md) | iPhone and iPad | Being built, in four parts |
 | PDF: Recognize Text in pages that are pictures | SPEC §22.10. Google's recognizer reports its use to Google and cannot be told not to; another would add 13 MB of somebody's prebuilt code. One in the shared core would serve both apps | iPhone and iPad | Waits for the owner: left out until then, SPEC §20.5 |
-| PDF: Notes Beside It | SPEC §22.10 | iPhone and iPad | Waits for the text editor, rank 24 |
 | PDF: a selection over more than one page; Read Aloud from Here in Show as Text | SPEC §22.10 | iPhone and iPad | Open, small |
 
 ## Wanted on both, built on neither

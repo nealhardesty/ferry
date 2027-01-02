@@ -41,7 +41,7 @@ password was kept opened by an empty field. Whoever has 0.10.0 should update.
 
 | Area | State |
 |---|---|
-| Browse, SMB, file work, viewers | Works in the emulator, with thumbnails, icons, zips and the PDF reader. No editor |
+| Browse, SMB, file work, viewers | Works in the emulator, with thumbnails, icons, zips, the PDF reader and the text editor ([android-editor.md](android-editor.md)) |
 | Syncs, also while Ferry is closed; review, conflicts, trash, problems, options, skipped folders | Works in the emulator, with Ferry's process gone too |
 | Vaults | Works in the emulator. A kept password opens it by fingerprint, tried with the emulator's sensor |
 | App Lock, and a PIN of Ferry's own | Works in the emulator with Android 17, by screen lock, by PIN and by the emulator's finger, and with Android 12. **Not tried with a face or on a real phone** |
@@ -194,10 +194,8 @@ Android 17 say "Ferry cannot show this file" there, because its decoder fails; t
 that holds `not-a-repository` now says which part was missing).
 
 **Waits for the owner:** signing in to Google itself (`android-drive.md` has the steps) and to GitHub; a real phone for a
-day with a schedule, since makers change when background work runs; how other people's phones get Drive (V-48); a
-second copy of the release key; and the word to begin the text editor. Its first draft was taken out, because text
-typed and not saved was lost when Android ended Ferry: an unsaved text has to be kept, and for a file in a vault
-never in the clear.
+day with a schedule, since makers change when background work runs; how other people's phones get Drive (V-48); and a
+second copy of the release key.
 
 ## What has been run before 0.9.0
 
