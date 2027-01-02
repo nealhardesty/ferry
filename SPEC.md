@@ -415,6 +415,8 @@ Skipped files appear **once** in the sync's Problems list, not in every run's re
 
 So a `Docs` that appears beside a `docs` a phone has carried for months is the one reported, though it sorts first; and when the phone's copy has been deleted, the deletion is of the `docs` that was synced and not of the newcomer. The rule is the same whichever side holds the two names, for a folder as for a file, and for every target separately. The name that lost is *blocked* (§6.20, 11): nothing under it is copied, deleted or overwritten on either side, and it is looked at again when the name it lost to goes away.
 
+**An empty folder that a run was removing keeps no name.** The folders a run is about to remove are written down before it begins. If the run is cut off, the next one removes each that is still empty and is no folder of the other side under that exact name, and a name that contends with it is synced as if it were gone already: the end is the one an uninterrupted run reaches (P4). An empty folder that no run was removing stays and keeps its name, for somebody may have made it.
+
 ### 6.6 Writing safely
 
 1. Before a transfer the engine records the source's size, modified time and version.

@@ -217,6 +217,9 @@ struct SideRead<'a> {
     map: SideMap<'a>,
     /// Keys nothing is planned for or below.
     blocked: Vec<String>,
+    /// Folders an earlier run owes the removal of: the key, the path, and
+    /// whether another name contends with it.
+    owed: Vec<(String, String, bool)>,
     /// The names found contending for one key: the key, the name that
     /// held it in this reading, and the one that came after.
     contests: Vec<(String, &'a Entry, &'a Entry)>,
@@ -235,6 +238,8 @@ struct Planner<'a> {
     handled: HashSet<String>,
     claimed: HashSet<String>,
     doomed: HashSet<String>,
+    /// Folders whose removal an earlier run still owes, by side and key.
+    owed: HashSet<(Side, String)>,
     dir_candidates: Vec<(Side, String, String, bool)>,
     /// `.syncignore` files whose folder the other side does not have: the
     /// key, the side without it, the file, and why it would be sent.
@@ -266,6 +271,7 @@ pub fn plan_pair(input: &PairInput<'_>) -> Plan {
         handled: HashSet::new(),
         claimed: HashSet::new(),
         doomed: HashSet::new(),
+        owed: HashSet::new(),
         dir_candidates: Vec::new(),
         ignore_alone: Vec::new(),
         listed_folders: [OnceCell::new(), OnceCell::new()],
@@ -755,11 +761,12 @@ impl<'a> Planner<'a> {
     ) -> SideMap<'a> {
         let mut order: Vec<&'a Entry> = entries.iter().filter(|e| !e.path.is_root()).collect();
         order.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
+        let owed = self.owed_on(side, &order, other);
         let mut demoted: HashSet<&'a str> = HashSet::new();
         let mut there: Option<HashMap<String, Vec<&'a RelPath>>> = None;
         loop {
             let (items, issues) = (self.plan.items.len(), self.plan.issues.len());
-            let read = self.read_side(side, &order, &demoted, scope);
+            let read = self.read_side(side, &order, &demoted, &owed, scope);
             let mut contested: HashMap<&str, Vec<&'a Entry>> = HashMap::new();
             for (key, holder, newcomer) in &read.contests {
                 let names = contested.entry(key.as_str()).or_default();
@@ -796,11 +803,84 @@ impl<'a> Planner<'a> {
             }
             if !changed {
                 self.blocked.extend(read.blocked);
+                for (key, actual, contested) in read.owed {
+                    if contested {
+                        self.dir_candidates.push((side, key, actual, true));
+                    } else {
+                        self.owed.insert((side, key));
+                    }
+                }
                 return read.map;
             }
             self.plan.items.truncate(items);
             self.plan.issues.truncate(issues);
         }
+    }
+
+    /// The folders on `side` whose removal a run that was cut off still owes
+    /// (SPEC §6.5): still there, with nothing in them but one another, and
+    /// not a folder of the other side under that exact name.
+    /// With each, whether another name on this side contends with it, or with
+    /// a folder above it.
+    fn owed_on(&self, side: Side, order: &[&'a Entry], other: &[Entry]) -> HashMap<&'a str, bool> {
+        let carried = match self.input.mode {
+            SyncMode::TwoWay => true,
+            SyncMode::Mirror => side == Side::Target,
+            SyncMode::AddOnly => false,
+        };
+        let mut owed: HashMap<&'a str, bool> = HashMap::new();
+        let mut paths: Vec<&str> = self
+            .input
+            .owed
+            .iter()
+            .filter(|(at, _)| *at == side)
+            .map(|(_, path)| path.as_str())
+            .collect();
+        if self.input.first_run || !carried || paths.is_empty() {
+            return owed;
+        }
+        let mut folders: HashMap<&str, &'a str> = HashMap::new();
+        let mut holds: HashMap<&str, usize> = HashMap::new();
+        let mut names: HashMap<String, usize> = HashMap::new();
+        for entry in order {
+            let path = entry.path.as_str();
+            if entry.kind == EntryKind::Folder {
+                folders.insert(path, path);
+            }
+            *holds.entry(split_parent(path).0).or_insert(0) += 1;
+            *names
+                .entry(key_of(&entry.path, self.case_sensitive))
+                .or_insert(0) += 1;
+        }
+        let mut theirs: HashSet<String> = HashSet::new();
+        for entry in other {
+            mark_above(&mut theirs, entry.path.as_str());
+            if entry.kind == EntryKind::Folder {
+                theirs.insert(entry.path.as_str().to_owned());
+            }
+        }
+        // The deepest first: one may be empty but for the other.
+        paths.sort_by_key(|path| std::cmp::Reverse(depth(path)));
+        for path in paths {
+            let Some(here) = folders.get(path) else {
+                continue;
+            };
+            if holds.get(path).is_some_and(|n| *n > 0) || theirs.contains(path) {
+                continue;
+            }
+            let mut contested = false;
+            let mut at = RelPath::new(path).ok();
+            while let Some(name) = at.filter(|name| !name.is_root()) {
+                let key = key_of(&name, self.case_sensitive);
+                contested |= names.get(&key).is_some_and(|n| *n > 1);
+                at = name.parent();
+            }
+            owed.insert(*here, contested);
+            if let Some(left) = holds.get_mut(split_parent(path).0) {
+                *left -= 1;
+            }
+        }
+        owed
     }
 
     /// Which of the names contending for one key on `side` is the one
@@ -886,10 +966,12 @@ impl<'a> Planner<'a> {
         side: Side,
         order: &[&'a Entry],
         demoted: &HashSet<&'a str>,
+        owed: &HashMap<&'a str, bool>,
         scope: &mut Scope<'_>,
     ) -> SideRead<'a> {
         let mut map = SideMap::default();
         let mut blocked: Vec<String> = Vec::new();
+        let mut owing: Vec<(String, String, bool)> = Vec::new();
         let mut contests: Vec<(String, &'a Entry, &'a Entry)> = Vec::new();
         let code = if self.case_sensitive {
             "unicode_collision"
@@ -926,6 +1008,13 @@ impl<'a> Planner<'a> {
                     mark_above(&mut map.holds_skipped, actual);
                 }
                 continue;
+            }
+            if let Some(contested) = owed.get(actual) {
+                owing.push((key.clone(), actual.to_owned(), *contested));
+                // It gives way to the other name.
+                if *contested {
+                    continue;
+                }
             }
             match entry.kind {
                 EntryKind::File | EntryKind::Folder => {}
@@ -1039,6 +1128,7 @@ impl<'a> Planner<'a> {
             }
         }
         SideRead {
+            owed: owing,
             map,
             blocked,
             contests,
@@ -2059,6 +2149,14 @@ impl<'a> Planner<'a> {
                 (None, Some(actual)) => (Side::Target, actual),
                 _ => return,
             };
+            self.dir_candidates
+                .push((side, key.to_owned(), actual.to_owned(), true));
+            return;
+        }
+        if let (Some(actual), None, side) | (None, Some(actual), side) =
+            (h, t, if h.is_some() { Side::Hub } else { Side::Target })
+            && self.owed.contains(&(side, key.to_owned()))
+        {
             self.dir_candidates
                 .push((side, key.to_owned(), actual.to_owned(), true));
             return;

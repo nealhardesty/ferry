@@ -397,6 +397,19 @@ impl<'a> Applier<'a> {
     /// order: stage by stage, files in parallel within a stage.
     pub(crate) async fn apply(&self, plan: &Plan, ids: &[RunItemId]) -> Applied {
         let items = &plan.items;
+        // What a run that is cut off still owes the next one (SPEC §6.5).
+        if self.resolving.is_none() {
+            let folders: Vec<(Side, String)> = items
+                .iter()
+                .filter_map(|item| match &item.action {
+                    Action::RemoveDir { side, path } => Some((*side, path.as_str().to_owned())),
+                    _ => None,
+                })
+                .collect();
+            if let Err(error) = self.engine.db.owe_folders(self.pair, &folders) {
+                self.stop(Stop::Fatal(error.to_string()));
+            }
+        }
         let mut index = 0;
         while index < items.len() && !self.stopped() {
             let stage = items[index].stage();
@@ -516,6 +529,13 @@ impl<'a> Applier<'a> {
         // Whatever came of it: an item that failed half-way may have
         // written too, and a list asked again for nothing costs little.
         self.touch(item);
+        if let (Action::RemoveDir { side, path }, Ok(_)) = (&item.action, &result) {
+            // Removed, or it stays with what is in it: nothing is owed.
+            let _ = self
+                .engine
+                .db
+                .folder_settled(self.pair, *side, path.as_str());
+        }
         let closed = self.close(id, item, result);
         if let Err(error) = closed {
             self.stop(Stop::Fatal(error.to_string()));

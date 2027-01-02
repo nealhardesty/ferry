@@ -3747,3 +3747,49 @@ async fn spec_6_7_a_folder_that_was_half_moved_is_not_moved_to_a_second_name() {
         }
     }
 }
+
+/// `Docs` lost its last file to a run that was killed before it removed the
+/// folder, and `docs` came meanwhile, for a hub that holds one of the two.
+/// The next run removes `Docs` and copies `docs`. An empty `Docs` that no run
+/// was removing may be somebody's: it stays, and keeps the name.
+#[tokio::test(start_paused = true)]
+async fn spec_6_5_an_empty_folder_gives_way_only_if_a_run_was_removing_it() {
+    for cut in [true, false] {
+        let w = Setup::new(SyncMode::TwoWay)
+            .hub(
+                Abilities::all()
+                    .without(Ability::CaseSensitive)
+                    .without(Ability::EmptyFolders),
+            )
+            .build();
+        for n in 0..8 {
+            put(&w.hub, &format!("{n}.txt"), "pad");
+        }
+        put(&w.hub, "Docs/r.txt", "r");
+        w.first_run().await;
+        if cut {
+            w.hub.remove(&p("Docs/r.txt"));
+            w.target().inject(
+                Fault::fail(StoreError::unreachable("gone away"))
+                    .on(Op::Delete)
+                    .at(&p("Docs")),
+            );
+            w.run().await;
+            w.target().clear_faults();
+            assert_eq!(text(w.target(), "Docs/r.txt"), None);
+        } else {
+            for side in [&w.hub, w.target()] {
+                side.remove(&p("Docs/r.txt"));
+            }
+            w.run().await;
+        }
+        assert!(w.target().tree().contains_key(&p("Docs")), "cut: {cut}");
+        put(w.target(), "docs/s.txt", "s");
+        w.run().await;
+        assert_eq!(!w.target().tree().contains_key(&p("Docs")), cut);
+        assert_eq!(text(&w.hub, "docs/s.txt").is_some(), cut);
+        assert_eq!(text(w.target(), "docs/s.txt").as_deref(), Some("s"));
+        w.run().await;
+        assert!(w.db.owed_folders(w.pair()).unwrap().is_empty());
+    }
+}

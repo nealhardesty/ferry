@@ -116,6 +116,10 @@ pub struct PairInput<'a> {
     /// Folders skipped at the last run that are gone from the side whose
     /// file skipped them, while the other side has them (SPEC §6.14).
     pub gone_skips: &'a [SkippedFolder],
+    /// Folders the last run was removing when it was cut off, as spelled on
+    /// their side. One that is still empty is removed now, and contends for
+    /// no name (SPEC §6.5).
+    pub owed: &'a [(Side, String)],
     /// What is left out by hand (SPEC §6.15).
     pub exclusions: &'a [Excluded],
     /// Size and age limits.

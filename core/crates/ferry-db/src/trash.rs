@@ -136,6 +136,11 @@ fn on_its_way(pair: PairId, side: Side, trash_path: &str) -> String {
     format!("to_trash:{}:{}:{trash_path}", pair.0, side.as_str())
 }
 
+/// The key in `meta` of a folder a run is about to remove.
+fn owed(pair: PairId, side: Side, path: &str) -> String {
+    format!("remove_folder:{}:{}:{path}", pair.0, side.as_str())
+}
+
 /// Trash.
 impl Db {
     /// Records files moved to trash outside a run item. Inside one, put
@@ -198,6 +203,62 @@ impl Db {
             for text in texts {
                 out.push(serde_json::from_str(&text)?);
             }
+        }
+        Ok(out)
+    }
+
+    /// Writes down the folders a run is about to remove on each side of a
+    /// pair, in place of those an earlier run wrote down.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn owe_folders(&self, pair: PairId, folders: &[(Side, String)]) -> Result<()> {
+        if folders.is_empty() && self.owed_folders(pair)?.is_empty() {
+            return Ok(());
+        }
+        self.write(|tx| {
+            for side in [Side::Hub, Side::Target] {
+                tx.prepare_cached("DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1")?
+                    .execute([owed(pair, side, "")])?;
+            }
+            for (side, path) in folders {
+                tx.prepare_cached("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)")?
+                    .execute(params![owed(pair, *side, path), path])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Strikes off a folder that is removed, or stays.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn folder_settled(&self, pair: PairId, side: Side, path: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.prepare_cached("DELETE FROM meta WHERE key = ?1")?
+                .execute([owed(pair, side, path)])?;
+            Ok(())
+        })
+    }
+
+    /// The folders a run was removing when it was cut off.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn owed_folders(&self, pair: PairId) -> Result<Vec<(Side, String)>> {
+        let mut out = Vec::new();
+        for side in [Side::Hub, Side::Target] {
+            let paths: Vec<String> = self.read(|c| {
+                Ok(c.prepare_cached(
+                    "SELECT value FROM meta WHERE key >= ?1 AND substr(key, 1, length(?1)) = ?1 ORDER BY key",
+                )?
+                .query_map([owed(pair, side, "")], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?)
+            })?;
+            out.extend(paths.into_iter().map(|path| (side, path)));
         }
         Ok(out)
     }
@@ -552,5 +613,20 @@ mod tests {
         );
         db.forget_to_trash(pair.id, Side::Target, place).unwrap();
         assert!(db.on_the_way_to_trash(pair.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_folders_a_run_is_removing_are_known_until_it_did() {
+        let db = Db::open_in_memory().unwrap();
+        let (_, pair) = fixture(&db);
+        let of = |side, path: &str| (side, path.to_owned());
+        db.owe_folders(pair.id, &[of(Side::Hub, "a"), of(Side::Target, "a")])
+            .unwrap();
+        db.folder_settled(pair.id, Side::Hub, "a").unwrap();
+        assert_eq!(db.owed_folders(pair.id).unwrap(), [of(Side::Target, "a")]);
+        db.owe_folders(pair.id, &[of(Side::Hub, "b")]).unwrap();
+        assert_eq!(db.owed_folders(pair.id).unwrap(), [of(Side::Hub, "b")]);
+        db.owe_folders(pair.id, &[]).unwrap();
+        assert!(db.owed_folders(pair.id).unwrap().is_empty());
     }
 }

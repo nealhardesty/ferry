@@ -241,12 +241,6 @@ Every place that undoes something after an error was read:
 | `queue/copy.rs`: the end of a move | Right: it looks at the copy before it deletes the original |
 | `handoff.rs`, `ferry-vault/staging.rs` | Right: nothing is deleted after an error that is not shown to be elsewhere |
 
-**Still failing: one of the last 20,000 random histories**, `make test-scenarios ONLY=1799011727`. On a
-side that tells `Docs` from `docs`, with one that does not, `Docs` lost its last file and the run was
-killed before it removed the folder. The empty `Docs` then keeps the name, and `docs/s.txt` is not
-copied until somebody removes `Docs`. Nothing is lost, and the collision is reported at every run.
-Whether an empty folder should give way is a question for SPEC §6.5.
-
 Known, and not mended: on a store with neither whole writes nor a rename, a file that another
 program puts under a name in the instant after Ferry freed it can be taken for Ferry's own broken
 write. No store Ferry has is like that.
