@@ -208,7 +208,10 @@ impl Predictor {
             {
                 continue;
             }
-            let cell = &row[usize::from(guess.column)];
+            // The screen may have become narrower since.
+            let Some(cell) = row.get(usize::from(guess.column)) else {
+                return false;
+            };
             if cell.first != guess.cell || cell.marks.is_some() {
                 return false;
             }
