@@ -13,6 +13,7 @@ use crate::core::{DeviceEnvironment, NetworkKind, Tuning};
 use crate::events::testing::Recorder;
 use crate::services::Services;
 use crate::syncs::{SyncConditions, SyncDraft, SyncMode, SyncTrigger, new_sync_draft};
+use crate::vaults::{VaultCipher, VaultCreateRequest};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -185,6 +186,54 @@ fn a_new_scheduled_sync_is_run_by_the_first_wake_unless_its_first_run_is_risky()
             core.sync_standing(safe).await?.state,
             StandingState::NeedsApproval
         );
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+/// The notice has to lead to the vault's own question, also when the vault
+/// was open earlier in this process and somebody locked it since.
+#[test]
+fn a_run_that_waits_for_a_vault_names_it_also_when_it_was_open_before() {
+    let (core, dir) = started();
+    crate::runtime::block_on(async {
+        let hub = folder(&core, "Plain", &dir.path().join("plain")).await;
+        let storage = folder(&core, "Enc", &dir.path().join("enc")).await;
+        let vault = core
+            .create_vault_with_cost(
+                VaultCreateRequest {
+                    location_id: storage,
+                    name: "V".into(),
+                    password: "pw".into(),
+                    cipher: VaultCipher::AesGcm,
+                    keep_password: false,
+                    unattended: false,
+                    lock_after_secs: None,
+                },
+                16,
+            )
+            .await?;
+        let draft = SyncDraft {
+            triggers: vec![SyncTrigger::Every { minutes: 30 }],
+            ..new_sync_draft(
+                "ToVault".into(),
+                hub,
+                vec![vault.vault.location_id.unwrap()],
+                SyncMode::TwoWay,
+            )
+        };
+        let sync = core.add_sync(draft).await?.sync.sync.id;
+        write(&dir.path().join("plain"), "one.txt", b"one");
+        assert!(core.lock_vault(vault.vault.id)?);
+
+        let wake = run_wake(&core, wake(WakeKind::BackgroundProcessing)).await;
+        assert_eq!(wake.ran.len(), 1, "{wake:?}");
+        assert_eq!(wake.ran[0].result, Some(RunResult::Waiting), "{wake:?}");
+        let notices = core.take_notices(10).await?;
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].kind, NoticeKind::LockedVault);
+        assert_eq!(notices[0].sync_id, Some(sync));
+        assert_eq!(notices[0].vault_id, Some(vault.vault.id));
         Ok::<_, FerryError>(())
     })
     .unwrap();

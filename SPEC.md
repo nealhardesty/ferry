@@ -2564,7 +2564,7 @@ Notifications never include file names from a vault.
 | `conflict` | An unattended run raised conflicts. Count: how many | Run |
 | `run_failed` | An unattended run failed. Detail: the error code | Sync, code and day |
 | `needs_sign_in` | An unattended run failed because an account's sign-in was refused. Raised in place of `run_failed`, with the connection | Sync and day |
-| `locked_vault` | An unattended run ended waiting for a locked vault | Sync and day |
+| `locked_vault` | An unattended run ended waiting for a locked vault. With the vault that is locked, also one that was open earlier and was locked since, so that the notice leads to its question | Sync and day |
 | `run_finished` | An unattended run ended done or done with issues, and moved something. Count: files moved | Run |
 
 - **Unattended** means the run's trigger was scheduled, on change or automation. A run somebody started by hand, or that ran because they opened the app, raises no notice: its result is on the screen in front of them.

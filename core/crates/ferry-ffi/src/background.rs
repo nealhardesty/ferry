@@ -835,8 +835,13 @@ impl Shared {
                 let location = self.db.location(next?).ok()?;
                 if let Some(vault) = location.vault_id {
                     // The one that is locked, when several sides are
-                    // vaults.
-                    if self.registry.vault(vault.0).is_none() {
+                    // vaults. One that was open keeps its handle when it
+                    // is locked, so that there is one says nothing.
+                    if self
+                        .registry
+                        .vault(vault.0)
+                        .is_none_or(|handle| handle.is_locked())
+                    {
                         return Some(vault.0);
                     }
                 }
