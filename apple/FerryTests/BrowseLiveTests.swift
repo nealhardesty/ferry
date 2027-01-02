@@ -164,6 +164,31 @@ struct BrowseLiveTests {
         await place.remove()
     }
 
+    @Test("A location that leads to another folder is asked about, be its file the same in size and time")
+    func anotherPlace() async throws {
+        let place = try await place()
+        let twin = place.folder.deletingLastPathComponent().appending(path: place.folder.lastPathComponent + "-twin")
+        // A copy keeps the times: only the place tells the two apart.
+        try FileManager.default.copyItem(at: place.folder, to: twin)
+        let item = try await Self.item(place, "Notes/Shopping.txt")
+        let opened = try await place.core.openFile(item: item) { _ in }
+        #expect(opened.seen.place == place.location.placeNumber)
+        let moved = try await place.core.updateLocationBookmark(
+            id: place.location.id, bookmark: nil, path: twin.path(percentEncoded: false))
+        #expect(moved.placeNumber == place.location.placeNumber + 1)
+        await #expect(throws: FerryError.self) {
+            _ = try await place.core.saveFile(opened, content: Data("mine\n".utf8), rule: .ifUnchanged)
+        }
+        let there = twin.appending(path: "Notes/Shopping.txt")
+        #expect(try String(contentsOf: there, encoding: .utf8) == "Rope\nTea\n")
+        let saved = try await place.core.saveFile(opened, content: Data("mine\n".utf8), rule: .overwrite)
+        #expect(saved.seen.place == moved.placeNumber)
+        _ = try await place.core.saveFile(saved, content: Data("more\n".utf8), rule: .ifUnchanged)
+        #expect(try String(contentsOf: there, encoding: .utf8) == "more\n")
+        await place.remove()
+        try? FileManager.default.removeItem(at: twin)
+    }
+
     @Test("Copy, a name clash, compress, look inside the zip, and delete all run through the queue")
     func queue() async throws {
         let place = try await place()

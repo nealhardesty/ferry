@@ -73,6 +73,7 @@ async fn a_large_edit_is_saved_from_pieces_over_the_version_that_was_opened() {
     // The stamp of what was saved is the one the next save is checked
     // against.
     let next = FileStamp {
+        place: None,
         size: item.size,
         modified: item.modified,
         version: item.version.clone(),

@@ -17,13 +17,18 @@ struct EditorDraft: Codable, Sendable, Equatable, Identifiable {
     var seenSize: UInt64?
     var seenModifiedMs: Int64?
     var seenVersion: String?
+    /// The number of the place it was opened at. Missing in a draft from
+    /// before places had numbers: the first one.
+    var seenPlace: Int64?
     /// A vault locked while it was being written: it goes back into the
     /// editor by itself, as the person left it, and is not offered.
     var returns: Bool?
 
     var id: String { EditorDrafts.key(locationId: locationId, path: path) }
     var name: String { FileNames.name(of: path) }
-    var seen: FileStamp { FileStamp(size: seenSize, modifiedMs: seenModifiedMs, version: seenVersion) }
+    var seen: FileStamp {
+        FileStamp(size: seenSize, modifiedMs: seenModifiedMs, version: seenVersion, place: seenPlace ?? 0)
+    }
 }
 
 /// Somewhere drafts are kept.

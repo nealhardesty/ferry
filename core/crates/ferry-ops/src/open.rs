@@ -151,6 +151,9 @@ struct Sidecar {
     size: Option<u64>,
     modified: Option<i64>,
     version: Option<String>,
+    /// Absent in one from before places had numbers: the first place.
+    #[serde(default)]
+    place: i64,
     opened_at: i64,
     /// The local file as it was when fetched or last saved.
     local_size: u64,
@@ -223,6 +226,7 @@ impl Ops {
         token: &CancelToken,
     ) -> Result<WorkingCopy> {
         let path = rel(path)?;
+        let place = self.place_of(location)?;
         let store = token.run(self.store(location)).await?;
         let entry = token.run(store.stat(&path)).await?;
         if let Some(damaged) = crate::queue::uncarriable(&entry).filter(|_| entry.damaged) {
@@ -238,7 +242,7 @@ impl Ops {
                 path: path.as_str().to_owned(),
                 local_path: local,
                 in_place: true,
-                opened: FileStamp::of(&entry),
+                opened: FileStamp::of(&entry).at_place(place),
                 opened_at: self.now(),
                 edited: false,
             });
@@ -249,7 +253,7 @@ impl Ops {
         if let Some(copy) = self.read_copy(&dir).await {
             // Unsaved edits are the user's work: hand them back untouched.
             // An unedited copy of what is still there needs no second fetch.
-            if copy.edited || copy.opened.matches(&entry) {
+            if copy.edited || copy.opened.matches_at(&entry, place) {
                 return Ok(copy);
             }
         }
@@ -302,7 +306,13 @@ impl Ops {
             return Err(error);
         }
         let copy = self
-            .write_sidecar(&dir, location, &path, &FileStamp::of(&entry), &local)
+            .write_sidecar(
+                &dir,
+                location,
+                &path,
+                &FileStamp::of(&entry).at_place(place),
+                &local,
+            )
             .await?;
         Ok(copy)
     }
@@ -332,6 +342,7 @@ impl Ops {
             .map_err(Error::from_io)?
             .len();
         let body = move || file_body(&local, size);
+        let place = self.place_of(copy.location)?;
         let outcome = self
             .save_back(copy.location, &path, &body, size, Some(&copy.opened), mode)
             .await
@@ -342,6 +353,7 @@ impl Ops {
                     size: item.size,
                     modified: item.modified,
                     version: item.version.clone(),
+                    place: Some(place),
                 };
                 self.write_sidecar(&dir, copy.location, &path, &stamp, &copy.local_path)
                     .await?;
@@ -403,41 +415,6 @@ impl Ops {
         }
     }
 
-    /// Makes every working copy of a file in one of `locations`, which are
-    /// about to lead elsewhere, one of a file nobody has seen. What a person
-    /// changed in it stays, and is listed. It is never saved over the file
-    /// of that name at the new place without asking: a save with
-    /// [`SaveMode::IfUnchanged`] answers [`SaveOutcome::Changed`]. One that
-    /// was not changed is fetched again when it is opened again.
-    ///
-    /// # Errors
-    ///
-    /// If one cannot be written down.
-    pub async fn part_working_copies(&self, locations: &[LocationId]) -> OpsResult<()> {
-        for copy in self.working_copies().await {
-            if !locations.contains(&copy.location) {
-                continue;
-            }
-            let file = self.copy_dir(&copy.id)?.join(SIDECAR);
-            let text = tokio::fs::read(&file).await.map_err(Error::from_io)?;
-            let mut sidecar: Sidecar = serde_json::from_slice(&text)
-                .map_err(|error| Error::internal(error.to_string()))?;
-            // Another server's sizes, times and tags say nothing here.
-            (sidecar.size, sidecar.modified, sidecar.version) = (None, None, None);
-            let text =
-                serde_json::to_vec(&sidecar).map_err(|error| Error::internal(error.to_string()))?;
-            // Whole or not at all: without it the edits would be lost sight of.
-            let partial = file.with_extension("new");
-            tokio::fs::write(&partial, text)
-                .await
-                .map_err(Error::from_io)?;
-            tokio::fs::rename(&partial, &file)
-                .await
-                .map_err(Error::from_io)?;
-        }
-        Ok(())
-    }
-
     /// Removes working copies with no unsaved changes that were fetched
     /// more than seven days ago (SPEC §9.3 step 5). Returns how many went.
     /// Runs at [`Ops::start`].
@@ -490,6 +467,7 @@ impl Ops {
     /// file: open it with [`Ops::open_file`] instead.
     pub async fn read_small(&self, location: LocationId, path: &str) -> OpsResult<SmallFile> {
         let path = rel(path)?;
+        let place = self.place_of(location)?;
         let store = self.store(location).await?;
         let entry = store.stat(&path).await?;
         if let Some(size) = entry.size
@@ -507,7 +485,7 @@ impl Ops {
         }
         Ok(SmallFile {
             item: Item::from_entry(location, &entry),
-            stamp: FileStamp::of(&entry),
+            stamp: FileStamp::of(&entry).at_place(place),
             bytes,
         })
     }
@@ -550,6 +528,7 @@ impl Ops {
         mode: SaveMode,
     ) -> Result<SaveOutcome> {
         let store = self.store(location).await?;
+        let place = self.place_of(location)?;
         let token = CancelToken::new();
         let options = || WriteOptions::new().expect_size(size);
         let parent = path.parent().unwrap_or_default();
@@ -558,7 +537,7 @@ impl Ops {
             return Err(Error::conflict("a folder now has this name").with_path(path));
         }
         let unchanged = match (&current, opened) {
-            (Some(now), Some(then)) => then.matches(now),
+            (Some(now), Some(then)) => then.matches_at(now, place),
             // Nothing to compare with: the caller did not open a version.
             (_, None) => true,
             (None, Some(_)) => false,
@@ -767,6 +746,7 @@ impl Ops {
                 size: sidecar.size,
                 modified: sidecar.modified,
                 version: sidecar.version,
+                place: Some(sidecar.place),
             },
             opened_at: sidecar.opened_at,
         })
@@ -788,6 +768,7 @@ impl Ops {
             size: stamp.size,
             modified: stamp.modified,
             version: stamp.version.clone(),
+            place: stamp.place.unwrap_or_default(),
             opened_at: self.now(),
             local_size: metadata.len(),
             local_modified: modified_millis(&metadata),

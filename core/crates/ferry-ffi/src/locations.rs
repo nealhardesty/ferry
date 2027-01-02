@@ -114,6 +114,14 @@ pub struct LocationRecord {
     #[uniffi(default = None)]
     #[serde(default)]
     pub parent_path: Option<String>,
+    /// How often it came to lead elsewhere: its connection or its folder
+    /// was changed so that it may show other files (SPEC §6.19). What the
+    /// app keeps of a location for later (a folder chosen in it, a text
+    /// not saved) it keeps with this number, and when the number is another
+    /// one it asks the person first.
+    #[uniffi(default = 0)]
+    #[serde(default)]
+    pub place_number: i64,
 }
 
 impl From<&ferry_db::Location> for LocationRecord {
@@ -137,6 +145,7 @@ impl From<&ferry_db::Location> for LocationRecord {
             hidden: location.hidden,
             parent_location_id: location.parent_location_id.map(|id| id.0),
             parent_path: location.parent_path.clone(),
+            place_number: location.place_number,
         }
     }
 }

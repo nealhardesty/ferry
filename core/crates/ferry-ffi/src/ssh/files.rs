@@ -149,21 +149,18 @@ mod built {
 
             let through = Through::Connection(id);
             let still = self.still_through(through).await?;
-            let changed = self
-                .lead_elsewhere(still, through, || {
-                    let now = self.db.connection(id)?;
-                    let Some(mut saved) = saved_ssh(&now).filter(|now| same_place(now, &ssh))
-                    else {
-                        return Ok(false);
-                    };
-                    saved.files = Some(found);
-                    let spec = with_settings(&now, saved);
-                    self.db.redirect_connection(id, &spec, now_ms())?;
-                    self.registry
-                        .forget_connection(connection_id, &self.locations_on(connection_id)?);
-                    Ok(true)
-                })
-                .await?;
+            let changed = self.lead_elsewhere(still, through, || {
+                let now = self.db.connection(id)?;
+                let Some(mut saved) = saved_ssh(&now).filter(|now| same_place(now, &ssh)) else {
+                    return Ok(false);
+                };
+                saved.files = Some(found);
+                let spec = with_settings(&now, saved);
+                self.db.redirect_connection(id, &spec, now_ms())?;
+                self.registry
+                    .forget_connection(connection_id, &self.locations_on(connection_id)?);
+                Ok(true)
+            })?;
             if !changed {
                 return Err(FerryError::new(
                     crate::error::ErrorKind::Conflict,

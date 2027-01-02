@@ -214,6 +214,78 @@ struct EditorDraftTests {
         #expect(again.draftIsFromOlderFile)
     }
 
+    /// The connection now leads to another server, where a file of the same
+    /// name has the same size and time.
+    private func leadElsewhere(_ core: PreviewCore, _ location: Int64) {
+        core.setup.change { state in
+            for index in state.locations.indices where state.locations[index].id == location {
+                state.locations[index].placeNumber += 1
+            }
+        }
+    }
+
+    private func content(_ core: PreviewCore) -> Data? {
+        core.world.node(BrowseFixture.place(1, "Shopping.txt"))?.content
+    }
+
+    @Test("A text from before its connection led elsewhere is not saved over the file there without asking")
+    func anotherPlace() async throws {
+        let core = BrowseFixture.core()
+        let (drafts, folder) = disk()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = try await open(core, 1, "Shopping.txt", drafts: drafts)
+        let there = content(core)
+        model.text += "Wicks\n"
+        leadElsewhere(core, 1)
+        #expect(await model.save() == false)
+        #expect(model.saveState == .changedUnderneath)
+        #expect(content(core) == there)
+        // The person says so, and from then on it is a file like any.
+        #expect(await model.save(rule: .overwrite))
+        model.text += "Oil\n"
+        #expect(await model.save())
+    }
+
+    @Test("A draft from before its connection led elsewhere asks when it is put back and saved")
+    func draftFromAnotherPlace() async throws {
+        let core = BrowseFixture.core()
+        let (drafts, folder) = disk()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try await open(core, 1, "Shopping.txt", drafts: drafts)
+        first.text += "Wicks\n"
+        first.keepDraftNow()
+        leadElsewhere(core, 1)
+
+        // As the real core opens a file of a server: as a working copy, of
+        // the file that is there now.
+        let item = try await BrowseFixture.item(core, 1, "Shopping.txt")
+        var file = try await core.openFile(item: item) { _ in }
+        file.workingCopy = "copy"
+        let model = EditorModel(file: file, core: core, drafts: drafts)
+        model.load()
+        #expect(model.draftIsFromOlderFile)
+        model.restoreDraft()
+        #expect(model.file.workingCopy == nil, "the core would compare with the file that is there now")
+        // Closed once more, unsaved: it is still a text from the old place.
+        model.keepDraftNow()
+        #expect(drafts.all().first?.seenPlace == 0)
+        let there = content(core)
+        #expect(await model.save() == false)
+        #expect(model.saveState == .changedUnderneath)
+        #expect(await model.save(rule: .keepBoth))
+        #expect(model.savedAs != nil)
+        #expect(content(core) == there, "Keep Both leaves the file there alone")
+    }
+
+    @Test("A draft from before places had numbers is of the first place")
+    func draftWithoutPlace() throws {
+        let old = #"{"locationId":1,"path":"a.txt","text":"x","keptAtMs":1,"seenSize":1}"#
+        let draft = try JSONDecoder().decode(EditorDraft.self, from: Data(old.utf8))
+        #expect(draft.seen.place == 0)
+        #expect(draft.seen.matches(FileStamp(size: 1, modifiedMs: nil, version: nil, place: 0)))
+        #expect(!draft.seen.matches(FileStamp(size: 1, modifiedMs: nil, version: nil, place: 1)))
+    }
+
     @Test("A draft on disk is protected, left out of backups, and named by nothing a person could read")
     func onDisk() throws {
         let (drafts, folder) = disk()

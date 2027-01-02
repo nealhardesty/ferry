@@ -146,6 +146,11 @@ pub struct Location {
     /// Its path inside that location.
     #[serde(default)]
     pub parent_path: Option<String>,
+    /// How often it came to lead elsewhere ([`Db::redirect_connection`]).
+    /// What was read there under another number was read at another place,
+    /// however much alike two files look.
+    #[serde(default)]
+    pub place_number: i64,
 }
 
 impl std::ops::Deref for Location {
@@ -156,7 +161,8 @@ impl std::ops::Deref for Location {
 }
 
 const LOCATION_COLS: &str = "id, kind, name, connection_id, root_path, bookmark, vault_id, abilities, probed_at, \
-     marker_kind, marker, created_at, updated_at, hidden, parent_location_id, parent_path";
+     marker_kind, marker, created_at, updated_at, hidden, parent_location_id, parent_path, \
+     ifnull((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'place.' || location.id), 0)";
 
 fn location_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Location> {
     let mut c = Cols::new(row);
@@ -183,6 +189,7 @@ fn location_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Location> {
         hidden: c.get()?,
         parent_location_id: c.get()?,
         parent_path: c.get()?,
+        place_number: c.get()?,
     })
 }
 

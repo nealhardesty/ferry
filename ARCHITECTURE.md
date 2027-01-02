@@ -578,7 +578,7 @@ The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app'
 
 | Table | One row per | Main columns |
 |---|---|---|
-| `meta` | Key | Device ID (random, made with the database), creation time |
+| `meta` | Key | Device ID (random, made with the database), creation time; `place.<location>`: how often a location came to lead elsewhere (SPEC §6.19), read as `Location::place_number`; absent is 0 |
 | `account` | Signed-in account | Kind (Google, GitHub), display name, login, `secret_ref`, scopes, state |
 | `connection` | Server or bucket | Kind, name, settings as JSON, `secret_ref`, account, home address, away address, last success, state and its error code |
 | `location` | Root folder | Kind (device, iCloud, remote, vault), name, connection, root path, platform bookmark, vault it is the inside of, probed abilities as JSON, the stable ID of its top folder as last read, and from schema 2: hidden, the location it is a folder of and the path there (SPEC §6.21) |

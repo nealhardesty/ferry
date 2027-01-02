@@ -32,6 +32,7 @@ pub struct SaveStream {
     stream: Mutex<Option<ferry_ops::SaveStream>>,
     stop: CancelToken,
     changed: bool,
+    place: i64,
     written: AtomicU64,
 }
 
@@ -125,7 +126,7 @@ impl SaveStream {
         let save = Arc::clone(&self);
         runtime::run(async move {
             let open = save.stream.lock().await.take().ok_or_else(ended)?;
-            Ok(open.commit().await?.into())
+            Ok(SaveResult::of(open.commit().await?, save.place))
         })
         .await
     }
@@ -184,6 +185,7 @@ impl Core {
             shared.ensure_running()?;
             shared.refuse_ferry_own(location_id, &path)?;
             let opened = opened.map(ferry_ops::FileStamp::from);
+            let place = shared.db.location(LocationId(location_id))?.place_number;
             let stream = shared
                 .ops
                 .begin_save(
@@ -197,6 +199,7 @@ impl Core {
             Ok(Arc::new(SaveStream {
                 stop: stream.canceller(),
                 changed: stream.changed(),
+                place,
                 written: AtomicU64::new(0),
                 stream: Mutex::new(Some(stream)),
             }))

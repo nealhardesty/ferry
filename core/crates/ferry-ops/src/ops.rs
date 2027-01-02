@@ -314,6 +314,15 @@ impl Ops {
         self.inner.stores.store(location).await
     }
 
+    /// Which place a location leads to now: see
+    /// [`FileStamp::place`](crate::FileStamp::place). Asked **before** its
+    /// store when something is read, and **after** it when a stamp is
+    /// checked: if it is led elsewhere in between, the two then differ, and
+    /// the person is asked.
+    pub(crate) fn place_of(&self, location: LocationId) -> Result<i64> {
+        Ok(self.inner.db.location(location).store_err()?.place_number)
+    }
+
     /// A number no other call of this run has been given.
     pub(crate) fn fresh_id(&self) -> u64 {
         self.inner.next_id.fetch_add(1, Ordering::Relaxed)

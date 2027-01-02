@@ -134,7 +134,7 @@ impl Shared {
 
     /// Makes `change`, which leads something elsewhere and forgets what was
     /// learned through it in one transaction, and drops what was built.
-    pub(crate) async fn lead_elsewhere<T>(
+    pub(crate) fn lead_elsewhere<T>(
         &self,
         still: Still,
         through: Through,
@@ -143,9 +143,6 @@ impl Shared {
         let Reached {
             locations, vaults, ..
         } = self.db.reached(through)?;
-        // Before the change: if the app dies in between, a save asks once
-        // more than it had to.
-        self.ops.part_working_copies(&locations).await?;
         let changed = change()?;
         self.registry.built_from_something_else();
         for location in locations {

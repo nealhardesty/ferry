@@ -87,6 +87,12 @@ fn forget(c: &Sqlite, reached: &Reached, by_id: bool, now: UnixMillis) -> Result
     for location in &reached.locations {
         // With or without an ID: no job compares one before it deletes.
         crate::transfers::end_led_elsewhere(c, *location, now)?;
+        // Read back as `Location::place_number`.
+        c.execute(
+            "INSERT INTO meta (key, value) VALUES ('place.' || ?1, '1') \
+             ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+            [location],
+        )?;
         // A kept listing and the place in a change feed are of the old one.
         for table in ["scan_entry", "scan_state"] {
             c.execute(
