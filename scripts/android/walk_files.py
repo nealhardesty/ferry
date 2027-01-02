@@ -293,7 +293,7 @@ def pages() -> None:
     listener.heard = []
     walk.adb("logcat", "-c")
     tap("Source")
-    tap("Page")
+    tap("Preview")
     see("Scripts are off")
     time.sleep(12)
     if ran() or listener.heard:
