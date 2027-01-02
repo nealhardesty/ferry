@@ -122,8 +122,11 @@ def new_file() -> None:
         chosen("New Markdown File")
         see(name)
         tap("Create")
-        see(name)
+        # It opens ready for typing (SPEC §22.2).
+        see("Save")
         wait(f"{name} on the phone", lambda: there(name))
+        walk.go_back()
+        see(name)
 
 
 def compress() -> None:
