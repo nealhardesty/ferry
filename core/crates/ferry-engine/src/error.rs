@@ -33,6 +33,15 @@ pub enum Error {
     Task(String),
 }
 
+/// The code a run, a pair or an item keeps of a store's failure: its kind,
+/// or the disk, of which no kind has the right words.
+pub(crate) fn code_of(error: &ferry_store::Error) -> &'static str {
+    match error.reason() {
+        Some(reason @ ferry_store::Reason::DiskError) => reason.code(),
+        _ => error.code(),
+    }
+}
+
 impl Error {
     pub(crate) fn invalid(code: &'static str, message: impl Into<String>) -> Self {
         Self::Invalid {
@@ -59,7 +68,7 @@ impl Error {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Store(error) => error.code(),
+            Self::Store(error) => code_of(error),
             Self::Invalid { code, .. } => code,
             Self::Db(_) => "database",
             Self::Task(_) => "internal",

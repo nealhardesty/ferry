@@ -262,7 +262,7 @@ impl DeviceStore {
         let access = self.access()?;
         let inner = Arc::clone(&self.inner);
         let joined = tokio::task::spawn_blocking(move || {
-            let result = work(&inner);
+            let result = work(&inner).map_err(|error| inner.blame(error));
             drop(access);
             result
         })
@@ -276,6 +276,21 @@ impl DeviceStore {
 }
 
 impl Inner {
+    /// What a failure outside [`DeviceStore::blocking`] means.
+    fn failed(&self, error: io::Error, path: &RelPath) -> Error {
+        self.blame(Error::from_io(error).with_path(path))
+    }
+
+    /// Tells a disk that fails from a server that went away. The system says
+    /// "input/output error" for both, and only the first needs a person.
+    fn blame(&self, error: Error) -> Error {
+        if error.reason() == Some(Reason::DiskError) && on_a_server(&self.root) {
+            error.of_a_server()
+        } else {
+            error
+        }
+    }
+
     /// The file-system path for `path`, having checked that no folder on
     /// the way is a link or a file.
     fn locate(&self, path: &RelPath, purpose: Purpose) -> Result<PathBuf> {
@@ -488,6 +503,56 @@ fn flagged_hidden(_meta: &Metadata) -> bool {
     false
 }
 
+/// Whether a folder is on a drive that a server holds.
+#[cfg(target_vendor = "apple")]
+fn on_a_server(folder: &Path) -> bool {
+    /// `MNT_LOCAL`: the drive is in or at this device.
+    const LOCAL: u32 = 0x1000;
+    rustix::fs::statfs(folder).is_ok_and(|info| info.f_flags & LOCAL == 0)
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn on_a_server(folder: &Path) -> bool {
+    // The list of mounts is the system's own: reading it asks no server.
+    fs::read_to_string("/proc/self/mountinfo").is_ok_and(|mounts| a_servers(&mounts, &real(folder)))
+}
+
+/// Where a folder really is, when a link leads to it.
+#[cfg(not(target_vendor = "apple"))]
+fn real(folder: &Path) -> PathBuf {
+    fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned())
+}
+
+/// The same, from Linux's list of mounts.
+#[cfg_attr(target_vendor = "apple", allow(dead_code))]
+fn a_servers(mounts: &str, folder: &Path) -> bool {
+    kind_of_drive(mounts, folder).is_some_and(|kind| match kind {
+        "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "ceph" | "glusterfs" | "lustre" | "afs"
+        | "davfs" => true,
+        // sshfs, rclone and their like. `fuseblk` is a disk. What Android
+        // and a desktop show through FUSE is on the device.
+        "fuse.sshfs" | "fuse.rclone" | "fuse.davfs2" | "fuse.glusterfs" | "fuse.s3fs"
+        | "fuse.curlftpfs" | "fuse.smbnetfs" => true,
+        _ => false,
+    })
+}
+
+/// The kind of file system a folder is on, by Linux's list of mounts.
+#[cfg_attr(target_vendor = "apple", allow(dead_code))]
+fn kind_of_drive<'a>(mounts: &'a str, folder: &Path) -> Option<&'a str> {
+    mounts
+        .lines()
+        .filter_map(|line| {
+            let (mount, drive) = line.split_once(" - ")?;
+            let at = mount.split(' ').nth(4)?.replace("\\040", " ");
+            Some((PathBuf::from(at), drive.split(' ').next()?))
+        })
+        .filter(|(at, _)| folder.starts_with(at))
+        // The last of those at one place covers the others.
+        .max_by_key(|(at, _)| at.components().count())
+        .map(|(_, kind)| kind)
+}
+
 /// Options that refuse to open through a link at the last step.
 fn no_follow(options: &mut fs::OpenOptions) -> &mut fs::OpenOptions {
     #[cfg(unix)]
@@ -591,6 +656,7 @@ impl Store for DeviceStore {
                     Err(error) => Err(Error::from_io(error).with_path(&folder)),
                 };
                 let failed = entry.is_err();
+                let entry = entry.map_err(|error| inner.blame(error));
                 if send.blocking_send(entry).is_err() || failed {
                     break;
                 }
@@ -644,21 +710,22 @@ impl Store for DeviceStore {
         if start > 0 {
             file.seek(io::SeekFrom::Start(start))
                 .await
-                .map_err(|error| Error::from_io(error).with_path(path))?;
+                .map_err(|error| self.inner.failed(error, path))?;
         }
         let state = (
             file,
             end - start,
             self.access()?,
             path.clone(),
-            self.inner.chunk_size,
+            Arc::clone(&self.inner),
         );
         Ok(Box::pin(stream::unfold(Some(state), |state| async move {
-            let (mut file, left, access, path, chunk_size) = state?;
+            let (mut file, left, access, path, inner) = state?;
             if left == 0 {
                 return None;
             }
-            let want = usize::try_from(left).unwrap_or(usize::MAX).min(chunk_size);
+            let want = usize::try_from(left).unwrap_or(usize::MAX);
+            let want = want.min(inner.chunk_size);
             let mut buffer = BytesMut::with_capacity(want);
             match (&mut file).take(want as u64).read_buf(&mut buffer).await {
                 // The file ended early: it shrank while being read. What
@@ -667,12 +734,9 @@ impl Store for DeviceStore {
                 Ok(0) => None,
                 Ok(got) => {
                     let left = left - got as u64;
-                    Some((
-                        Ok(buffer.freeze()),
-                        Some((file, left, access, path, chunk_size)),
-                    ))
+                    Some((Ok(buffer.freeze()), Some((file, left, access, path, inner))))
                 }
-                Err(error) => Some((Err(Error::from_io(error).with_path(&path)), None)),
+                Err(error) => Some((Err(inner.failed(error, &path)), None)),
             }
         })))
     }
@@ -770,12 +834,12 @@ impl Store for DeviceStore {
             };
             file.write_all(&chunk)
                 .await
-                .map_err(|error| Error::from_io(error).with_path(path))?;
+                .map_err(|error| self.inner.failed(error, path))?;
             written += chunk.len() as u64;
         }
         file.flush()
             .await
-            .map_err(|error| Error::from_io(error).with_path(path))?;
+            .map_err(|error| self.inner.failed(error, path))?;
         if options
             .expected_size
             .is_some_and(|expected| expected != written)

@@ -639,7 +639,7 @@ impl<'a> Applier<'a> {
                 let code = if trash && !kind.is_waiting() && kind != ErrorKind::Auth {
                     "trash_failed"
                 } else {
-                    error.code()
+                    crate::error::code_of(&error)
                 };
                 db.fail_item(id, code, now)?;
                 state.failed.fetch_add(1, Ordering::SeqCst);

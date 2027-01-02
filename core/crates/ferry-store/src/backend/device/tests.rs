@@ -971,3 +971,58 @@ async fn the_probe_leaves_nothing_behind() {
     DeviceStore::new(dir.path()).probe().await.unwrap();
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+// ---------------------------------------------------------------------------
+// A disk that fails, and a drive whose server is gone.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_drive_that_a_server_holds_is_known_by_the_list_of_mounts() {
+    let mounts = "\
+22 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw
+40 22 0:35 / /mnt/c rw,noatime - 9p C:\\134 rw,aname=drvfs
+41 22 0:36 / /mnt/my\\040nas rw - cifs //nas/files rw,soft
+42 22 8:2 / /mnt/stick rw - fuseblk /dev/sdb1 rw
+43 22 0:37 / /home/one/far rw - fuse.sshfs one@far: rw
+44 41 8:3 / /mnt/my\\040nas/disk rw - ext4 /dev/sdc1 rw
+45 22 0:38 / /storage/emulated rw - fuse /dev/fuse rw
+";
+    let is = |folder: &str| a_servers(mounts, Path::new(folder));
+    for folder in ["/mnt/my nas", "/mnt/my nas/papers", "/home/one/far/a"] {
+        assert!(is(folder), "{folder}");
+    }
+    for folder in [
+        "/home/one",
+        "/mnt/c/a",
+        "/mnt/stick/a",
+        "/mnt/my nas/disk/a",
+        "/storage/emulated/0",
+    ] {
+        assert!(!is(folder), "{folder}");
+    }
+    assert!(!a_servers("nothing that makes sense", Path::new("/")));
+    let (dir, store) = fresh();
+    assert!(!on_a_server(dir.path()));
+    let disk = || Error::from_io(io::Error::from(rustix::io::Errno::IO));
+    assert_eq!(store.inner.blame(disk()).reason(), Some(Reason::DiskError));
+    let gone = disk().of_a_server();
+    assert_eq!(gone.kind(), ErrorKind::Unreachable);
+    assert!(gone.is_retryable() && gone.reason().is_none());
+}
+
+/// Linux gives a real "input/output error" for a process's own memory at
+/// an address where nothing is.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_read_that_the_system_cannot_do_is_a_fault_of_the_disk() {
+    let store = DeviceStore::new("/proc/self");
+    let mut file = tokio::fs::File::open("/proc/self/mem").await.unwrap();
+    let real = file.read(&mut [0; 8]).await.unwrap_err();
+    assert_eq!(
+        real.raw_os_error(),
+        Some(rustix::io::Errno::IO.raw_os_error())
+    );
+    let error = store.inner.failed(real, &p("mem"));
+    assert_eq!(error.kind(), ErrorKind::Corrupt);
+    assert_eq!(error.reason(), Some(Reason::DiskError));
+}

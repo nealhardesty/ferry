@@ -140,6 +140,11 @@ pub(crate) const CODES: &[Code] = &[
     ),
     row("timeout", Family::Reason, "The server stopped answering."),
     row(
+        "disk_error",
+        Family::Reason,
+        "The disk could not read or write it.",
+    ),
+    row(
         "not_restartable",
         Family::Reason,
         "The transfer failed and could not be repeated.",
@@ -934,7 +939,7 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 32] = [
+    const REASONS: [Reason; 33] = [
         Reason::HostKeyUnknown,
         Reason::HostKeyChanged,
         Reason::SignInMethod,
@@ -943,6 +948,7 @@ mod tests {
         Reason::NoFiles,
         Reason::NoCommonEncryption,
         Reason::TailscaleOff,
+        Reason::DiskError,
         Reason::ShareLevel,
         Reason::SharesNotListed,
         Reason::NotAFolder,

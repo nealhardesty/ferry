@@ -147,6 +147,9 @@ pub enum Reason {
     NotRestartable,
     /// Raised on purpose by the simulated store's failure injection.
     Injected,
+    /// `Corrupt`: a disk of this computer could not read or write, or was
+    /// taken out meanwhile. Nothing is known about the data itself.
+    DiskError,
     /// `Permission`: the server's certificate is not one this device
     /// trusts and is not the one pinned for the connection (SPEC §8.7).
     /// Waiting will not fix it; the user looks at the fingerprint and
@@ -211,6 +214,7 @@ impl Reason {
             Self::Timeout => "timeout",
             Self::NotRestartable => "not_restartable",
             Self::Injected => "injected",
+            Self::DiskError => "disk_error",
             Self::UntrustedCertificate => "untrusted_certificate",
             Self::TailscaleOff => "tailscale_off",
             Self::ShareLevel => "share_level",
@@ -404,6 +408,14 @@ impl Error {
         self
     }
 
+    /// A failure of a disk, where the disk is a server's: it did not answer.
+    pub(crate) fn of_a_server(mut self) -> Self {
+        self.kind = ErrorKind::Unreachable;
+        self.reason = None;
+        self.retryable = true;
+        self
+    }
+
     /// What went wrong.
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
@@ -493,7 +505,7 @@ impl Error {
             | Io::StaleNetworkFileHandle => (ErrorKind::Unreachable, None),
             Io::Interrupted | Io::WouldBlock | Io::ResourceBusy => (ErrorKind::Unreachable, None),
             Io::UnexpectedEof | Io::InvalidData => (ErrorKind::Corrupt, None),
-            _ => (ErrorKind::Internal, None),
+            _ => unnamed(&error),
         };
         let mut mapped = Self::new(kind, error.to_string());
         // A full disk does not empty itself: do not spin on it.
@@ -503,6 +515,33 @@ impl Error {
         mapped.reason = reason;
         mapped.with_source(error)
     }
+}
+
+/// What the failures mean that the standard library has no name for.
+#[cfg(unix)]
+fn unnamed(error: &std::io::Error) -> (ErrorKind, Option<Reason>) {
+    use rustix::io::Errno;
+    match error.raw_os_error().map(Errno::from_raw_os_error) {
+        // The server of a network drive does not answer. Linux says "host is
+        // down" for a share whose line was cut.
+        Some(Errno::HOSTDOWN) => (ErrorKind::Unreachable, None),
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        Some(Errno::REMOTEIO | Errno::NOLINK | Errno::NONET | Errno::COMM) => {
+            (ErrorKind::Unreachable, None)
+        }
+        // A disk that fails, or was pulled out. A network drive says the
+        // first of them too, which only who knows the folder can tell:
+        // `DeviceStore` does.
+        Some(Errno::IO | Errno::NXIO | Errno::NODEV) => {
+            (ErrorKind::Corrupt, Some(Reason::DiskError))
+        }
+        _ => (ErrorKind::Internal, None),
+    }
+}
+
+#[cfg(not(unix))]
+fn unnamed(_error: &std::io::Error) -> (ErrorKind, Option<Reason>) {
+    (ErrorKind::Internal, None)
 }
 
 impl fmt::Debug for Error {
@@ -605,6 +644,40 @@ mod tests {
             let expected = matches!(kind, ErrorKind::Unreachable | ErrorKind::Locked);
             assert_eq!(kind.is_waiting(), expected, "{kind}");
         }
+    }
+
+    /// SPEC §6.13: a server that is gone is waited for, and a disk that
+    /// fails is neither that nor a mistake of Ferry's.
+    #[cfg(unix)]
+    #[test]
+    fn what_the_system_says_of_a_lost_server_or_disk_has_a_true_name() {
+        use rustix::io::Errno;
+        let of = |errno: Errno| {
+            let error = Error::from_io(io::Error::from(errno));
+            (error.kind(), error.reason(), error.is_retryable())
+        };
+        for errno in [
+            Errno::HOSTDOWN,
+            Errno::HOSTUNREACH,
+            Errno::NETDOWN,
+            Errno::NETUNREACH,
+            Errno::NOTCONN,
+            Errno::CONNRESET,
+            Errno::CONNABORTED,
+            Errno::CONNREFUSED,
+            Errno::PIPE,
+            Errno::STALE,
+        ] {
+            let expected = (ErrorKind::Unreachable, None, true);
+            assert_eq!(of(errno), expected, "{errno}");
+        }
+        let timeout = (ErrorKind::Unreachable, Some(Reason::Timeout), true);
+        assert_eq!(of(Errno::TIMEDOUT), timeout);
+        for errno in [Errno::IO, Errno::NXIO, Errno::NODEV] {
+            let expected = (ErrorKind::Corrupt, Some(Reason::DiskError), false);
+            assert_eq!(of(errno), expected, "{errno}");
+        }
+        assert_eq!(of(Errno::NOSYS).0, ErrorKind::Unsupported);
     }
 
     #[test]

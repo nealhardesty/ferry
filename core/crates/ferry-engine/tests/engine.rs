@@ -1457,6 +1457,43 @@ async fn spec_5_7_a_run_made_again_by_itself_takes_nothing_from_anybody() {
     );
 }
 
+/// A disk that fails at one file fails that file alone, with a word of its
+/// own; at the folder it fails the run, and nothing there counts as gone.
+#[tokio::test]
+async fn a_failing_disk_is_named_and_what_it_hides_is_not_deleted() {
+    let w = World::new(SyncMode::TwoWay);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        put(&w.hub, name, name);
+    }
+    w.first_run().await;
+    let disk = || {
+        let error = StoreError::corrupt("i/o error");
+        Fault::fail(error.with_reason(ferry_store::Reason::DiskError))
+    };
+    put(&w.hub, "a.txt", "new a");
+    put(&w.hub, "b.txt", "new b");
+    w.hub.inject(disk().on(Op::Read).at(&p("a.txt")));
+    let report = w.run().await;
+    assert_eq!(report.run.result, Some(RunResult::DoneWithIssues));
+    assert_eq!(text(w.target(), "b.txt").as_deref(), Some("new b"));
+    let failed = w.db.has_failed_item(report.run.id, &[]).unwrap();
+    assert!(
+        failed
+            && !w
+                .db
+                .has_failed_item(report.run.id, &["disk_error"])
+                .unwrap()
+    );
+
+    w.hub.clear_faults();
+    w.hub.inject(disk().on(Op::List));
+    w.hub.inject(disk().on(Op::Walk));
+    let report = w.run().await;
+    assert_eq!(report.run.result, Some(RunResult::Failed), "{report:?}");
+    assert_eq!(report.run.detail.as_deref(), Some("disk_error:hub"));
+    assert_eq!(user_files(w.target()).len(), 3);
+}
+
 /// What the user does to a sync between runs deletes on the strength of
 /// a listing too. Through a vault that skips what it cannot read each of
 /// them is refused, with the code a waiting pair has, whichever side the

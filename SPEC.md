@@ -532,6 +532,8 @@ It does not matter who started the run: one started by a schedule, a Shortcuts a
 | A transient error on one item | Retried 3 times, after 1, 4 and 16 seconds |
 | An item still failing | Marked failed. The run continues. Its snapshot row is untouched, so the next run tries again |
 | Five items in a row failing as unreachable | The run pauses as waiting for connection. Its journal is kept |
+| A network drive of this computer whose server is gone ("host is down", "stale file handle", "not connected", and "input/output error" when the folder is on such a drive) | The same: unreachable, and the sync waits |
+| A disk of this computer that cannot read or write, or was pulled out ("input/output error", "no such device") | The item fails with `disk_error`, the others go on. When the folder itself cannot be read the run fails, and nothing in it counts as deleted |
 | An authentication error | The run stops. The connection is marked as needing sign-in |
 | The app is suspended or killed | Nothing is lost. The next run plans again; completed items are already in the snapshot |
 | A large download interrupted | Resumed from where it stopped if the source's version is unchanged. Resuming uploads is later work |

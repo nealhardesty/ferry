@@ -1553,7 +1553,7 @@ pub(crate) fn unopened(error: &ferry_store::Error) -> (RunResult, &'static str) 
     } else if kind == ErrorKind::Cancelled {
         (RunResult::Failed, "cancelled")
     } else {
-        (RunResult::Failed, kind.code())
+        (RunResult::Failed, crate::error::code_of(error))
     }
 }
 
