@@ -30,11 +30,11 @@ case $- in *i*) [ -n "${TMUX:-}" ] || exec tmux new-session -A -s mine ;; esac
 END
 echo '. ~/.bashrc' >/home/starts/.bash_profile
 owned starts
-account always bash
-cat >/home/always/.bashrc <<'END'
-[ -n "${TMUX:-}" ] || exec tmux new-session -A -s mine
+# tcsh reads this for a command too.
+account always tcsh
+cat >/home/always/.cshrc <<'END'
+if (! $?TMUX) exec tmux new-session -A -s mine
 END
-echo '. ~/.bashrc' >/home/always/.bash_profile
 owned always
 
 # A start-up file that talks, as many do.

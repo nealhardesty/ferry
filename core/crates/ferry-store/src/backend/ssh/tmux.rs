@@ -175,15 +175,26 @@ pub struct TmuxAttach {
     pub instead_of: Vec<TmuxClient>,
 }
 
-/// Asks a server for its version, for two seconds at most.
-const ASK_BRIEFLY: &str = "\"$1\" -u display-message -p \"V #{version}\" 2>&1 & p=$!; \
-                           (sleep 2; kill $p) >/dev/null 2>&1 & wait $p 2>/dev/null";
+/// Runs tmux, its program first and then what it is asked, and ends it after
+/// three seconds: one older than the server may wait for ever. Behind what
+/// it prints stands `R` and its status, 143 when it was ended: of itself it
+/// says 0 then.
+///
+/// The reader stops at that line. A server of another version keeps the output
+/// it was handed by a program it does not understand, and whoever read to
+/// the end of it would wait for as long as the server runs. (No `sed` with
+/// `q`: the one of busybox reads a line ahead.)
+const FOR_A_WHILE: &str = "{ \"$@\" 2>&1 & p=$!; (sleep 3; echo W; kill $p) 2>/dev/null & k=$!; \
+                           wait $p 2>/dev/null; r=$?; kill $k 2>/dev/null; \
+                           echo; echo \"R $r\"; } | while IFS= read -r l; do \
+                           printf %s \"$l\"; echo; \
+                           case \"$l\" in \"R \"*) break ;; W) echo \"R 143\"; break ;; \
+                           esac; done";
 
 /// The question: the folder, every tmux there is, and what each has.
 ///
 /// The last part is for a server that says it has no session: a program
-/// older than the server hears nothing and takes that for none, and asked
-/// for more it waits for ever, so it gets two seconds.
+/// older than the server may hear nothing and take that for none.
 pub(super) fn survey(folder: Option<&str>) -> String {
     let script = match folder {
         Some(folder) => Script::new()
@@ -192,7 +203,7 @@ pub(super) fn survey(folder: Option<&str>) -> String {
         None => Script::new().then("f=$(pwd -P; echo x); "),
     };
     script
-        .set("w", ASK_BRIEFLY)
+        .set("w", FOR_A_WHILE)
         .then("unset TMUX TMUX_PANE; echo; echo ")
         .then(ANSWER)
         .then(
@@ -203,13 +214,13 @@ pub(super) fn survey(folder: Option<&str>) -> String {
         .then(
             "; set -f; IFS=:; for p in $ps; do t=$p/tmux; test -f \"$t\" && test -x \"$t\" || continue; \
              printf \"T %s\" \"$t\"; echo; \"$t\" -V 2>&1; \
-             o=$(\"$t\" -u list-sessions -F \"S #{session_id} #{session_created} \
-             #{session_activity} #{session_windows} [#{@ferry_folder}] v#{version} #{session_name}\" 2>&1); \
-             r=$?; printf %s \"$o\"; echo; echo \"R $r\"; \
-             \"$t\" -u list-clients -F \"C #{client_pid} #{client_created} #{session_id} \
-             #{client_tty}\" 2>/dev/null; \
-             test $r = 0 || continue; test -n \"$o\" && break; \
-             /bin/sh -c \"$w\" sh \"$t\"; echo; done; echo E",
+             o=$(/bin/sh -c \"$w\" sh \"$t\" -u list-sessions -F \"S #{session_id} #{session_created} \
+             #{session_activity} #{session_windows} [#{@ferry_folder}] v#{version} #{session_name}\"); \
+             printf %s \"$o\"; echo; \
+             case \"$o\" in *\"R 0\") ;; *) continue ;; esac; \
+             case \"$o\" in \"S \"*) \"$t\" -u list-clients -F \"C #{client_pid} #{client_created} \
+             #{session_id} #{client_tty}\" 2>/dev/null; break ;; esac; \
+             /bin/sh -c \"$w\" sh \"$t\" -u display-message -p \"V #{version}\"; echo; done; echo E",
         )
         .command()
 }
@@ -222,7 +233,9 @@ struct Candidate {
     server_answers: bool,
     sessions: Vec<TmuxSession>,
     clients: Vec<TmuxClient>,
+    asked: bool,
     worked: bool,
+    waited: bool,
     text: String,
 }
 
@@ -288,6 +301,7 @@ impl Candidate {
         if self.text.contains("UTF-8") {
             TmuxFound::NoUtf8
         } else if self.worked
+            || self.waited
             || self.text.contains("too old for client")
             || self.text.contains("protocol version mismatch")
         {
@@ -329,7 +343,12 @@ pub(super) fn read(output: &[u8]) -> Option<TmuxFound> {
                 }
             }
             ("C", Some(here)) => here.clients.extend(client_line(rest)),
-            ("R", Some(here)) => here.worked = rest == "0",
+            ("R", Some(here)) if !here.asked => {
+                here.asked = true;
+                here.worked = rest == "0";
+                // Ended by `kill`.
+                here.waited = rest == "143";
+            }
             (_, Some(here)) => {
                 here.text.push_str(line);
                 here.text.push('\n');
@@ -596,7 +615,8 @@ pub struct TmuxLook {
 /// One step for each line that is read: `u 3`, `d 3`, or `c` for going back
 /// to the end. In a program that fills the screen it is the arrow keys, as
 /// in any terminal. `w` is whether it looks back, and whether such a program
-/// runs.
+/// runs. tmux gets no input of the loop's: it changes how that is read, and
+/// the next step would not arrive.
 fn scroll_script(tmux: &Tmux, client: &TmuxClient) -> String {
     let by_pages = tmux.scrolls_by_pages();
     let (up, down, arrows_up, arrows_down, begin, cancel) = if by_pages {
@@ -618,11 +638,11 @@ fn scroll_script(tmux: &Tmux, client: &TmuxClient) -> String {
             "send-keys -t \"$s\" -X cancel",
         )
     };
-    let look = "$(\"$t\" display-message -p -t \"$s\" \
+    let look = "$(m display-message -p -t \"$s\" \
                 \"#{pane_in_mode}#{alternate_on} #{scroll_position}\" 2>/dev/null)";
     // Before 2.4 the last page does not end the looking back by itself.
     let at_end = if by_pages {
-        format!("w={look}; case \"$w\" in 1*\" 0\") \"$t\" {cancel} ;; esac; ")
+        format!("w={look}; case \"$w\" in 1*\" 0\") m {cancel} ;; esac; ")
     } else {
         String::new()
     };
@@ -630,13 +650,13 @@ fn scroll_script(tmux: &Tmux, client: &TmuxClient) -> String {
         .set("t", &tmux.program)
         .set("o", &client.terminal)
         .then(&format!(
-            "echo; echo {DONE}; while read -r a n; do \
-             s=$(\"$t\" list-clients -F \"#{{session_id}} #{{client_tty}}\" 2>/dev/null | \
+            "m() {{ \"$t\" \"$@\" </dev/null; }}; echo; echo {DONE}; while read -r a n; do \
+             s=$(m list-clients -F \"#{{session_id}} #{{client_tty}}\" 2>/dev/null | \
              while read -r i y; do test \"$y\" = \"$o\" && echo \"$i\"; done); \
              w={look}; b=$w; case \"$a$w\" in \
-             u1*) \"$t\" {up} ;; d1*) \"$t\" {down}; {at_end};; c1*) \"$t\" {cancel} ;; \
-             u01*) \"$t\" {arrows_up} ;; d01*) \"$t\" {arrows_down} ;; \
-             u0*) \"$t\" {begin} ;; esac >/dev/null 2>&1; \
+             u1*) m {up} ;; d1*) m {down}; {at_end};; c1*) m {cancel} ;; \
+             u01*) m {arrows_up} ;; d01*) m {arrows_down} ;; \
+             u0*) m {begin} ;; esac >/dev/null 2>&1; \
              w={look}; echo \"L $b,$w\"; done"
         ))
         .command()
@@ -821,6 +841,8 @@ mod tests {
         // An old program that a newer server does not answer says nothing.
         let old_program = "tmux 2.6\n\nR 0\n";
         assert_eq!(said(&format!("T /bin/tmux\n{old_program}")), "OtherVersion");
+        let waits = "tmux 2.6\n\nR 143\n";
+        assert_eq!(said(&format!("T /bin/tmux\n{waits}")), "OtherVersion");
         // And the next one that is found does.
         let newer = "tmux 3.6\nS $0 5 5 1 [] v3.6 a\nR 0\n";
         let both = format!("T /bin/tmux\n{old_program}T /opt/homebrew/bin/tmux\n{newer}");
