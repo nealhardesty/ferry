@@ -903,7 +903,7 @@ fn a_failed_deletion_is_not_resumed_where_the_connection_leads_now() {
             let (core, _dir) = begun();
             let there = filled();
             let (connection, location) = on_connection(&core, draft(before), &there).await;
-            there.inject(Fault::fail(ferry_store::Error::unreachable("cut")).on(Op::Delete));
+            there.inject(Fault::fail(ferry_store::Error::permission("refused")).on(Op::Delete));
             let paths = vec!["file-01.txt".to_owned()];
             let job = core.queue_delete(location, paths).unwrap().id;
             assert!(ended(&core, job).await.can_resume, "{why}");
@@ -950,7 +950,7 @@ fn a_transfer_goes_on_when_only_the_name_of_its_connection_changes() {
 }
 
 /// A move under way, and a deletion waiting behind others, as the address
-/// changes: neither reads, writes or deletes anything at the new one.
+/// changes: neither reads, writes or deletes anything after it.
 #[test]
 fn transfers_under_way_end_as_their_connection_changes() {
     block_on(async {
@@ -977,17 +977,19 @@ fn transfers_under_way_end_as_their_connection_changes() {
                 );
             }
             tokio::time::sleep(Duration::from_millis(delay)).await;
-            let other = filled();
-            answers(&core, location, &other);
             core.update_connection(connection, webdav("https://b.example/"))
                 .await
                 .unwrap();
+            // The same server answers at the new address: until the change
+            // the jobs may work there, and from here on nothing may.
+            let (then, calls) = (on_server(&there), there.calls());
             for job in jobs {
                 ended(&core, job).await;
                 let _ = core.resume_transfer(job);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
-            assert_eq!(on_server(&other).len(), FILES, "after {delay} ms");
+            assert_eq!(on_server(&there), then, "after {delay} ms");
+            assert_eq!(there.calls(), calls, "after {delay} ms");
         }
     });
 }
