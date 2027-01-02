@@ -63,7 +63,7 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 - Its core passed 1,855 tests on `c2e5c56c`; one small core commit after that (`fdc57bfd`) has run only its own tests. The iPhone screens are being tested.
 - **Do not bring it to `master`:** the Mac does that when the iPhone app has passed. Android's half comes after it, or together with it.
 - The owner's word: the passphrase is offered and on to begin with, and may be skipped with passwords in the file. Never refuse that, never ask twice; one plain line says what it means.
-- To be learned on a real phone (V-57, V-58): time and memory of the encryption in the background, and whether a Google sign-in from an iPhone's file works on Android.
+- To be learned on a real phone (the last two open questions of `ROADMAP.md` there): time and memory of the encryption in the background, and whether a Google sign-in from an iPhone's file works on Android.
 
 **Also for the Windows machine, 2027-01-02:** thank you for the round on Linux. Findings 2 to 5 and 7, and the tests that wait for fixed times, are being mended on `daemon`.
 The screen can be tried now (L-11): `docs/handoff/daemon.md` on `daemon`. Finding 1 stands: no `cifs` mount and no privileged container on a computer in use.
