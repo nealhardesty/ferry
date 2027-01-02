@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-config"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "ferry-ffi",
  "notify",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-daemon"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "ferry-db",
  "ferry-ffi",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-tui"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "crossterm",
  "data-encoding",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-wire"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "data-encoding",
  "rustix",
