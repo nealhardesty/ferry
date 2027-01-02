@@ -57,7 +57,18 @@ while it is being sent. So use made-up files only, and do not report these three
 | L-15 | The server on a slow line: `tc netem` with 80 ms and 1% loss, **inside the container's own network and never the computer's**; if that needs `--privileged`, leave it out (`--cap-add NET_ADMIN` is enough). 1,000 small files and one of 200 MB, each of the ways | The times, written down; nothing lost; no error that goes away by itself | |
 | L-16 | The line cut 30 times in the middle of a sync that uses commands (`docker pause`, and `docker kill` with a new start), in each mode | Nothing lost, no half file under a real name, and the next run finishes | |
 
-Terminals that go on in `tmux` come next; the branch is not here yet.
+## Terminals that go on in `tmux`
+
+On the branch **`ssh-tmux`**, core only, pushed on 2027-01-02 at `e0325263`. Its `docs/handoff/ssh-tmux.md` has the calls for both apps and the tests.
+A terminal uses mosh where it can, else `tmux`, else a plain shell, and comes back to its session by itself.
+
+| | Job | It passes when | Result |
+|---|---|---|---|
+| L-17 | `make stores-up` and `make test-tmux` on x86_64, and `make test-mosh` | No failure | |
+| L-18 | Ubuntu's own `tmux` and OpenSSH, the server started as in L-13, with a `tmux` socket folder of its own (`TMUX_TMPDIR`), so that no session of the owner's is seen or ended | The line cut while a program runs: it goes on, and its output is there on coming back. Sessions made by hand are left as they were | |
+| L-19 | `tmux` while the computer itself is busy (a build running): twenty cuts in a row | Always the same session, never a second terminal left in it, nothing typed is sent twice | |
+
+**Android** can read the calls now, and may begin once this is on `master` together with the files: both branches change the same connection settings.
 
 ## Found
 
