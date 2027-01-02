@@ -1,0 +1,60 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 runs, 114 files                                                                                                            n next one
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! Papers, encrypted               approve? │ Papers, encrypted                                                                                                                                  mirror
+ ! Photos                        1 conflict │ ~/Papers
+ ~ Music                            waiting │ ⇒ Private:
+ ● Camera                               64% │ ⇒ /Volumes/Backup/Very/Long/Name/Papers
+ ✓ Books                              09:15 │
+ – Old laptop                           off │ ! It would delete 212 of 800 files
+ – Mail                              paused │ Last run        09:25 · 14 files, 48 MB · 38 s
+                                            │ Next            09:55
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │                      ╭ Why? ──────────────────────────────────────────────────────────╮
+                                            │                      │ Which file? A path of this computer, or NAME:path              │
+                                            │                      │                                                                │
+                                            │                      │                                                                │
+                                            │                      │ Enter go on   Esc leave                                        │
+                                            │                      ╰────────────────────────────────────────────────────────────────╯
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │ s sync now   p review   e edit   h history   t trash   z pause   o turn off   D remove   N new sync
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB

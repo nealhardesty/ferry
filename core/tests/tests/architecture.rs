@@ -38,9 +38,16 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("ferry-wire", &[]),
     ("ferry-daemon", &["ferry-ffi", "ferry-wire"]),
     ("ferry-config", &["ferry-ffi"]),
+    ("ferry-tui", &["ferry-wire"]),
     (
         "ferry-cli",
-        &["ferry-ffi", "ferry-config", "ferry-daemon", "ferry-wire"],
+        &[
+            "ferry-ffi",
+            "ferry-config",
+            "ferry-daemon",
+            "ferry-tui",
+            "ferry-wire",
+        ],
     ),
 ];
 

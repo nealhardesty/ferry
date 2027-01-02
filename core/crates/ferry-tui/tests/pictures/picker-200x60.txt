@@ -1,0 +1,60 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 runs, 114 files                                                                                                            n next one
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ New sync                                                          ╭ ~/ ────────────────────────────────────────────────────────────╮
+                                                                   │ Use this folder                                                │
+ Name                                                              │ Pictures/                                                      │
+ First folder                                                      │ 写真/                                                          │
+ Other folder                                                      │                                                                │
+                       + another folder                            │                                                                │
+ Mode                  < Two-way: changes go both ways >           │                                                                │
+ When                  change, every 15 minutes                    │                                                                │
+ + Options                                                         │                                                                │
+ [ Start Syncing ]                                                 │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+                                                                   │                                                                │
+ ~/folder, or NAME:folder on a connection or in a vault. Enter: loo│                                                                │
+                                                                   │                                                                │
+ Name is needed.                                                   │                                                                │
+                                                                   │ Enter use it   Left up   n new folder   Esc leave              │
+ Ctrl-S start syncing   Ctrl-L setup file lines   Ctrl-Y copy the c╰────────────────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB

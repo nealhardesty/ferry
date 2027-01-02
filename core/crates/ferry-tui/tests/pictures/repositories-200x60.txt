@@ -1,0 +1,60 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 runs, 114 files                                                                                                            n next one
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ✓ notes                               main │ notes                                                                                                                                                main
+                                            │ /home/sam/notes
+                                            │ https://example.com/sam/notes.git
+                                            │
+                                            │ Changed         2 files
+                                            │ New             0 files
+                                            │ To send         1 commit
+                                            │ To get          0 commits
+                                            │ Last sync       08:45
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │
+                                            │ s sync now   d changes   h commits   e edit   D stop syncing   N add one   C clone one
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB                                                                                                                                       : commands   ? keys

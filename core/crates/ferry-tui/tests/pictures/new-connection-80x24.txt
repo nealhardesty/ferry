@@ -1,0 +1,24 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 …  n next one
+────────────────────────────────────────────────────────────────────────────────
+ New connection
+
+ Kind                  < NAS or Windows share (SMB) >
+ Name
+ Address
+ Sign in               < With a user name >
+ User
+ + Options
+ [ Connect ]
+
+
+
+
+
+ Left and right change it.
+
+ Name is needed.
+
+ Ctrl-S connect   Ctrl-L setup file lines   Ctrl-Y copy the command   Esc leave
+────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB

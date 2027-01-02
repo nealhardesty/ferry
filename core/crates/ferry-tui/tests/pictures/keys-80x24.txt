@@ -1,0 +1,24 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 …  n next one
+────────────────────────────────────────────────────────────────────────────────
+ ! Paper╭ Keys ────────────────────────────────────────────────────────╮ mirror
+ ! Photo│ s        sync now                                            │
+ ~ Music│ p        review                                              │
+ ● Camer│ e        edit                                                │
+ ✓ Books│ h        history                                             │
+ – Old l│ t        trash                                               │
+ – Mail │ z        pause                                               │38 s
+        │ o        turn off                                            │
+        │ D        remove                                              │
+        │ N        new sync                                            │
+        │ P        pause all syncs                                     │
+        │ W        why is a file synced or not                         │
+        │ 1        go to Syncs                                         │
+        │ 2        go to Connections                                   │
+        │ 3        go to Vaults                                        │
+        │ 4        go to Repositories                                  │
+        │ 5        go to Activity                                      │
+        │ 6        go to Settings                                      │
+        ╰──────────────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB

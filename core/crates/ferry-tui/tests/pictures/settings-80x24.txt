@@ -1,0 +1,24 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 …  n next one
+────────────────────────────────────────────────────────────────────────────────
+ Daemon              runs since 08:15, ferry 0.13.0, process 4711
+ Passwords           in a file that only you can read, not encrypted
+ Setup file          /home/sam/.config/ferry/ferry.toml
+ Setup file is       right, and used
+ This computer       desk
+ Name in conflicts   the computer's name
+ Name in commits     the usual one
+ Address in commits  the usual one
+ Message of commits  Update from {device}: {count} files
+
+
+
+
+
+
+
+
+
+ E edit the setup file   L log
+────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB               : commands   ? keys

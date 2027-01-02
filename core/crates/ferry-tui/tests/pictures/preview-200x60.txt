@@ -1,0 +1,60 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 runs, 114 files                                                                                                            n next one
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Papers, encrypted: what a run would do
+ Private: gets 2 (1.5 MB), gives 0 (0 B), loses 212 of 800
+ ! It would delete 212 of 800 files in Private:.
+
+ ! delete  old/large.pdf                                                                                                                                                            9.0 MB  in Private:
+ ! delete  old/small.pdf                                                                                                                                                            9.0 KB  in Private:
+   copy    new.pdf                                                                                                                                                                  1.5 MB  in Private:
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ a approve   D don't run   Esc back
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB

@@ -120,7 +120,8 @@ flowchart BT
     wire[ferry-wire]
     daemon[ferry-daemon] --> ffi & wire
     config[ferry-config] --> ffi
-    cli[ferry-cli] --> ffi & config & daemon & wire
+    tui[ferry-tui] --> wire
+    cli[ferry-cli] --> ffi & config & daemon & wire & tui
     apps([iOS and Android apps]) -.-> ffi
 ```
 
@@ -138,7 +139,8 @@ flowchart BT
 | `ferry-wire` | What `ferry` and its daemon say to each other, and the socket they say it over (§15.3) | (nothing in the workspace) | Computer |
 | `ferry-daemon` | The lock on the data folder, the daemon's server, the state of every sync (§15) | `ferry-ffi`, `ferry-wire` | Computer |
 | `ferry-config` | The setup file: read, checked, changed, made true in the core (§15.4) | `ferry-ffi` | Computer |
-| `ferry-cli` | Command-line build over the same API; the daemon's program | `ferry-ffi`, `ferry-config`, `ferry-daemon`, `ferry-wire` | 1 |
+| `ferry-tui` | The terminal screen: a view of the daemon, and nothing else (§15.9) | `ferry-wire` | Computer |
+| `ferry-cli` | Command-line build over the same API; the daemon's program | `ferry-ffi`, `ferry-config`, `ferry-daemon`, `ferry-tui`, `ferry-wire` | 1 |
 
 **This table is enforced.** `core/tests/tests/architecture.rs` reads every crate's manifest and fails when a dependency appears that the table does not allow. Changing the table is a design change: update this section and the test in one commit.
 
@@ -1408,7 +1410,17 @@ The core decides what is due, and the daemon only when to ask. Three parts of `f
 
 - **`by_itself.rs`** is one loop. It looks when an event of the core says that something changed, when the next run or the end of a pause is due, and at least once a minute. A look asks `due_syncs` and starts up to three, none with a folder that a run under way has. The engine holds to the last rule by itself too, also for a folder within another.
 - **Sleep and a clock that is set** are seen the same way: the clock and the time that the computer was awake (`Instant` stands still while it sleeps) no longer differ by the same amount. Then the folders and the distance from UTC are looked at, and what waited for a server is tried at once.
-- **`folders.rs`** has the watched folders. It owns the watcher on a thread of its own, because a drive may hang, and gathers what it is told for 200 ms. Lost events, and more than 400 names at once, become "anything may have changed". Once a minute it looks whether each folder is there and still the same one, by device and inode: a watch on a disk that was pulled out tells nothing of the one that came in its place. A folder that is not there is reported to the core (`Core::note_away`), and its syncs rest.
+- **`folders.rs`** has the watched folders. It owns the watcher on a thread of its own, because a drive may hang, and gathers what it is told for 200 ms. Lost events, and more than 20,000 names at once, become "anything may have changed", which starts a run. The limit was 400 until a first run of 400 files was seen to start a second one. Once a minute it looks whether each folder is there and still the same one, by device and inode: a watch on a disk that was pulled out tells nothing of the one that came in its place. A folder that is not there is reported to the core (`Core::note_away`), and its syncs rest.
 - **`ferry-ffi/src/by_itself.rs`** is what only a computer needs of the core: reports by path, pauses, and `why`. Nothing in it is exported to the apps. `Core::note_reported` waits until the sync's own run has ended and then asks the engine whether each path is as that run left it (`Engine::is_as_left`). That is why a run does not start the next one, without a list of its own writes and without a time in which changes are ignored.
 - **The setup file is read before the first run.** What it no longer has does not run once more.
 - **Vaults.** A vault that a command opened is locked when the last command ends, unless a sync is running; then when that has ended.
+
+### 15.9 The screen
+
+`ferry-tui` is a library of one call, `open(host)`. `Host` is what it needs of the program around it: where a daemon listens, a command as the daemon wants it, starting a daemon, a browser.
+
+- **It knows how the syncs are from `Watch`**, and everything else from what a command prints with `--json`, asked for when a tab needs it, after something was done, and every ten seconds. There is no message for the screen alone, so a script can see and do all that the screen can. Where the screen needed something that no command gave, the command was added (`ferry config set`, `ferry sync stop`, `ferry ls ~/folder`).
+- **`app.rs` is the whole behaviour and does nothing.** Keys and news go in; what is to be done (`Do`) comes out, and `lib.rs` does it. So the tests press keys and read pictures without a terminal, a clock or a daemon. `view.rs` draws and decides nothing.
+- **One list of actions for each place** feeds the keys, the foot, the page of keys and the list of all commands, which therefore cannot disagree. A test holds that no key has two meanings and that none is one that moves.
+- **A form is a list of fields and one function that makes a command from them.** It sends only what differs from what was there. What the setup file would say, and what is wrong with it, is the daemon's answer to the same command with `--check`. The defaults in the forms are compared with the real ones by a test in `ferry-cli`, the only place that may know both.
+- **Names of files are untrusted text:** `words::clean` takes out what would move the cursor or turn the direction of writing.

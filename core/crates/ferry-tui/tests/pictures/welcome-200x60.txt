@@ -1,0 +1,60 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ Since yesterday 13:45: 4 runs, 114 files. Nothing needs you.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+   Nothing is set up yet.
+
+   A sync keeps two or more folders the same: on this computer, on a NAS,
+   on a computer over SSH, in a bucket, on Google Drive, or encrypted in a
+   vault. A first run never deletes anything.
+
+   Passwords are kept in a file that only you can read; it is not
+   encrypted.
+
+   Everything you set up is in one text file, which is yours to change:
+   /home/sam/.config/ferry/ferry.toml
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   N make a sync   K connect something   E open the setup file   q leave
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                                                                                                    : commands   ? keys

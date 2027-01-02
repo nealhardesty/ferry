@@ -1,0 +1,24 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 …  n next one
+────────────────────────────────────────────────────────────────────────────────
+ ✓ NAS                  smb │ NAS                                           smb
+                            │ nas.local
+                            │
+                 ╭ Sure? ─────────────────────────────────────╮
+                 │ Remove NAS? No file is touched anywhere.   │
+                 │ The sync Photos goes with it.              │
+                 │ The sync Papers, encrypted goes with it.   │
+                 │ The vault Private goes with it.            │Photos, Papers,
+                 │ Its password is forgotten.                 │
+                 │                                            │
+                 │ y yes   n no                               │
+                 ╰────────────────────────────────────────────╯
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │ t try it   e edit   p password   D remove
+                            │ N new connection
+────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB

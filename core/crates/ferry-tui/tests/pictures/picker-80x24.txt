@@ -1,0 +1,24 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 …  n next one
+────────────────────────────────────────────────────────────────────────────────
+ New sy╭ ~/ ────────────────────────────────────────────────────────────╮
+       │ Use this folder                                                │
+ Name  │ Pictures/                                                      │
+ First │ 写真/                                                          │
+ Other │                                                                │
+       │                                                                │
+ Mode  │                                                                │
+ When  │                                                                │
+ + Opti│                                                                │
+ [ Star│                                                                │
+       │                                                                │
+       │                                                                │
+       │                                                                │
+ ~/fold│                                                                │it.
+       │                                                                │
+ Name i│                                                                │
+       │                                                                │
+ Ctrl-S│ Enter use it   Left up   n new folder   Esc leave              │
+ Esc le╰────────────────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB

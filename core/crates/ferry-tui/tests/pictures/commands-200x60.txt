@@ -1,0 +1,60 @@
+ Ferry  1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos. Since yesterday 13:45: 4 runs, 114 files                                                                                                            n next one
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! Papers, encrypted               approve? │ Papers, encrypted╭ What to do ────────────────────────────────────────────────────────────╮                                                        mirror
+ ! Photos                        1 conflict │ ~/Papers         │ : tras                                                                 │
+ ~ Music                            waiting │ ⇒ Private:       │                                                                        │
+ ● Camera                               64% │ ⇒ /Volumes/Backup│ trash                                                                t │
+ ✓ Books                              09:15 │                  │                                                                        │
+ – Old laptop                           off │ ! It would delete│                                                                        │
+ – Mail                              paused │ Last run        0│                                                                        │
+                                            │ Next            0│                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │                                                                        │
+                                            │                  │ ferry sync trash 'Papers, encrypted'                                   │
+                                            │                  │ Enter do it   Ctrl-Y copy the command   Esc leave                      │
+                                            │ s sync now   p re╰────────────────────────────────────────────────────────────────────────╯new sync
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Camera: copying DSC_0192.raw  31 MB of 48 MB

@@ -34,6 +34,8 @@ ferry-ffi = { path = "../ferry-ffi", default-features = false }
 ferry-config = { path = "../ferry-config" }
 # The lock on the data folder, and the daemon's server.
 ferry-daemon = { path = "../ferry-daemon" }
+# The screen.
+ferry-tui = { path = "../ferry-tui" }
 # What is said over the daemon's socket.
 ferry-wire = { path = "../ferry-wire" }
 async-trait = { workspace = true }
