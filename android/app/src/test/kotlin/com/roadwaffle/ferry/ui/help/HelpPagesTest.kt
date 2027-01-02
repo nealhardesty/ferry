@@ -103,7 +103,7 @@ class HelpPagesTest {
     fun everyScreensLinkLeadsToAHeading() {
         val topic =
             Regex(
-                "HelpLink\\(\\s*HelpTopic\\.(\\w+)(.*?)\\n\\s*\\)|HelpLink\\(HelpTopic\\.(\\w+)([^\\n]*)\\)",
+                "HelpLink\\(\\n\\s*HelpTopic\\.(\\w+)(.*?)\\n\\s*\\)|HelpLink\\(HelpTopic\\.(\\w+)([^\\n]*)\\)",
                 RegexOption.DOT_MATCHES_ALL,
             )
         val asked =

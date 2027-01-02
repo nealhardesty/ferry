@@ -31,15 +31,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.runtime.SyncStart
 import com.roadwaffle.ferry.runtime.areOffLocalNetwork
 import com.roadwaffle.ferry.runtime.ends
 import com.roadwaffle.ferry.runtime.folder
+import com.roadwaffle.ferry.runtime.lockedVault
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.browse.MenuItem
@@ -58,19 +61,21 @@ import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.connections.stateWords
+import com.roadwaffle.ferry.ui.places.FolderWayRow
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SyncStatus
+import com.roadwaffle.ferry.words.advice
 import com.roadwaffle.ferry.words.ago
+import com.roadwaffle.ferry.words.bytes
+import com.roadwaffle.ferry.words.conditionWords
 import com.roadwaffle.ferry.words.failure
 import com.roadwaffle.ferry.words.icon
 import com.roadwaffle.ferry.words.line
-import com.roadwaffle.ferry.words.moment
 import com.roadwaffle.ferry.words.oneLine
 import com.roadwaffle.ferry.words.problem
 import com.roadwaffle.ferry.words.title
-import com.roadwaffle.ferry.words.waitingAdvice
 import com.roadwaffle.ferry.words.waitingWords
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.RunRecord
@@ -99,7 +104,10 @@ fun SyncScreen(
     val scope = rememberCoroutineScope()
     val sides = sync?.ends
     val withLocalNetwork = rememberLocalNetwork(needed = sides != null && !places.areOffLocalNetwork(sides))
-    val names = sync?.let { ferry.syncs.names(it, stringResource(R.string.place_removed)) }
+    val act = rememberSyncStarter(ferry)
+    val removed = stringResource(R.string.place_removed)
+    val names = sync?.let { ferry.syncs.names(it, removed) }
+    val held = rememberCounts(ferry, id, sync?.lastRun?.id)
     var runs by remember { mutableStateOf<List<RunRecord>>(emptyList()) }
     var older by remember { mutableStateOf<Long?>(null) }
     val list = rememberLazyListState()
@@ -134,22 +142,44 @@ fun SyncScreen(
         }
     }
     if (adds && sync != null) {
+        fun add(find: suspend () -> Long) {
+            adds = false
+            attempt {
+                val place = find()
+                val hub = sync.sync.settings.hubLocationId
+                val others = sync.targets.map { it.locationId } + place
+                val also = ferry.core.checkSyncFolders(hub, others, id)
+                if (also.isEmpty()) ferry.core.addSyncTarget(id, place) else shared = place to also
+                ferry.places.reload()
+            }
+        }
+        val name = sync.sync.settings.name
         ChooseDestination(
             ferry,
             title = stringResource(R.string.new_more),
             confirm = stringResource(R.string.picker_use),
             onCancel = { adds = false },
             offers = { !places.isOnCard(it.id) },
+            above = {
+                if (places.storageAllowed) {
+                    Row(
+                        title = stringResource(R.string.new_on_phone),
+                        icon = R.drawable.ic_create_new_folder,
+                        detail = stringResource(R.string.new_on_phone_body),
+                        onClick = { add { ferry.places.newVisibleFolder(name).id } },
+                    )
+                }
+                Row(
+                    title = stringResource(R.string.new_hidden),
+                    icon = R.drawable.ic_visibility_off,
+                    detail = stringResource(R.string.new_hidden_body),
+                    modifier = Modifier.testTag("add-hidden"),
+                    onClick = { add { ferry.places.newHiddenFolder(name).id } },
+                )
+            },
         ) { location, path ->
-            adds = false
-            attempt {
-                val place =
-                    if (path.isEmpty()) location else ferry.core.addSyncFolder(location, path, createFolder = false).id
-                val hub = sync.sync.settings.hubLocationId
-                val others = sync.targets.map { it.locationId } + place
-                val also = ferry.core.checkSyncFolders(hub, others, id)
-                if (also.isEmpty()) ferry.core.addSyncTarget(id, place) else shared = place to also
-                ferry.places.reload()
+            add {
+                if (path.isEmpty()) location else ferry.core.addSyncFolder(location, path, createFolder = false).id
             }
         }
         return
@@ -191,82 +221,38 @@ fun SyncScreen(
         val live = state.live[id]
         LazyColumn(Modifier.padding(padding).testTag("sync"), list, contentPadding = readable()) {
             item {
+                val standing = state.standings[id]
+                val vault = places.lockedVault(sync)?.vault?.name
                 Row(
-                    title = stringResource(status.title()),
+                    title = status.line(context, sync, standing, vault),
                     icon = status.icon(),
                     tint = status.color(),
                     modifier = Modifier.testTag("status"),
                     detail =
-                        when (status) {
-                            is SyncStatus.Waiting -> {
-                                stringResource(waitingAdvice(status.detail))
-                            }
-
-                            is SyncStatus.Overdue -> {
-                                stringResource(waitingAdvice(status.waitingFor))
-                            }
-
-                            SyncStatus.NotRunYet -> {
-                                stringResource(R.string.sync_not_run_body)
-                            }
-
-                            SyncStatus.Syncing -> {
-                                when {
-                                    live?.fraction == null -> {
-                                        stringResource(R.string.sync_comparing)
-                                    }
-
-                                    else -> {
-                                        stringResource(
-                                            R.string.sync_progress,
-                                            live.done.toLong(),
-                                            live.total.toLong(),
-                                        ) +
-                                            live.file?.let { "\n$it" }.orEmpty()
-                                    }
-                                }
-                            }
-
-                            else -> {
-                                sync.lastRun?.let {
-                                    "${it.line(context, names)}\n${ago(
-                                        context,
-                                        it.endedMs ?: it.startedMs,
-                                    )}"
-                                }
-                            }
-                        },
+                        listOfNotNull(
+                            if (live == null) status.advice(context, sync, standing) else null,
+                            runsLine(sync, standing, live != null),
+                        ).joinToString("\n").ifEmpty { null },
+                    lines = Int.MAX_VALUE,
                 )
-                if (live != null) RunBar(live, Modifier.padding(horizontal = 16.dp))
+                if (live != null) {
+                    LiveProgress(live, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    LivePairs(live) { pair ->
+                        places.name(sync.targets.firstOrNull { it.pairId == pair }?.locationId ?: 0, removed)
+                    }
+                }
             }
             (state.refused[id]?.problem() ?: (status as? SyncStatus.Failed)?.code?.let(::failure))?.let {
                 item { ProblemRow(it) }
             }
             item {
-                val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                when {
-                    live != null -> {
-                        OutlinedButton({ ferry.syncs.stop(id) }, wide) { Text(stringResource(R.string.stop)) }
-                    }
-
-                    status == SyncStatus.NeedsApproval -> {
-                        Button({ onReview(id) }, wide) { Text(stringResource(R.string.sync_review_changes)) }
-                    }
-
-                    status == SyncStatus.Off -> {
-                        Button({
-                            attempt {
-                                ferry.core.setSyncEnabled(id, true)
-                                ferry.quick.run(id)
-                            }
-                        }, wide) { Text(stringResource(R.string.sync_turn_on)) }
-                    }
-
-                    else -> {
-                        Button({ withLocalNetwork { ferry.quick.run(id) } }, wide.testTag("sync-now")) {
-                            Text(stringResource(R.string.sync_now))
-                        }
-                    }
+                val start = SyncStart.of(sync, state, places)
+                val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("sync-now")
+                val press = { if (start == SyncStart.Review) onReview(id) else act(sync, start) }
+                if (start == SyncStart.Stop) {
+                    OutlinedButton(press, wide) { Text(start.words()) }
+                } else {
+                    Button(press, wide) { Text(start.words(), textAlign = TextAlign.Center) }
                 }
             }
             if (live == null && status != SyncStatus.NeedsApproval) {
@@ -279,9 +265,21 @@ fun SyncScreen(
                     )
                 }
             }
+            sync.lastRun?.takeIf { live == null }?.let { last ->
+                item {
+                    Row(
+                        title = stringResource(R.string.sync_last_run),
+                        icon = R.drawable.ic_history,
+                        detail = last.line(context, names) + "\n" + ago(context, last.endedMs ?: last.startedMs),
+                        modifier = Modifier.testTag("last-run"),
+                        onClick = { onRun(last.id) },
+                    )
+                }
+            }
             item {
                 SectionTitle(R.string.sync_folders)
                 FolderRow(places, sync.sync.settings.hubLocationId, onFolder)
+                places.location(sync.sync.settings.hubLocationId)?.let { FolderWayRow(ferry, it) }
                 SignInAgain(ferry, sync.sync.settings.hubLocationId, drive = true)
             }
             items(sync.targets, key = { "target-${it.pairId}" }) { target ->
@@ -293,6 +291,7 @@ fun SyncScreen(
                     // The last one goes with the sync itself.
                     onRemove = if (sync.targets.size > 1) ({ leaves = target }) else null,
                 ) { on -> attempt { ferry.core.setSyncTargetEnabled(target.pairId, on) } }
+                places.location(target.locationId)?.let { FolderWayRow(ferry, it) }
                 SignInAgain(ferry, target.locationId, drive = true)
             }
             item {
@@ -315,9 +314,13 @@ fun SyncScreen(
                 WhenRows(settings.triggers, appsMayAsk = appsMayAsk) { triggers ->
                     attempt { ferry.core.updateSync(id, settings.copy(triggers = triggers)) }
                 }
-                state.standings[id]?.nextRunMs?.let { next ->
-                    if (settings.enabled) Note(stringResource(R.string.when_next, moment(context, next)))
-                }
+                Row(
+                    title = stringResource(R.string.conditions_title),
+                    icon = R.drawable.ic_wifi,
+                    detail = conditionWords(context, settings.conditions),
+                    modifier = Modifier.testTag("conditions"),
+                    onClick = { onList(id, SyncList.OPTIONS) },
+                )
             }
             if (sync.openConflicts > 0u || sync.issues > 0u) {
                 item {
@@ -357,12 +360,14 @@ fun SyncScreen(
                     icon = R.drawable.ic_delete,
                     detail = stringResource(R.string.trash_line),
                     onClick = { onList(id, SyncList.TRASH) },
+                    trailing = held.trash?.let { { Text(bytes(context, it)) } },
                 )
                 Row(
                     title = stringResource(R.string.skipped_title),
                     icon = R.drawable.ic_visibility_off,
                     detail = stringResource(R.string.skipped_line),
                     onClick = { onList(id, SyncList.SKIPPED) },
+                    trailing = held.notSynced.takeIf { it > 0 }?.let { { Text(it.toString()) } },
                 )
                 Row(
                     title = stringResource(R.string.sync_is_on),
@@ -491,14 +496,38 @@ private fun SyncTarget.words(): String {
     val since = lastSuccessMs ?: lastRunMs
     return when {
         !enabled -> stringResource(R.string.folder_paused)
+        firstRun && lastResult == RunResult.STOPPED_BY_GUARD -> stringResource(R.string.folder_first_approval)
         firstRun -> stringResource(R.string.folder_not_yet)
         lastResult == RunResult.WAITING -> stringResource(waitingWords(lastDetail))
-        lastResult == RunResult.STOPPED_BY_GUARD -> stringResource(R.string.run_needs_approval)
+        lastResult == RunResult.STOPPED_BY_GUARD -> stringResource(R.string.folder_approval)
         lastResult == RunResult.FAILED -> stringResource(R.string.folder_unfinished)
         lastResult == RunResult.DONE_WITH_ISSUES -> stringResource(R.string.status_problems)
         since == null -> stringResource(R.string.status_not_run)
         else -> stringResource(R.string.folder_synced, ago(LocalContext.current, since))
     }
+}
+
+/** What stands beside Trash and Not Synced: how much the one holds, and how many the other. */
+private data class Counts(
+    val trash: ULong? = null,
+    val notSynced: Int = 0,
+)
+
+@Composable
+private fun rememberCounts(
+    ferry: Ferry,
+    syncId: Long,
+    lastRun: Long?,
+): Counts {
+    val skipped by ferry.skips.state.collectAsStateWithLifecycle()
+    val counts by produceState(Counts(), syncId, lastRun, skipped) {
+        quietly {
+            val trash = ferry.core.syncTrashSummary(syncId)
+            val list = NotSynced.of(ferry.core.skippedFolders(syncId), ferry.core.exclusions(syncId))
+            value = Counts(trash.bytes.takeIf { trash.entries > 0u }, list.size)
+        }
+    }
+    return counts
 }
 
 private const val HISTORY = 20u

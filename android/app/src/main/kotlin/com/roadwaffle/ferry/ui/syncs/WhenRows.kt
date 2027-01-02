@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
+import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.rememberUnattended
 import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.help.HelpLink
@@ -44,9 +45,15 @@ private val intervals = listOf(15u, 30u, 60u, 120u, 180u, 360u, 720u)
 val SyncTrigger.isSchedule: Boolean
     get() = this is SyncTrigger.Every || this is SyncTrigger.Daily || this is SyncTrigger.Cron
 
-/** The triggers with this schedule in place of the one they have; `null` for none. */
-fun List<SyncTrigger>.withSchedule(schedule: SyncTrigger?): List<SyncTrigger> =
-    filterNot { it.isSchedule } + listOfNotNull(schedule)
+/** The one schedule that is set here; any other, such as one from the command line, has a row of its own. */
+val List<SyncTrigger>.ownSchedule: SyncTrigger?
+    get() = firstOrNull { it is SyncTrigger.Every || it is SyncTrigger.Daily }
+
+/** The triggers with this schedule in place of the one that is set here; `null` for none. Every other one stays. */
+fun List<SyncTrigger>.withSchedule(schedule: SyncTrigger?): List<SyncTrigger> {
+    val old = ownSchedule
+    return (if (old == null) this else this - old) + listOfNotNull(schedule)
+}
 
 /** The triggers with this one or without it. */
 fun List<SyncTrigger>.with(
@@ -65,7 +72,7 @@ fun WhenRows(
     val context = LocalContext.current
     var chooses by remember { mutableStateOf(false) }
     val unattended = rememberUnattended()
-    val schedule = triggers.firstOrNull { it.isSchedule }
+    val schedule = triggers.ownSchedule
     Column {
         Row(
             title = stringResource(R.string.when_schedule),
@@ -74,6 +81,14 @@ fun WhenRows(
             modifier = Modifier.testTag("schedule"),
             onClick = { chooses = true },
         )
+        for (other in triggers.filter { it.isSchedule && it != schedule }) {
+            Row(
+                title = other.scheduleWords(context).orEmpty(),
+                icon = R.drawable.ic_schedule,
+                detail = stringResource(R.string.schedule_also),
+                trailing = { SymbolButton(R.drawable.ic_close, R.string.remove) { onChange(triggers - other) } },
+            )
+        }
         val changes = triggers.any { it is SyncTrigger.OnChange }
         Row(
             title = stringResource(R.string.when_change),
@@ -100,7 +115,7 @@ fun WhenRows(
                 trailing = { Switch(asked, onCheckedChange = null) },
             )
         }
-        if (schedule == null) Note(stringResource(R.string.when_server_note))
+        if (triggers.none { it.isSchedule }) Note(stringResource(R.string.when_server_note))
         HelpLink(HelpTopic.BACKGROUND, words = R.string.help_background)
     }
     if (chooses) {

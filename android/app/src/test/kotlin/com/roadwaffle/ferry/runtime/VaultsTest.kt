@@ -20,6 +20,7 @@ import uniffi.ferry_ffi.BrowseMode
 import uniffi.ferry_ffi.BrowseRequest
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.SyncTrigger
+import uniffi.ferry_ffi.VaultCipher
 import java.io.File
 import kotlin.time.Duration.Companion.minutes
 
@@ -29,6 +30,12 @@ class VaultsTest : CoreFixture() {
         val opened = CompletableDeferred<Long>()
         start(opened::complete)
         return withTimeout(2.minutes) { opened.await() }
+    }
+
+    private suspend fun VaultsModel.made(location: Long): Long {
+        create(location, "")
+        val made = withTimeout(2.minutes) { state.first { it.made != null || it.problem != null } }
+        return made.made?.vault?.locationId ?: error("not made: ${made.problem?.code}")
     }
 
     private suspend fun list(
@@ -43,7 +50,7 @@ class VaultsTest : CoreFixture() {
             val model = VaultsModel(core, places)
             model.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
             assertNull(model.state.value.missing())
-            val inside = model.done { create(phone, "", it) }
+            val inside = model.made(phone)
             assertEquals("the password is not kept in the form", "", model.state.value.password)
             core.createFolder(inside, "Taxes")
             assertEquals(listOf("Taxes"), list(inside).map { it.name })
@@ -92,7 +99,7 @@ class VaultsTest : CoreFixture() {
             val phone = places.phone().id
             val model = VaultsModel(core, places)
             model.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
-            model.done { create(phone, "", it) }
+            model.made(phone)
             core.removeVault(
                 core
                     .vaults()
@@ -116,7 +123,7 @@ class VaultsTest : CoreFixture() {
             val phone = places.phone().id
             val model = VaultsModel(core, places)
             model.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
-            val inside = model.done { create(phone, "", it) }
+            val inside = model.made(phone)
             places.reload()
             assertTrue(places.state.value.mayRemember(phone))
             assertFalse(places.state.value.mayRemember(inside))
@@ -149,6 +156,93 @@ class VaultsTest : CoreFixture() {
             model.done { unlock(vault, it) }
             waitForStatus(sync, SyncStatus.UpToDate)
             assertEquals(listOf("new.txt"), list(inside).filter { it.kind == ItemKind.FILE }.map { it.name })
+        }
+
+    @Test
+    fun `a folder is looked at before anything is asked, and nothing is left behind`() =
+        runBlocking {
+            val phone = places.phone().id
+            val model = VaultsModel(core, places)
+            File(storage.root, "Plain").mkdirs()
+            model.look(phone, "Plain")
+            val none = withTimeout(1.minutes) { model.state.first { it.found != null } }
+            assertEquals(false, none.found)
+            assertEquals(R.string.vault_none, none.problem?.headline)
+            places.reload()
+            assertEquals(
+                "no place to browse is made",
+                listOf(phone),
+                places.state.value.listed
+                    .map { it.id },
+            )
+
+            model.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
+            model.made(phone)
+            core.removeVault(
+                core
+                    .vaults()
+                    .single()
+                    .vault.id,
+            )
+            model.look(phone, "Papers")
+            val found = withTimeout(1.minutes) { model.state.first { it.found != null } }
+            assertEquals(true, found.found)
+            assertEquals("Papers", found.name)
+        }
+
+    @Test
+    fun `a vault can be made in the chosen folder itself, with its own cipher and time`() =
+        runBlocking {
+            val phone = places.phone().id
+            File(storage.root, "Mine").mkdirs()
+            val model = VaultsModel(core, places)
+            model.edit {
+                it.copy(
+                    name = "Papers",
+                    password = "correct horse",
+                    again = "correct horse",
+                    cipher = VaultCipher.AES_CTR_HMAC,
+                    lockAfterSecs = 60u,
+                    inFolderItself = true,
+                )
+            }
+            model.create(phone, "Mine")
+            val made = withTimeout(2.minutes) { model.state.first { it.made != null || it.problem != null } }.made
+            assertTrue(File(storage.root, "Mine/vault.cryptomator").exists())
+            assertEquals(VaultCipher.AES_CTR_HMAC, made?.cipher)
+            assertEquals(60u, made?.lockAfterSecs)
+        }
+
+    @Test
+    fun `unlock and sync starts one run, and not a second by itself`() =
+        runBlocking {
+            val phone = places.phone().id
+            val model = VaultsModel(core, places)
+            model.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
+            val inside = model.made(phone)
+            places.reload()
+            File(storage.root, "Letters").mkdirs()
+            val sync = newSync(SyncFolder.Existing(phone, "Letters"), SyncFolder.Existing(inside, ""))
+            syncs.run(sync)
+            waitForStatus(sync, SyncStatus.UpToDate)
+            val vault =
+                core
+                    .vaults()
+                    .single()
+                    .vault.id
+            core.lockVault(vault)
+            withTimeout(1.minutes) { places.state.first { now -> now.vaults.none { it.unlocked } } }
+            val start = SyncStart.of(syncs.state.value.sync(sync)!!, syncs.state.value, places.state.value)
+            assertEquals(vault, (start as SyncStart.Unlock).vault.vault.id)
+
+            val before = core.syncRuns(sync, null, 50u).runs.size
+            val opener = VaultsModel(core, places, syncs, sync)
+            opener.edit { it.copy(password = "correct horse") }
+            opener.done { unlock(vault, it) }
+            syncs.run(sync)
+            waitForStatus(sync, SyncStatus.UpToDate)
+            kotlinx.coroutines.delay(1_500)
+            assertEquals(before + 1, core.syncRuns(sync, null, 50u).runs.size)
         }
 
     @Test

@@ -9,7 +9,6 @@ import com.roadwaffle.ferry.runtime.WakeSource
 import com.roadwaffle.ferry.ui.syncs.SyncFolder
 import com.roadwaffle.ferry.ui.vaults.VaultsModel
 import com.roadwaffle.ferry.words.SyncStatus
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -68,9 +67,8 @@ class DiagnosticReportTest : CoreFixture() {
         val phone = places.phone().id
         val vaults = VaultsModel(core, places)
         vaults.edit { it.copy(name = "Collywobbles", password = "bumbershoot-rain", again = "bumbershoot-rain") }
-        val made = CompletableDeferred<Long>()
-        vaults.create(phone, "", made::complete)
-        withTimeout(2.minutes) { made.await() }
+        vaults.create(phone, "")
+        withTimeout(2.minutes) { vaults.state.first { it.made != null } }
         val folder = File(storage.root, "Flibbertigibbet").apply { mkdirs() }
         File(folder, "kerfuffle.txt").writeText("cattywampus")
         val id = newSync(SyncFolder.Existing(phone, "Flibbertigibbet"), SyncFolder.New(hidden = false))

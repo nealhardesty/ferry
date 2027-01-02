@@ -21,14 +21,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.SyncStart
 import com.roadwaffle.ferry.runtime.lockedVault
 import com.roadwaffle.ferry.runtime.quietly
+import com.roadwaffle.ferry.runtime.vaultToOpen
 import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.words.Problem
-import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.problem
 import com.roadwaffle.ferry.words.title
@@ -46,10 +47,11 @@ fun SyncMenu(
     onHistory: () -> Unit,
     onList: (SyncList) -> Unit,
 ) {
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val act = rememberSyncStarter(ferry)
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val id = sync.sync.id
     val enabled = sync.sync.settings.enabled
-    val status = syncs.status(sync)
     var renames by remember { mutableStateOf(false) }
     var removes by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
@@ -62,32 +64,31 @@ fun SyncMenu(
 
     @Composable
     fun Entry(
-        words: Int,
+        words: String,
         icon: Int,
         color: Color = Color.Unspecified,
         work: () -> Unit,
     ) = DropdownMenuItem(
-        text = { Text(stringResource(words), color = color) },
+        text = { Text(words, color = color) },
         leadingIcon = { Symbol(icon) },
         onClick = {
             onDismiss()
             work()
         },
     )
+
+    @Composable
+    fun Entry(
+        words: Int,
+        icon: Int,
+        color: Color = Color.Unspecified,
+        work: () -> Unit,
+    ) = Entry(stringResource(words), icon, color, work)
     DropdownMenu(shown, onDismiss) {
-        when (status) {
-            SyncStatus.Syncing -> {
-                Entry(R.string.stop, R.drawable.ic_stop) { ferry.syncs.stop(id) }
-            }
-
-            SyncStatus.NeedsApproval -> {
-                Entry(R.string.sync_review_changes, R.drawable.ic_warning, work = onReview)
-            }
-
-            else -> {
-                if (enabled) Entry(R.string.sync_now, R.drawable.ic_sync) { ferry.quick.run(id) }
-                Entry(R.string.preview_title, R.drawable.ic_list, work = onReview)
-            }
+        val start = SyncStart.of(sync, syncs, places)
+        Entry(start.words(), start.icon) { if (start == SyncStart.Review) onReview() else act(sync, start) }
+        if (start != SyncStart.Stop && start != SyncStart.Review) {
+            Entry(R.string.preview_title, R.drawable.ic_list, work = onReview)
         }
         Entry(R.string.sync_history, R.drawable.ic_history, work = onHistory)
         Entry(R.string.trash_title, R.drawable.ic_delete) { onList(SyncList.TRASH) }
@@ -97,6 +98,11 @@ fun SyncMenu(
             if (enabled) R.string.sidebar_turn_off else R.string.sidebar_turn_on,
             if (enabled) R.drawable.ic_pause else R.drawable.ic_play_circle,
         ) { attempt { ferry.core.setSyncEnabled(id, !enabled) } }
+        val at = syncs.syncs.indexOfFirst { it.sync.id == id }
+        if (at > 0) Entry(R.string.order_up, R.drawable.ic_expand_less) { attempt { ferry.syncs.move(id, -1) } }
+        if (at in 0 until syncs.syncs.lastIndex) {
+            Entry(R.string.order_down, R.drawable.ic_expand_more) { attempt { ferry.syncs.move(id, 1) } }
+        }
         Entry(R.string.sync_remove, R.drawable.ic_do_not_disturb_on, MaterialTheme.colorScheme.error) { removes = true }
     }
     if (renames) {
@@ -129,7 +135,7 @@ fun RemoveSyncDialog(
     }
     val held = trash?.takeIf { it.entries > 0u }
     // Emptying opens every folder, so that a locked vault would fail the removal.
-    val empties = held != null && places.lockedVault(sync) == null
+    val empties = held != null && places.vaultToOpen(sync) == null && places.lockedVault(sync) == null
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,

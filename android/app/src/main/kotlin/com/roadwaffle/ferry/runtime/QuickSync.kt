@@ -269,6 +269,65 @@ class QuickSyncs(
 
     fun review(syncId: Long) = onAsks(syncId)
 
+    /** Does what the main button of a sync said when it was pressed. [onUnlock] asks for the vault it waits for. */
+    fun act(
+        syncId: Long,
+        start: SyncStart,
+        onUnlock: (VaultStatus) -> Unit,
+    ) {
+        when (start) {
+            SyncStart.Stop -> {
+                syncs.stop(syncId)
+            }
+
+            SyncStart.Review -> {
+                review(syncId)
+            }
+
+            SyncStart.Run -> {
+                run(syncId)
+            }
+
+            is SyncStart.Unlock -> {
+                onUnlock(start.vault)
+            }
+
+            SyncStart.TurnOn -> {
+                scope.launch {
+                    try {
+                        core.setSyncEnabled(syncId, true)
+                        goOn(syncId, onUnlock)
+                    } catch (error: Exception) {
+                        mutableState.update { it.copy(problem = error.problem()) }
+                    }
+                }
+            }
+        }
+    }
+
+    /** What was in the way is gone: a vault is open, or the sync is on. There may be another vault in the way. */
+    fun goOn(
+        syncId: Long,
+        onUnlock: (VaultStatus) -> Unit,
+    ) {
+        scope.launch {
+            places.reload()
+            syncs.reload()
+            val sync = syncs.state.value.sync(syncId) ?: return@launch
+            when (val next = SyncStart.of(sync, syncs.state.value, places.state.value)) {
+                is SyncStart.Unlock -> {
+                    withContext(Dispatchers.Main) { onUnlock(next.vault) }
+                }
+
+                SyncStart.Review, SyncStart.Run -> {
+                    act(syncId, next, onUnlock)
+                }
+
+                SyncStart.Stop, SyncStart.TurnOn -> {}
+            }
+        }
+    }
+
     /** A vault was opened to sync a folder of it: does what its menu offers now that it is. */
     fun carryOn(
         locationId: Long,

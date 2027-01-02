@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -31,6 +32,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.areOffLocalNetwork
+import com.roadwaffle.ferry.runtime.vaultAround
 import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.browse.locationDetail
 import com.roadwaffle.ferry.ui.common.BackButton
@@ -40,6 +42,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.ui.common.switched
@@ -59,6 +62,8 @@ fun NewSyncScreen(
     ferry: Ferry,
     startLocation: Long?,
     startPath: String,
+    /** The other folder follows the first, and nothing goes back. */
+    mirror: Boolean,
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onStarted: (Long) -> Unit,
@@ -70,6 +75,7 @@ fun NewSyncScreen(
                 ferry.core,
                 ferry.places,
                 startLocation?.let { SyncFolder.Existing(it, startPath) },
+                if (mirror) SyncMode.MIRROR else SyncMode.TWO_WAY,
             ) { one, two -> both.format(one, two) }
         }
     val state by model.state.collectAsStateWithLifecycle()
@@ -87,6 +93,18 @@ fun NewSyncScreen(
         }
         return
     }
+    var networks by rememberSaveable { mutableStateOf(false) }
+    if (networks) {
+        WifiNamesScreen(
+            ferry,
+            state.options.conditions
+                ?.wifiNames
+                .orEmpty(),
+            { names -> model.setOptions { it.onNetworks(names) } },
+        ) { networks = false }
+        return
+    }
+    var all by rememberSaveable { mutableStateOf(false) }
     var skips by remember { mutableStateOf(false) }
     var adds by remember { mutableStateOf(false) }
     var names by remember { mutableStateOf(false) }
@@ -195,11 +213,22 @@ fun NewSyncScreen(
                         title = stringResource(R.string.option_review),
                         icon = R.drawable.ic_list,
                         detail = stringResource(R.string.option_review_note),
-                        modifier = Modifier.switched(state.reviewFirstRun),
-                        onClick = { model.setReview(!state.reviewFirstRun) },
-                        trailing = { Switch(state.reviewFirstRun, onCheckedChange = null) },
+                        modifier = Modifier.switched(state.options.reviewFirstRun),
+                        onClick = { model.setOptions { it.copy(reviewFirstRun = !it.reviewFirstRun) } },
+                        trailing = { Switch(state.options.reviewFirstRun, onCheckedChange = null) },
                     )
                     Note(stringResource(R.string.new_first_run))
+                    Row(
+                        title = stringResource(R.string.new_options),
+                        icon = R.drawable.ic_settings,
+                        detail = stringResource(R.string.new_options_line),
+                        modifier = Modifier.testTag("all-options"),
+                        onClick = { all = !all },
+                        trailing = { Symbol(if (all) R.drawable.ic_expand_less else R.drawable.ic_expand_more) },
+                    )
+                    if (all) {
+                        OptionRows(state.options, isNew = true, { networks = true }, model::setOptions)
+                    }
                 }
             }
         }
@@ -302,6 +331,8 @@ private fun LocationChoice(
 ) {
     val whole = SyncFolder.Existing(location.id, "")
     val onlyShares = places.isShareTop(location)
+    val locked = places.vaultAround(location.id)?.takeIf { !it.unlocked }
+    val unlock = vaultOpener()
     // The whole of a phone's storage is never what somebody means to sync.
     val onlyInside = onlyShares || whole == taken || location.isWholePhone(ferry)
     Row(
@@ -309,17 +340,25 @@ private fun LocationChoice(
         icon = location.icon(places),
         detail =
             when {
+                locked != null -> stringResource(R.string.new_locked)
                 onlyShares -> stringResource(R.string.new_all_shares)
                 whole == taken -> stringResource(R.string.new_taken)
                 onlyInside -> stringResource(R.string.new_inside, location.name)
                 else -> locationDetail(ferry, places, location)
             },
-        onClick = { if (onlyInside) onInside() else onChoose(whole) },
+        onClick = {
+            when {
+                locked != null -> unlock(locked, null)
+                onlyInside -> onInside()
+                else -> onChoose(whole)
+            }
+        },
         trailing =
-            if (onlyInside) {
+            if (locked != null) {
+                { Symbol(R.drawable.ic_lock) }
+            } else if (onlyInside) {
                 {
-                    com.roadwaffle.ferry.ui.common
-                        .Symbol(R.drawable.ic_chevron_right)
+                    Symbol(R.drawable.ic_chevron_right)
                 }
             } else {
                 { SymbolButton(R.drawable.ic_chevron_right, R.string.picker_title, onClick = onInside) }

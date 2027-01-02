@@ -21,8 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,13 +51,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.runtime.SyncStart
 import com.roadwaffle.ferry.runtime.SyncsState
-import com.roadwaffle.ferry.runtime.lockedVault
 import com.roadwaffle.ferry.ui.AddLocationRoute
 import com.roadwaffle.ferry.ui.NewSyncRoute
 import com.roadwaffle.ferry.ui.NewVaultRoute
 import com.roadwaffle.ferry.ui.ReviewRoute
-import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.SyncListRoute
 import com.roadwaffle.ferry.ui.SyncRoute
 import com.roadwaffle.ferry.ui.TransfersRoute
@@ -75,11 +72,11 @@ import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.syncs.SyncMenu
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
+import com.roadwaffle.ferry.ui.syncs.rememberSyncStarter
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersButton
 import com.roadwaffle.ferry.ui.viewers.Viewer
 import com.roadwaffle.ferry.words.GitWords
-import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.title
@@ -432,6 +429,7 @@ private fun SyncItem(
     val id = sync.sync.id
     val status = syncs.status(sync)
     val live = syncs.live[id]
+    val act = rememberSyncStarter(ferry)
     var menu by remember { mutableStateOf(false) }
     Box {
         SidebarRow(
@@ -449,26 +447,15 @@ private fun SyncItem(
             indent = INDENT,
             onMenu = { menu = true },
             trailing = {
-                SyncButton(
-                    status,
-                    sync.sync.settings.name,
-                    live?.fraction,
-                    locked = status is SyncStatus.Waiting && places.lockedVault(sync) != null,
-                    onRun = { ferry.quick.run(id) },
-                    onStop = { ferry.syncs.stop(id) },
-                    onReview = {
+                val start = SyncStart.of(sync, syncs, places)
+                SyncButton(start, sync.sync.settings.name, live?.fraction) {
+                    if (start == SyncStart.Review) {
                         shell.show(Place.Sync(id))
                         shell.place.navigate(ReviewRoute(id))
-                    },
-                    onUnlock = {
-                        places
-                            .lockedVault(
-                                sync,
-                            )?.vault
-                            ?.locationId
-                            ?.let { shell.task.navigate(UnlockVaultRoute(it, "")) }
-                    },
-                )
+                    } else {
+                        act(sync, start)
+                    }
+                }
             },
         )
         SyncMenu(
@@ -494,19 +481,15 @@ private fun SyncItem(
 /** The one button that fits how a sync is. It acts, and what is beside the sidebar stays. */
 @Composable
 private fun SyncButton(
-    status: SyncStatus,
+    start: SyncStart,
     name: String,
     fraction: Float?,
-    locked: Boolean,
-    onRun: () -> Unit,
-    onStop: () -> Unit,
-    onReview: () -> Unit,
-    onUnlock: () -> Unit,
+    onClick: () -> Unit,
 ) {
-    when {
-        status == SyncStatus.Off -> {}
+    when (start) {
+        SyncStart.TurnOn -> {}
 
-        status == SyncStatus.Syncing -> {
+        SyncStart.Stop -> {
             val words = stringResource(R.string.sidebar_stop, name)
             val done =
                 if (fraction == null) {
@@ -515,7 +498,7 @@ private fun SyncButton(
                     stringResource(R.string.percent, (fraction * PERCENT).toInt())
                 }
             IconButton(
-                onStop,
+                onClick,
                 Modifier.semantics {
                     contentDescription = words
                     stateDescription = done
@@ -534,8 +517,8 @@ private fun SyncButton(
             }
         }
 
-        status == SyncStatus.NeedsApproval -> {
-            IconButton(onReview) {
+        SyncStart.Review -> {
+            IconButton(onClick) {
                 Symbol(
                     R.drawable.ic_warning,
                     description = stringResource(R.string.sidebar_review, name),
@@ -544,14 +527,14 @@ private fun SyncButton(
             }
         }
 
-        locked -> {
-            IconButton(onUnlock) {
+        is SyncStart.Unlock -> {
+            IconButton(onClick) {
                 Symbol(R.drawable.ic_lock_open, description = stringResource(R.string.sidebar_unlock, name))
             }
         }
 
-        else -> {
-            IconButton(onRun) {
+        SyncStart.Run -> {
+            IconButton(onClick) {
                 Symbol(
                     R.drawable.ic_play_circle,
                     description = stringResource(R.string.sidebar_run, name),
