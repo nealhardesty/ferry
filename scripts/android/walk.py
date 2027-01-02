@@ -380,7 +380,7 @@ def button_of(row: str, button: str) -> None:
         at = re.findall(r"\d+", node.get("bounds", ""))
         return abs((int(at[1]) + int(at[3])) / 2 - middle)
 
-    press(min((n for n in nodes() if words(n) == button), key=off))
+    press(min(wait(f"“{button}”", lambda: [n for n in nodes() if words(n) == button]), key=off))
 
 
 def put_back() -> None:

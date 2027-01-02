@@ -619,7 +619,171 @@ def looks() -> None:
             as_it_was()
 
 
-STEPS = [up, down, refused, from_photos, from_files, pasted, many, vault, film, moving_picture, fetched, dropped, looks]
+def found(name: str):
+    return [n for n in nodes() if words(n) == name or words(n).startswith(f"{name}, ")]
+
+
+def to_folder(name: str, tab: str) -> None:
+    """Show in Folder, from a row of a tab."""
+    walk.tab(tab)
+    more.hold(name)
+    tap("Show in Folder")
+
+
+def is_marked(name: str) -> bool:
+    """A row has the focus, and its name is in a part of it."""
+    here = [n.get("bounds") for n in nodes() if n.get("focused") == "true"]
+    return any(n.get("bounds") in here for n in found(name))
+
+
+def in_sight(name: str) -> None:
+    """On the screen, and where the keyboard and a screen reader go on from."""
+    wait(f"{name} in sight and marked", lambda: is_marked(name))
+
+
+def view(name: str) -> None:
+    folder_menu(name)
+    time.sleep(1)
+    if shown("Refresh") or shown("Sort By"):
+        go_back()
+
+
+def hidden(on: bool) -> None:
+    """The switch of this folder's place. It says what it does, not what it is, and is in the middle of the menu."""
+    want, other = ("Show Hidden Files", "Hide Hidden Files") if on else ("Hide Hidden Files", "Show Hidden Files")
+    press(walk.top_button("More"))
+    wait("the menu", lambda: shown("Refresh") or shown(want) or shown(other))
+    for _ in range(4):
+        if shown(want) or shown(other):
+            break
+        shell("input swipe 800 1600 800 900 400")
+        time.sleep(1)
+    if shown(want):
+        tap(want)
+    else:
+        go_back()
+
+
+def sought() -> None:
+    """Show in Folder: the file in sight and marked, in every view, hidden or not; one that is gone is said."""
+    deep = f"{WORK}/Deep"
+    shell(f"mkdir -p {deep}; cd {deep}; for i in $(seq 1000 1299); do echo $i >n$i.txt; done; echo hush >.hush.txt")
+    work()
+    reach("Deep")
+    press(walk.top_button("Search"))
+    walk.typed("n1250")
+    hit = wait("the hit", lambda: found("n1250.txt"))[-1]
+    walk.button_of(words(hit), "More")
+    tap("Show in Folder")
+    in_sight("n1250.txt")
+    picture("26-in-sight")
+    press(found("n1250.txt")[0])
+    see("1250", part=True)
+    go_back()
+    wait("the folder where it was left", lambda: found("n1250.txt"))
+    time.sleep(1)
+    if is_marked("n1250.txt"):
+        raise Stopped("the mark stays after the file was opened")
+    for name in ("Icons", "Tree", "Slideshow"):
+        view(name)
+        to_folder("n1250.txt", "Recents")
+        in_sight("n1250.txt")
+        picture(f"27-in-sight-{name.lower()}")
+    press(found("n1250.txt")[0])
+    see("1250", part=True)
+    go_back()
+    see("No pictures or films here")
+    view("List")
+    hidden(True)
+    for _ in range(40):
+        if found(".hush.txt"):
+            break
+        shell("input swipe 540 600 540 2200 80")
+    press(wait("the hidden file", lambda: found(".hush.txt"))[0])
+    see("hush", part=True)
+    go_back()
+    hidden(False)
+    wait("it to be hidden", lambda: not found(".hush.txt"))
+    to_folder(".hush.txt", "Recents")
+    in_sight(".hush.txt")
+    picture("28-hidden-in-sight")
+    folder_menu("Show Hidden Files")  # the switch was not touched
+    hidden(False)
+    shell(f"rm {deep}/n1250.txt")
+    to_folder("n1250.txt", "Recents")
+    wait("the folder", lambda: shown("Deep") and found("n1000.txt"))
+    picture("29-not-there")
+    if found("n1250.txt"):
+        raise Stopped("it shows a file that is gone")
+
+
+def sought_slide() -> None:
+    """Show in Folder in a folder that is a slideshow: that picture is the one on the screen."""
+    shell(f"mkdir -p {WORK}/Slides")
+    for n in range(1, 6):
+        put(f"{WORK}/Slides/slide{n}.png", png(40 * n))
+    work()
+    reach("Slides")
+    press(wait("the picture", lambda: found("slide4.png"))[0])
+    time.sleep(2)
+    go_back()
+    view("Slideshow")
+    see("slide1.png", part=True)
+    to_folder("slide4.png", "Recents")
+    see("slide4.png", part=True)
+    picture("32-slide-in-sight")
+    view("List")
+
+
+def gone_row() -> None:
+    """A file that is gone is offered for removal, in Recents and in Favorites; a server without an answer says so."""
+    shell(f"cd {WORK}; echo gone >a-gone.txt")
+    work()
+    walk.button_of("a-gone.txt", "More")
+    reach("Add to Favorites")
+    time.sleep(1)
+    press(found("a-gone.txt")[0])
+    see("gone", part=True)
+    go_back()
+    shell(f"rm {WORK}/a-gone.txt")
+    for tab, button in (("Recents", "Remove from Recents"), ("Browse", "Remove from Favorites")):
+        walk.tab(tab)
+        if tab == "Browse":
+            walk.locations()
+        tap("a-gone.txt")
+        see("That is no longer there")
+        picture(f"30-gone-{tab.lower()}")
+        tap(button)
+        wait("the row to go", lambda: not shown("a-gone.txt"))
+    server(f"mkdir -p {SHARE}/Word; echo far words >{SHARE}/Word/a-far.txt; chown -R ferry {SHARE}/Word")
+    far("Word")
+    walk.button_of("a-far.txt", "More")
+    reach("Add to Favorites")
+    time.sleep(1)
+    walk.locations()
+    shell("svc wifi disable; svc data disable")
+    try:
+        time.sleep(3)
+        tap("a-far.txt")
+        see("Try Again")
+        picture("31-no-answer")
+    finally:
+        shell("svc wifi enable; svc data enable")
+    time.sleep(8)
+    tap("Try Again")
+    see("far words", part=True)
+    go_back()
+    server(f"rm {SHARE}/Word/a-far.txt")
+    tap("a-far.txt")
+    # A server may be slow to say it, and the file was opened meanwhile: it is offered on the way back.
+    wait("an answer", lambda: shown("That is no longer there") or shown("Open in Another App") or shown("far words"))
+    if not shown("Remove from Favorites"):
+        go_back()
+    tap("Remove from Favorites")
+    wait("the row to go", lambda: not shown("a-far.txt"))
+
+
+STEPS = [up, down, refused, from_photos, from_files, pasted, many, vault, film, moving_picture, fetched, dropped, sought, sought_slide, gone_row, looks]
 
 
 def main() -> int:
