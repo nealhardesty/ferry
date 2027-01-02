@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::app::App;
+use crate::app::{App, Folder, Target};
 use crate::args::Args;
 use crate::fail::Failure;
 use crate::{Command, action};
@@ -22,15 +22,22 @@ pub(crate) const COMMAND: Command = Command {
 };
 
 async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
-    let target = app.target(&args.next("<location>:<path>")?).await?;
+    let folder = app.folder(&args.next("<location>:<path>")?).await?;
     args.done()?;
-    if target.path.is_empty() {
-        return Err(Failure::usage("which folder? <location>:<path>"));
-    }
     let core = app.core().await?;
-    let made = core
-        .create_folder(target.location.id, target.path.clone())
-        .await?;
-    app.out.result(&made, |_| String::new());
+    match folder {
+        Folder::In(Target { path, .. }) | Folder::Outside(Some(_), path) if path.is_empty() => {
+            return Err(Failure::usage("which folder? <location>:<path>"));
+        }
+        Folder::In(target) => {
+            let made = core.create_folder(target.location.id, target.path).await?;
+            app.out.result(&made, |_| String::new());
+        }
+        Folder::Outside(connection, path) => {
+            core.create_outside(connection, path.clone()).await?;
+            app.out
+                .result(&serde_json::json!({ "path": path }), |_| String::new());
+        }
+    }
     Ok(())
 }

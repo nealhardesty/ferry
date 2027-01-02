@@ -630,8 +630,12 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
 }
 
 async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
-    let found = app.vault(&args.next("<vault>")?).await?;
+    let name = args.next("<vault>")?;
     args.done()?;
+    if app.removes_waiting(Kind::Vault, &name).await? {
+        return Ok(());
+    }
+    let found = app.vault(&name).await?;
     let core = app.core().await?;
     let change = app.changes_setup().await?;
     change.may_remove(Kind::Vault, &found.vault.name)?;

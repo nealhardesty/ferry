@@ -216,6 +216,13 @@ pub(crate) const COMMAND: Command = Command {
         ),
         action!("run", "<sync>", "run a sync", RUN, run),
         action!(
+            "stop",
+            "<sync>",
+            "stop the run that is under way; the next one does the rest",
+            &[],
+            stop
+        ),
+        action!(
             "approve",
             "<sync>",
             "go ahead with a run that needs approval",
@@ -231,8 +238,8 @@ pub(crate) const COMMAND: Command = Command {
         ),
         action!(
             "history",
-            "<sync>",
-            "list a sync's runs, or one run's items",
+            "[<sync>]",
+            "list the runs of a sync or of all, or one run's items",
             HISTORY,
             history
         ),
@@ -903,8 +910,12 @@ async fn reset(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
 }
 
 async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
-    let sync = app.sync(&args.next("<sync>")?).await?;
+    let name = args.next("<sync>")?;
     args.done()?;
+    if app.removes_waiting(Kind::Sync, &name).await? {
+        return Ok(());
+    }
+    let sync = app.sync(&name).await?;
     let core = app.core().await?;
     let empty = args.has("empty-trash");
     if empty {
@@ -1195,6 +1206,39 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     finish_run(&app, &sync.sync.settings.name, started).await
 }
 
+/// What `stop` prints.
+#[derive(Serialize)]
+struct Stopped {
+    /// One was running.
+    was_running: bool,
+}
+
+async fn stop(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    let runs = core.running_syncs();
+    let runs: Vec<_> = runs
+        .iter()
+        .filter(|run| run.sync_id() == sync.sync.id)
+        .collect();
+    for run in &runs {
+        run.cancel();
+    }
+    let stopped = Stopped {
+        was_running: !runs.is_empty(),
+    };
+    let name = &sync.sync.settings.name;
+    app.out.result(&stopped, |stopped| {
+        if stopped.was_running {
+            format!("{name} stops. What is done stays done; the next run does the rest.")
+        } else {
+            format!("{name} is not running.")
+        }
+    });
+    Ok(())
+}
+
 async fn approve(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let sync = app.sync(&args.next("<sync>")?).await?;
     args.done()?;
@@ -1244,8 +1288,57 @@ async fn status(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The runs of every sync, newest first.
+async fn history_of_all(app: &App, args: &Args) -> Result<(), Failure> {
+    for flag in ["run", "targets"] {
+        if args.has(flag) {
+            return Err(Failure::usage(format!(
+                "--{flag} needs a sync: ferry sync history <sync>"
+            )));
+        }
+    }
+    let core = app.core().await?;
+    let limit = args.number::<u32>("limit")?.unwrap_or(20);
+    let mut all = Vec::new();
+    for sync in core.syncs().await? {
+        let name = sync.sync.settings.name;
+        let runs = core.sync_runs(sync.sync.id, None, limit).await?.runs;
+        all.extend(runs.into_iter().map(|run| (name.clone(), run)));
+    }
+    all.sort_by_key(|(_, run)| std::cmp::Reverse((run.started_ms, run.id)));
+    all.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    let (names, runs): (Vec<_>, Vec<_>) = all.into_iter().unzip();
+    app.out.result(&runs, |runs| {
+        if runs.is_empty() {
+            return "Nothing has run yet.".to_owned();
+        }
+        let rows: Vec<Vec<String>> = runs
+            .iter()
+            .zip(&names)
+            .map(|(run, name)| {
+                vec![
+                    format!("#{}", run.id),
+                    name.clone(),
+                    out::time(run.started_ms),
+                    result_word(run.result).to_owned(),
+                    files_word(run),
+                    run.detail.clone().unwrap_or_default(),
+                ]
+            })
+            .collect();
+        out::table(
+            &["RUN", "SYNC", "STARTED", "RESULT", "FILES", "DETAIL"],
+            &rows,
+        )
+    });
+    Ok(())
+}
+
 async fn history(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
-    let sync = app.sync(&args.next("<sync>")?).await?;
+    let Some(name) = args.maybe() else {
+        return history_of_all(&app, &args).await;
+    };
+    let sync = app.sync(&name).await?;
     args.done()?;
     let core = app.core().await?;
     if args.has("targets") {
@@ -1340,10 +1433,7 @@ async fn history(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                     format!("#{}", run.id),
                     out::time(run.started_ms),
                     result_word(run.result).to_owned(),
-                    format!(
-                        "{}↓ {}↑ {} trashed",
-                        run.counts.files_to_target, run.counts.files_to_hub, run.counts.trashed
-                    ),
+                    files_word(run),
                     run.detail.clone().unwrap_or_default(),
                 ]
             })
@@ -1351,6 +1441,13 @@ async fn history(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         out::table(&["RUN", "STARTED", "RESULT", "FILES", "DETAIL"], &rows)
     });
     Ok(())
+}
+
+fn files_word(run: &RunRecord) -> String {
+    format!(
+        "{}↓ {}↑ {} trashed",
+        run.counts.files_to_target, run.counts.files_to_hub, run.counts.trashed
+    )
 }
 
 // ------------------------------------------------- conflicts and trash

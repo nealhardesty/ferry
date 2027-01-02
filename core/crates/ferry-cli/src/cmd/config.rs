@@ -26,6 +26,14 @@ const APPLY: &[Flag] = &[
     ),
 ];
 
+const SET: &[Flag] = &[
+    Flag::switch("new", "only if there is no such entry yet"),
+    Flag::switch(
+        "check",
+        "only show the lines and what is wrong with them; change nothing",
+    ),
+];
+
 pub(crate) const COMMAND: Command = Command {
     name: "config",
     summary: "the setup file: where it is, what it says, whether it is right",
@@ -44,6 +52,13 @@ pub(crate) const COMMAND: Command = Command {
             "whether it is right and what it would change, without changing it",
             &[],
             check
+        ),
+        action!(
+            "set",
+            "<connection|location|sync> <name> <key>=<value> […]",
+            "write lines into an entry, or a new entry, and use it; <key>= takes a line out",
+            SET,
+            set
         ),
         action!(
             "apply",
@@ -353,6 +368,140 @@ async fn apply(app: Arc<App>, args: Args) -> Result<(), Failure> {
     let report = use_now(&app, &leave_out).await?;
     app.out.result(&report, told);
     Ok(())
+}
+
+/// What `set` prints.
+#[derive(Serialize)]
+struct Put {
+    /// The entry was not there before.
+    new: bool,
+    /// How it stands in the file.
+    lines: Vec<String>,
+    mistakes: Vec<Mistake>,
+    #[serde(flatten)]
+    report: Report,
+    /// It is in the file, and something in it has to wait.
+    waits: Vec<Held>,
+}
+
+/// Makes the other folders that a sync gets by this command and that are
+/// not there yet, as 'ferry sync add' does: a person has just named them. A
+/// missing folder in a file that was only edited is not made, since there a
+/// disk may be away. What cannot be made is said by what then waits.
+async fn make_folders(app: &App, name: &str, lines: &[(String, Option<Value>)]) {
+    let Some(Value::List(folders)) = lines
+        .iter()
+        .find(|(key, _)| key == "folders")
+        .and_then(|(_, value)| value.as_ref())
+    else {
+        return;
+    };
+    let home = &app.setup.place().home;
+    let had = match read(app) {
+        Ok(Some((_, setup))) => setup.settings(Kind::Sync, name, home),
+        _ => Vec::new(),
+    };
+    let had = had.iter().any(|setting| {
+        matches!(&setting.value, Some(Value::List(had))
+            if setting.key == "folders" && folders.iter().skip(1).all(|folder| had.contains(folder)))
+    });
+    if had {
+        return;
+    }
+    for folder in folders.iter().skip(1) {
+        if let Err(failure) = app.make_folder(folder).await {
+            app.out.note(&failure.plainly());
+        }
+    }
+}
+
+async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let usage = || Failure::usage("what of? connection, location or sync");
+    let word = args.next("<connection|location|sync>")?;
+    // A vault and a repository are made by their own commands, which make
+    // or find what is in the folder.
+    let kind = [Kind::Connection, Kind::Location, Kind::Sync]
+        .into_iter()
+        .find(|kind| kind.word() == word)
+        .ok_or_else(usage)?;
+    let name = args.next("<name>")?;
+    let mut lines = Vec::new();
+    while let Some(line) = args.maybe() {
+        lines.push(ferry_config::line_typed(&line).map_err(Failure::usage)?);
+    }
+    args.done()?;
+    if lines.is_empty() {
+        return Err(Failure::usage("which lines? <key>=<value>, as mode=mirror"));
+    }
+    if let Some(problem) = ferry_config::name_problem(&name) {
+        return Err(Failure::usage(format!("\"{name}\": {problem}")));
+    }
+    let only_check = args.has("check");
+    let would = app.setup.would_put(kind, &name, &lines)?;
+    if args.has("new") && !would.new {
+        return Err(Failure::new(
+            ferry_ffi::ErrorKind::Conflict,
+            "cli.name.taken",
+            format!("there is a {word} called \"{name}\" already: take another name"),
+        ));
+    }
+    let (entry, report) = if only_check || !would.mistakes.is_empty() {
+        (would, Report::default())
+    } else {
+        let core = app.core().await?;
+        if kind == Kind::Sync {
+            make_folders(&app, &name, &lines).await;
+        }
+        let entry = app.setup.put(&core, kind, &name, &lines).await?;
+        let report = if entry.mistakes.is_empty() {
+            use_now(&app, &[]).await?
+        } else {
+            Report::default()
+        };
+        (entry, report)
+    };
+    let own = |held: &&Held| held.kind == kind && held.name == name;
+    let waits = report.held.iter().filter(own);
+    let put = Put {
+        new: entry.new,
+        lines: entry.lines,
+        mistakes: entry.mistakes,
+        waits: waits.cloned().collect(),
+        report,
+    };
+    if !put.mistakes.is_empty() && !only_check {
+        let words: Vec<&str> = put
+            .mistakes
+            .iter()
+            .map(|wrong| wrong.what.as_str())
+            .collect();
+        return Err(Failure::usage(format!(
+            "nothing was changed: {}",
+            words.join("; ")
+        )));
+    }
+    app.out.result(&put, |put| {
+        let mut text = put.lines.join("\n");
+        text.push('\n');
+        for wrong in &put.mistakes {
+            text.push_str(&format!("wrong: {}\n", wrong.what));
+        }
+        if only_check {
+            text.push_str("Nothing was changed.");
+        } else {
+            text.push_str(&told(&put.report));
+        }
+        text
+    });
+    if put.mistakes.is_empty() && put.waits.is_empty() {
+        Ok(())
+    } else if put.mistakes.is_empty() {
+        Err(Failure::Quiet(crate::fail::EXIT_SYNC_WAITING))
+    } else {
+        Err(Failure::Quiet(crate::fail::exit_for(
+            ferry_ffi::ErrorKind::Corrupt,
+        )))
+    }
 }
 
 async fn restore(app: Arc<App>, args: Args) -> Result<(), Failure> {

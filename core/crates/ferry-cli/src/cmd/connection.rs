@@ -556,8 +556,12 @@ async fn shares(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
 }
 
 async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
-    let connection = app.connection(&args.next("<connection>")?).await?;
+    let name = args.next("<connection>")?;
     args.done()?;
+    if app.removes_waiting(Kind::Connection, &name).await? {
+        return Ok(());
+    }
+    let connection = app.connection(&name).await?;
     let core = app.core().await?;
     let change = app.changes_setup().await?;
     change.may_remove(Kind::Connection, &connection.name)?;

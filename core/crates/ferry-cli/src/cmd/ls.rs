@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ferry_ffi::{EntryKind, FileEntry, ListRequest, SortKey};
 use serde::Serialize;
 
-use crate::app::App;
+use crate::app::{App, Folder};
 use crate::args::{Args, Flag};
 use crate::fail::Failure;
 use crate::{Command, action, out};
@@ -21,9 +21,11 @@ const FLAGS: &[Flag] = &[
 
 pub(crate) const COMMAND: Command = Command {
     name: "ls",
-    summary: "list a folder in any location",
+    summary: "list a folder, here or anywhere",
     about: "Lists the root of a location, or a folder in it. Inside a vault the names are the\n\
             real ones: the vault is unlocked for this command.\n\n\
+            A folder of this computer is written ~/folder or /folder, and one of a\n\
+            connection CONNECTION:folder; neither has to be a location.\n\n\
             At the top of an SMB connection to all of a server's shares, the list is the\n\
             shares you can open (marked 's' with --long); a path begins with one.\n\n\
             A folder of a vault with a damaged file is not listed: the command fails,\n\
@@ -42,8 +44,10 @@ pub(crate) const COMMAND: Command = Command {
 /// What `ferry ls --json` prints.
 #[derive(Serialize)]
 struct Listing {
-    location: String,
-    location_id: i64,
+    /// Nothing for a folder of this computer or of a connection that is no
+    /// location.
+    location: Option<String>,
+    location_id: Option<i64>,
     path: String,
     entries: Vec<FileEntry>,
 }
@@ -90,7 +94,7 @@ pub(crate) async fn all_entries(
 
 async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     app.skip_unreadable(&args);
-    let target = app.target(&args.next("<location>[:<path>]")?).await?;
+    let folder = app.folder(&args.next("<location>[:<path>]")?).await?;
     args.done()?;
     let sort = match args.value("sort") {
         None | Some("name") => SortKey::Name,
@@ -109,12 +113,22 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         show_hidden: args.has("all"),
         ..ListRequest::default()
     };
-    let entries = all_entries(&app, target.location.id, &target.path, request).await?;
-    let listing = Listing {
-        location: target.location.name.clone(),
-        location_id: target.location.id,
-        path: target.path.clone(),
-        entries,
+    let listing = match folder {
+        Folder::In(target) => Listing {
+            entries: all_entries(&app, target.location.id, &target.path, request).await?,
+            location: Some(target.location.name),
+            location_id: Some(target.location.id),
+            path: target.path,
+        },
+        Folder::Outside(connection, path) => {
+            let core = app.core().await?;
+            Listing {
+                entries: core.list_outside(connection, path.clone(), request).await?,
+                location: None,
+                location_id: None,
+                path,
+            }
+        }
     };
     let long = args.has("long");
     app.out.result(&listing, |listing| {

@@ -34,8 +34,8 @@ const CLONE: &[Flag] = &[
     SIGN_IN[1],
     Flag::value(
         "into",
-        "LOCATION[:PATH]",
-        "the folder to put it in; without it, Ferry's own Repositories",
+        "FOLDER",
+        "the folder to put it in, as ~/folder or LOCATION[:PATH]; without it, Ferry's own Repositories",
     ),
     Flag::value("name", "NAME", "what to call its folder"),
     Flag::value("branch", "BRANCH", "check this branch out"),
@@ -135,7 +135,7 @@ pub(crate) const COMMAND: Command = Command {
         ),
         action!(
             "add",
-            "<location>:<path>",
+            "<~/folder|location:path>",
             "look after a working copy that is there already",
             &SIGN_IN,
             add
@@ -367,13 +367,25 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
     Ok(())
 }
 
+/// A folder for a repository: one of this computer by its path, or
+/// `<location>[:<path>]`.
+async fn place_of(app: &App, text: &str, create: bool) -> Result<(i64, String), Failure> {
+    if app.folder_here(text)?.is_some()
+        && let Some(location) = super::sync::folder_side(app, text, create).await?
+    {
+        return Ok((location.id, String::new()));
+    }
+    let place = app.address(text).await?;
+    Ok((place.location.id, place.path))
+}
+
 async fn clone(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let url = args.next("<url>")?;
     args.done()?;
     let (location_id, parent_path) = match args.value("into") {
         Some(into) => {
-            let into = app.address(into).await?;
-            (Some(into.location.id), into.path)
+            let (location_id, path) = place_of(&app, into, true).await?;
+            (Some(location_id), path)
         }
         None => (None, String::new()),
     };
@@ -435,12 +447,10 @@ async fn find(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
 async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let place = args.next("<location>:<path>")?;
     args.done()?;
-    let place = app.address(&place).await?;
+    let (location_id, path) = place_of(&app, &place, false).await?;
     let sign_in = sign_in(&app, &args).await?.unwrap_or(RepoSignIn::None);
     let core = app.core().await?;
-    let repo = core
-        .add_repo(place.location.id, place.path, sign_in)
-        .await?;
+    let repo = core.add_repo(location_id, path, sign_in).await?;
     app.out.result(&repo, |repo| {
         format!("added \"{}\" (#{})", repo.name, repo.id)
     });

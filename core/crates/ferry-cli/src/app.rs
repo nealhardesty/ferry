@@ -280,6 +280,14 @@ pub(crate) fn utc_offset_minutes() -> Option<i32> {
     Some(sign * (hours * 60 + minutes))
 }
 
+/// A folder to look into ([`App::folder`]).
+pub(crate) enum Folder {
+    /// In a location.
+    In(Target),
+    /// In none: of the connection with this number, or of this computer.
+    Outside(Option<i64>, String),
+}
+
 impl App {
     /// Reads the global flags and the caller's environment. `what` is the
     /// command's name; `within` the daemon it runs in, if it does; `since`
@@ -577,6 +585,28 @@ impl App {
         })
     }
 
+    /// Takes out of the setup file what is only there, because it waits for
+    /// something: what there is in the core is removed by its command.
+    pub(crate) async fn removes_waiting(&self, kind: Kind, name: &str) -> Result<bool, Failure> {
+        let core = self.core().await?;
+        let there = match kind {
+            Kind::Sync => {
+                let syncs = core.syncs().await?;
+                syncs.iter().any(|sync| sync.sync.settings.name == name)
+            }
+            Kind::Connection => core.connections().await?.iter().any(|c| c.name == name),
+            Kind::Vault => core.vaults().await?.iter().any(|v| v.vault.name == name),
+            Kind::Location | Kind::Repository => true,
+        };
+        if there || !self.setup.take_out(&core, kind, name).await? {
+            return Ok(false);
+        }
+        self.out.result(&serde_json::json!({ "name": name }), |_| {
+            format!("took the {} \"{name}\" out of the setup file", kind.word())
+        });
+        Ok(true)
+    }
+
     /// Whether something new may be called `name`: the setup file needs a
     /// name of its own for each.
     pub(crate) async fn is_free(&self, kind: Kind, name: &str) -> Result<(), Failure> {
@@ -865,6 +895,41 @@ impl App {
             (Some(failure), _) | (None, Err(failure)) => failure,
             (None, Ok(_)) => Failure::usage("unreachable"),
         })
+    }
+
+    /// A folder to look into, in any of the ways the setup file writes one.
+    /// What is a location already is used as one, and a vault is unlocked.
+    pub(crate) async fn folder(&self, text: &str) -> Result<Folder, Failure> {
+        if let Some(Place::Here(path)) = self.folder_here(text)? {
+            return Ok(Folder::Outside(None, path));
+        }
+        if let Some((name, path)) = text.split_once(':') {
+            let core = self.core().await?;
+            let named = |location: &LocationRecord| !location.hidden && location.name == name;
+            if !core.locations().await?.iter().any(named) {
+                let connections = core.connections().await?;
+                if let Some(connection) = connections.iter().find(|known| known.name == name) {
+                    let path = path.trim_matches('/').to_owned();
+                    return Ok(Folder::Outside(Some(connection.id), path));
+                }
+            }
+        }
+        self.target(text).await.map(Folder::In)
+    }
+
+    /// Makes a folder and its parents, wherever it is. Nothing happens when
+    /// it is there, or when the whole of a place is meant.
+    pub(crate) async fn make_folder(&self, text: &str) -> Result<(), Failure> {
+        let core = self.core().await?;
+        match self.folder(text).await? {
+            Folder::In(Target { path, .. }) | Folder::Outside(Some(_), path) if path.is_empty() => {
+            }
+            Folder::In(target) => {
+                core.create_folder(target.location.id, target.path).await?;
+            }
+            Folder::Outside(connection, path) => core.create_outside(connection, path).await?,
+        }
+        Ok(())
     }
 
     /// Reads `<location>[:<path>]` and makes the location ready to use:

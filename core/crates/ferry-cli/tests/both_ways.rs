@@ -100,6 +100,8 @@ const STEPS: &[Step] = &[
     Run(Nothing, &["sync", "conflicts", "S"]),
     Run(Nothing, &["sync", "status"]),
     Run(Nothing, &["sync", "history", "S"]),
+    Run(Nothing, &["sync", "history"]),
+    Run(Nothing, &["sync", "stop", "S"]),
     Run(Nothing, &["sync", "trash", "S"]),
     // Only the first line of `status` says whether a daemon runs.
     Run(Nothing, &["status", "--short"]),
@@ -173,6 +175,21 @@ const STEPS: &[Step] = &[
     Run(Nothing, &["config", "show"]),
     Run(Nothing, &["config", "show", "--all", "--json"]),
     Run(Nothing, &["config", "check"]),
+    Run(
+        Nothing,
+        &["config", "set", "--check", "sync", "S", "trash=false"],
+    ),
+    Run(
+        Nothing,
+        &["config", "set", "sync", "S", "trash=false", "--json"],
+    ),
+    Run(
+        Nothing,
+        &["config", "set", "--new", "sync", "S", "trash=true"],
+    ),
+    Run(Nothing, &["config", "set", "sync", "S", "trash="]),
+    Run(Nothing, &["ls", "~/"]),
+    Run(Nothing, &["mkdir", "~/new"]),
     Run(Nothing, &["config", "apply", "--json"]),
     Write(("data/ferry.toml", Some("version = 1\n[sinc.A]\n"))),
     Run(Nothing, &["sync", "list"]),
