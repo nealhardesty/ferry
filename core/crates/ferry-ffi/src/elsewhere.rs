@@ -160,7 +160,7 @@ impl Shared {
 /// Whether a connection saved as `before` may reach other files when it is
 /// saved as `after`. Everything a server is found by or tells people apart
 /// by counts. What cannot change which files are seen does not: the name,
-/// the password or key, an accepted key or certificate, mosh, and the way a
+/// the password or key, an accepted key or certificate, what carries a terminal, and the way a
 /// bucket's address is written. In doubt the answer is yes: it costs one
 /// question, and the other mistake costs files.
 pub(crate) fn leads_elsewhere(before: &ferry_db::Connection, after: &ConnectionDraft) -> bool {
@@ -246,7 +246,7 @@ fn place(settings: &ConnectionSettings) -> Vec<String> {
                 public_key: _,
                 host_key: _,
                 folder,
-                mosh: _,
+                terminal: _,
             } = ssh;
             vec![
                 host(home),

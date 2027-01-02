@@ -243,7 +243,7 @@ fn a_failed_sign_in_never_says_its_secret() {
                 crate::ssh::ssh_make_key(String::new()).map_or(String::new(), |k| k.public_key),
             ),
             folder: None,
-            mosh: false,
+            terminal: crate::ssh::SshTerminal::Automatic,
         },
     };
     let dav = |user: Option<&str>| ConnectionSettings::WebDav {

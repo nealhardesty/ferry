@@ -253,7 +253,7 @@ fn ssh() -> SshSettings {
         public_key: None,
         host_key: None,
         folder: None,
-        mosh: false,
+        terminal: crate::ssh::SshTerminal::Automatic,
     }
 }
 
@@ -371,7 +371,9 @@ fn that_stay() -> Vec<Change> {
             s.sign_in = SshSignIn::Key;
             s.public_key = Some("ssh-ed25519 AAAAsynthetic".into());
         }),
-        ssh_change("ssh mosh", |s| s.mosh = true),
+        ssh_change("ssh terminal", |s| {
+            s.terminal = crate::ssh::SshTerminal::Plain
+        }),
     ]
 }
 

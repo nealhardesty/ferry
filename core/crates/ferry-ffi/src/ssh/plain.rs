@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use ferry_store::backend::ssh::{TerminalEvent, TerminalInput, TerminalOutput};
 
-use super::terminal::{Line, PIECE, TerminalState};
+use super::terminal::{Line, PIECE, TerminalState, TerminalWay};
 use crate::error::FerryError;
 
 /// How long hanging up may take before it is left to the connection.
@@ -20,7 +20,7 @@ pub(super) async fn carry(
     line: &mut Line,
 ) -> End {
     let done = line.done();
-    line.carried_by_mosh(false);
+    line.carried_by(TerminalWay::Ssh);
     line.say(TerminalState::Open);
     let (shown, typed, sizes) = (&line.output, &mut line.input, &mut line.size);
     let end = tokio::select! {

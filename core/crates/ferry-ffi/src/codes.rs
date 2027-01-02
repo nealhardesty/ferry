@@ -807,22 +807,67 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "terminal.mosh.missing",
         Family::Whole,
-        "This computer has no mosh, so the terminal uses SSH. It ends when the connection is lost.",
+        "This computer has no mosh.",
     ),
     row(
         "terminal.mosh.no-utf8",
         Family::Whole,
-        "mosh needs a UTF-8 locale, which this computer does not have, so the terminal uses SSH.",
+        "mosh needs a UTF-8 locale, which this computer does not have.",
     ),
     row(
         "terminal.mosh.no-answer",
         Family::Whole,
-        "mosh does not get through to this computer, so the terminal uses SSH. Its UDP ports 60000 to 61000 may be closed.",
+        "mosh does not get through to this computer. Its UDP ports 60000 to 61000 may be closed.",
     ),
     row(
         "terminal.mosh.failed",
         Family::Whole,
-        "mosh did not start on this computer, so the terminal uses SSH.",
+        "mosh did not start on this computer.",
+    ),
+    row(
+        "terminal.tmux.missing",
+        Family::Whole,
+        "This computer has no tmux, so what runs here ends with the connection.",
+    ),
+    row(
+        "terminal.tmux.no-utf8",
+        Family::Whole,
+        "tmux needs a UTF-8 locale, which this computer does not have, so what runs here ends with the connection.",
+    ),
+    row(
+        "terminal.tmux.other-version",
+        Family::Whole,
+        "tmux on this computer was updated while its sessions run, and does not let Ferry in. The command tmux attach may still reach them.",
+    ),
+    row(
+        "terminal.tmux.failed",
+        Family::Whole,
+        "tmux does not work on this computer, so what runs here ends with the connection.",
+    ),
+    row(
+        "terminal.tmux.was-gone",
+        Family::Whole,
+        "The session that was here has ended. This is a new one.",
+    ),
+    row(
+        "terminal.tmux.folder-gone",
+        Family::Whole,
+        "The folder is not there any more, so this session began in the home folder.",
+    ),
+    row(
+        "terminal.typed-lost",
+        Family::Whole,
+        "What you typed while the connection was down was not sent.",
+    ),
+    row(
+        "terminal.tmux.gone",
+        Family::Whole,
+        "This tmux session has ended.",
+    ),
+    row(
+        "terminal.tmux.not-used",
+        Family::Whole,
+        "This terminal does not use tmux.",
     ),
 ];
 

@@ -28,8 +28,31 @@ mod mosh;
 #[cfg(feature = "ssh")]
 mod plain;
 pub(crate) mod terminal;
+#[cfg(feature = "ssh")]
+mod tmux;
 
-pub use terminal::{TerminalSession, TerminalSize, TerminalState, TerminalSupport};
+pub use terminal::{
+    TerminalDetails, TerminalSession, TerminalSize, TerminalStart, TerminalState, TerminalSupport,
+    TerminalTmux, TerminalTmuxSession, TerminalWay,
+};
+
+/// What carries the terminals of a connection (SPEC §8.12). What does not
+/// work leads to the next way: mosh, tmux, SSH alone.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, uniffi::Enum,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SshTerminal {
+    /// The first that works: mosh, tmux, SSH alone.
+    #[default]
+    Automatic,
+    /// mosh, and the next that works without it.
+    Mosh,
+    /// tmux over SSH, and SSH alone without it.
+    Tmux,
+    /// SSH alone: every terminal a new shell.
+    Plain,
+}
 
 /// How a connection to a computer over SSH signs in.
 #[derive(
@@ -95,10 +118,9 @@ pub struct SshSettings {
     #[serde(default)]
     #[uniffi(default = None)]
     pub folder: Option<String>,
-    /// Whether a terminal uses mosh where the computer has it.
+    /// What carries a terminal.
     #[serde(default)]
-    #[uniffi(default = false)]
-    pub mosh: bool,
+    pub terminal: SshTerminal,
 }
 
 /// The key a computer shows to prove which one it is.
@@ -318,7 +340,7 @@ impl Core {
 
     /// Opens a terminal on this connection's computer, starting in `folder`:
     /// a path of the connection, as Browse has it. `None` is where paths
-    /// begin.
+    /// begin. `start` says which session it shows where tmux carries it.
     ///
     /// Comes back at once, with the session
     /// [`Connecting`](TerminalState::Connecting), so that the screen can say
@@ -333,6 +355,7 @@ impl Core {
         &self,
         connection_id: i64,
         folder: Option<String>,
+        start: TerminalStart,
         size: TerminalSize,
     ) -> Result<Arc<TerminalSession>, FerryError> {
         let shared = Arc::clone(&self.shared);
@@ -340,7 +363,7 @@ impl Core {
             shared.ensure_running()?;
             shared.ssh_settings_of(connection_id)?;
             let folder = crate::convert::rel_path(folder.as_deref().unwrap_or_default())?;
-            shared.open_terminal(connection_id, folder, size)
+            shared.open_terminal(connection_id, folder, start, size)
         })
         .await
     }
@@ -353,7 +376,12 @@ impl crate::core::Shared {
             let server = self.ssh_server_of(connection_id).await?;
             let shell = server.has_shell().await?;
             let mosh = shell && server.has_mosh().await?;
-            Ok(TerminalSupport { shell, mosh })
+            let tmux = shell
+                && matches!(
+                    server.tmux(None).await?,
+                    ferry_store::backend::ssh::TmuxFound::Here(_)
+                );
+            Ok(TerminalSupport { shell, mosh, tmux })
         };
         asked
             .await
@@ -364,11 +392,12 @@ impl crate::core::Shared {
         self: Arc<Self>,
         connection_id: i64,
         folder: ferry_store::RelPath,
+        start: TerminalStart,
         size: TerminalSize,
     ) -> Result<Arc<TerminalSession>, FerryError> {
         let (session, line) = terminal::pair(size, &self.root);
         self.terminals.keep(&session);
-        let carried = carry::carry(Arc::clone(&self), connection_id, folder, line);
+        let carried = carry::carry(Arc::clone(&self), connection_id, folder, start, line);
         self.tasks.spawn_on(carried, runtime::handle()?.handle());
         Ok(session)
     }
@@ -384,6 +413,7 @@ impl crate::core::Shared {
         self: Arc<Self>,
         _connection: i64,
         _folder: ferry_store::RelPath,
+        _start: TerminalStart,
         _size: TerminalSize,
     ) -> Result<Arc<TerminalSession>, FerryError> {
         Err(crate::backends::not_built(WHAT))
@@ -405,6 +435,8 @@ impl crate::core::Shared {
 }
 
 #[cfg(all(test, feature = "ssh"))]
+mod lasting;
+#[cfg(all(test, feature = "ssh"))]
 mod live;
 
 #[cfg(test)]
@@ -418,7 +450,10 @@ mod tests {
         assert_eq!(ssh.port, 22);
         assert_eq!(ssh.sign_in, SshSignIn::Password);
         assert_eq!((ssh.host_key.as_ref(), ssh.folder.as_ref()), (None, None));
-        assert!(!ssh.mosh);
+        assert_eq!(ssh.terminal, SshTerminal::Automatic);
+        // As builds up to 0.13.0 wrote it: a switch for mosh, off.
+        let old = r#"{"host":"pi.local","user":"ann","mosh":false}"#;
+        assert_eq!(serde_json::from_str::<SshSettings>(old).unwrap(), ssh);
         let text = serde_json::to_string(&ssh).unwrap();
         assert_eq!(serde_json::from_str::<SshSettings>(&text).unwrap(), ssh);
         assert_eq!(ConnectionSettings::Ssh { ssh }.kind(), ConnectionKind::Ssh);
