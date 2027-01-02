@@ -1573,7 +1573,7 @@ An export is one JSON file with a format number. It holds accounts, connections,
 | Connections | Everything except secrets | Each asks for its password or sign-in on first use, unless secrets were included |
 | Remote locations | In full | Ready |
 | Accounts | Name, login and what they were allowed | Each asks for its sign-in, unless secrets were included |
-| Device folders | A name and a note of where the folder was | Each must be picked again; paths do not carry between devices. Until then nothing opens it, and its syncs wait and say so (`folder_not_picked`) |
+| Device folders | A name and a note of where the folder was | Each must be picked again; paths do not carry between devices. Until then nothing opens it, and its syncs wait and say so (`folder_not_picked`). **Ferry's own folder is the one that is here**, whatever its path, and the folders in it that syncs use are made |
 | Vaults | Name, the location of the encrypted files, when it locks. Its password only if Ferry keeps it and secrets are included | Locked. Without the password it is no longer kept, and the person types it |
 | Syncs | In full, without what they learned from their runs | Switched off. The first run is a first run, and deletes nothing (§7) |
 | Favorites | In full | Ready |
@@ -1590,7 +1590,7 @@ A passphrase is offered, and on to begin with. With one the whole file is encryp
 **Importing is two steps.** First a look, which changes nothing: every item, whether it is new or here already, what it needs, what it will ask for, and which folders must be picked. Then the chosen items come in, with what they need.
 
 - **What is here stays as it is.** An item that is here already is used and not doubled. A new item whose name is taken is called "NAS (2)", and the look says so beforehand.
-- **Here already** means: the same kind of account with the same login; a connection that reaches the same place as the same person (§6.19); a location with the same path on the same connection or vault; a device folder that came from the same location of the same installation; a vault in the same location; a sync with the same first folder and the same other folders; a web share or favorite of the same path; a repository with the same address.
+- **Here already** means: the same kind of account with the same login; a connection that reaches the same place as the same person (§6.19); a location with the same path on the same connection or vault; a device folder that came from the same location of the same installation, and Ferry's own folder, which every installation has; a vault in the same location; a sync with the same first folder and the same other folders; a web share or favorite of the same path; a repository with the same address.
 - **All or nothing.** The database takes everything in one transaction. Secrets are stored before it, and removed when anything fails; after a crash, at the next start.
 - **An item that makes no sense** (a server without an address, a schedule that cannot be) is marked with the reason and cannot be chosen. The others can.
 - **Picking a device folder** is refused when a sync would then have one of its folders inside the other (§6.12).
@@ -1609,6 +1609,20 @@ The app writes the same file into a folder the person chose (ROADMAP §4.8). Wha
 - **The name:** `ferry-backup-anns-iphone-3fa9c1-20270101-091500.json`, with `.age` behind it when it is encrypted: the device's name, six digits that tell two devices with one name apart, and the local date and time.
 - **The last five stay.** Only after the new copy is in its place are older ones removed, only those of this device, and never the last one. Two devices can share a folder.
 - **The passphrase** for these copies is kept with the other secrets. It is never in an export and never shown again.
+
+### 13.3 The screens
+
+**As built on iPhone and iPad.** Settings › Backup has all of it on one screen.
+
+- **Where.** iCloud Drive (`Backups` in Ferry's own folder there, no picking), a folder from the system's picker, or a folder of a location of Ferry's that is no vault. Choosing one switches the copies on, and when nothing more is needed the first is made at once. Stop Backing Up leaves the copies that exist. The place is kept on the device and is not in the export: another device cannot use this one's leave to open a folder. The two switches are settings (§18) and travel.
+- **The passphrase** is typed twice, in place. Back Up Now keeps it and makes the copy, one tap for both. With passwords in and no passphrase there is one line and no question.
+- **By itself:** each time Ferry comes forward and is unlocked, and at the end of each background wake. Not in the background for a folder that is open to Ferry only while it is on the screen (§19.6). After a copy that failed Ferry rests an hour before it tries by itself. It says nothing either way: when the last one was made, and why one failed, are on this screen.
+- **Into the folder:** copied beside under a hidden name, then moved into place. Older copies go only when the new one has been seen there.
+- **Share a Copy** writes one among the temporary files for the share sheet and removes it when the sheet closes. It does not count as a backup.
+- **Restore from a Backup** is on Welcome's first screen, in Settings › Backup, in the menu of a backup in Browse (the way for one on a server), and for a file ending in `.age` opened in Ferry. A plain `.json` is not claimed: Ferry would be offered for every JSON file. The file picker comes up at once. What is new is chosen; choosing an item takes what it needs with it, and taking one out takes out what needs it. Settings are one line for those not set here, and one, not chosen, for those set to something else.
+- **The passphrase that opened the file** is kept for this device's own copies when none is kept yet, and the screen says so.
+- **Left to Do** lists, each with its button: folders to choose, passwords and sign-ins to give, repositories to clone, syncs to turn on. It is worked out from what is there, so what is done anywhere else goes from it too. It stays in Settings › Backup until it is empty; anything but a folder can be removed from it. Folders inside Ferry's own storage, on the device or in iCloud Drive, are found again without asking.
+- **A sync whose folder was not chosen** says so on its row and its screen, off or on, with Choose Folder in the place of Sync Now.
 
 ---
 
@@ -2197,6 +2211,7 @@ Every setting lives in the core's database and travels in a configuration export
 | Reading | The paper of PDFs: White, Sepia, Gray, Black, Automatic (`reading.paper`: `white`, `sepia`, `gray`, `black`, `auto`), chosen in the reader | White |
 | Reading | Tap the Edges to Turn (`reading.tap_edges`); Text Size of Show as Text in percent (`reading.text_size`, 60 to 300); the speed of Scroll by Itself, in thousandths of the pane's height a second (`reading.scroll_speed`, 5 to 200); the speed of Read Aloud in percent (`reading.speech_rate`, 50 to 200). All chosen in the reader | On; 100; 30; 100 |
 | Files and transfers | Continue Reading (`reading.continue`), under Keep recents and only with it | On |
+| Backup | Include Passwords (`app.backup.passwords`); Protect with a Passphrase (`app.backup.protect`) (§13.3). The folder is kept on the device alone | On; on |
 | Terminal | Text size; Show Keys. Both chosen in the terminal, and kept on the device alone: they are not in a configuration export | The system's; on |
 | Thumbnails | Remote thumbnails | On Wi-Fi only |
 | Thumbnails | Cache size | 500 MB |
@@ -2245,7 +2260,7 @@ Platform requirements in this section were checked against Apple's documentation
 | Background modes: fetch and processing; the permitted task identifiers | Scheduled sync |
 | Background mode: audio | Read Aloud only (§22.10): it goes on with the screen locked. Ferry's own player pauses when Ferry is left, but for a film in picture in picture (§22.1). Nothing ever plays silence to stay alive |
 | File sharing enabled, and open documents in place | Ferry's folders appear in the Files app |
-| Document types: any file and folder | Ferry appears under Open In. Today one type only, a property list, as an alternate handler: the file Google offers for a client ID (§8.5) |
+| Document types: any file and folder | Ferry appears under Open In. Today two types, each as an alternate handler: a property list, the file Google offers for a client ID (§8.5), and a file ending in `.age`, a backup with a passphrase (§13.3) |
 | An exported type for Ferry's configuration file | Opening an export imports it |
 | A link scheme, `ferry` | Links into the app |
 | The export-compliance key | §19.7 |
@@ -2268,7 +2283,9 @@ Push notifications are not needed.
 
 **Added on 2026-12-27**, with the Google Drive wizard (§8.5): `NSCameraUsageDescription`, asked for when Scan a QR Code is pressed and not before; and `CFBundleDocumentTypes` with the single type `com.apple.property-list`, role Viewer, rank Alternate. A property list opened in Ferry is read for a client ID and for nothing else; one that holds none is said to hold none. No new link scheme (the `ferry` scheme gained a host, §21.3) and still no `LSApplicationQueriesSchemes`: the wizard opens Google's pages in the system browser without asking what is installed.
 
-**Not declared yet**, because a usage description for something the app cannot yet do is a reason for review to reject it: document types for any file and folder, and the exported type for the configuration file.
+**Added on 2027-01-02**, with the backup (§13.3): the imported type `com.roadwaffle.ferry.age-file`, for the extension `age`, and a second document type for it, role Viewer, rank Alternate.
+
+**Not declared yet**, because a usage description for something the app cannot yet do is a reason for review to reject it: document types for any file and folder.
 
 ### 19.3 Reading the Wi-Fi name
 
@@ -2380,7 +2397,7 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 | The location when-in-use description is present, no always-location description is, and the app's entitlements name Access Wi-Fi Information | §19.3. Asking for location without the description ends the app |
 | `NSSupportsLiveActivities` is `YES`; the link scheme `ferry` is declared; `Metadata.appintents` is in the bundle | The Live Activity, its tap, and Ferry's actions in Shortcuts |
 | No push entitlement or mode, and no `LSApplicationQueriesSchemes` | §19.2: deliberately not declared |
-| The camera description is present; the document types are the property list alone, as an alternate handler; the binary answers `ferry://google-client`; nothing in the binary has the shape of a Google client ID | §8.5. Scanning without the description ends the app; a document type Ferry cannot open is a reason for review to refuse it; and a client ID is never part of the app (D-10) |
+| The camera description is present; the document types are the property list and the `.age` file alone, each as an alternate handler; the binary answers `ferry://google-client`; nothing in the binary has the shape of a Google client ID | §8.5. Scanning without the description ends the app; a document type Ferry cannot open is a reason for review to refuse it; and a client ID is never part of the app (D-10) |
 | The widget extension is in the bundle as `PlugIns/FerryWidgets.appex`, with the bundle identifier `com.roadwaffle.ferry.widgets`, the app's version and build, the WidgetKit extension point, the export-compliance answer and a privacy manifest that covers what its binary imports; it does not link the core; its entitlements name the app group and no push | The same reasons as the share extension's |
 | `NSUbiquitousContainers` names Ferry's iCloud container | Without it Ferry's folder does not show in the Files app or in iCloud Drive |
 | `Acknowledgements.txt`, the notices of the editor's Swift packages, is in the bundle | Their licences require the notice wherever the binary goes |
@@ -2660,7 +2677,7 @@ Sora Editor's licence obliges Ferry to let users replace that library. On Androi
 
 Welcome is three steps, and nothing else is asked at launch:
 
-1. One screen that says what Ferry does and asks for a device name.
+1. One screen that says what Ferry does and asks for a device name. Restore from a Backup (§13.3) is there too, and ends Welcome when something was brought back.
 2. Where your files are. Ferry's own folder is already a location (§8.1) and the step says so: where the Files app shows it, and that it is the one place on this device Ferry can sync with the app closed. It is called *Your files*. First come **Use All of iCloud Drive** and **Use All of On My iPhone** (§8.1), one tap each and neither needed; then another folder, a server or account, or only Ferry's folder. Or skip.
 3. Done: what was added, and the way to it. (The offer to connect iCloud Drive is in step 2.)
 

@@ -41,6 +41,13 @@ struct LocationDetailView: View {
     private func content(_ record: LocationRecord) -> some View {
         let connection = setup.connection(record.connectionId)
         return Form {
+            if record.waitsToBePicked {
+                Section {
+                    Text("This folder came from a backup and was not chosen on this device yet.")
+                        .font(.subheadline)
+                    ChooseFolderButton(locationId: record.id, identifier: "location.detail.choose")
+                }
+            }
             if setup.lostFolders.contains(record.id) {
                 Section {
                     ProblemRow(

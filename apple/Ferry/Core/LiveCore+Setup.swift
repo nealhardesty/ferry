@@ -166,10 +166,4 @@ extension LiveCore {
     func startReport() async throws -> StartReport {
         try running().startReport()
     }
-
-    // MARK: Seams: not exported by the core yet (ARCHITECTURE §9.7)
-
-    func exportConfiguration(passphrase: String?) async throws -> URL {
-        throw NotBuilt.error("configuration.export")
-    }
 }

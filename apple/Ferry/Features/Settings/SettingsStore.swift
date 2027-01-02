@@ -76,7 +76,9 @@ final class SettingsStore {
     private var changed: Set<String> = []
 
     /// The settings under `app.` that a screen shows.
-    private static let ownKeys = [PlaceVisibility.showAllKey]
+    private static let ownKeys = [
+        PlaceVisibility.showAllKey, SettingKey.backupPasswords.name, SettingKey.backupProtect.name,
+    ]
 
     /// Whether the core has answered at least once.
     private(set) var loaded = false

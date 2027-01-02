@@ -15,13 +15,23 @@ struct SetupServices: Sendable {
     var asking: any FolderAsking = SystemFolderAsking()
     /// Where the Ferry PIN is kept and checked (SPEC §14.3).
     var pin: any PinVerifier = StoredPinVerifier.keychain()
+    /// Opening the picked folder the backups go into (SPEC §13).
+    var access: PickedAccess = .system
 
     /// The real ones.
     static func live() -> SetupServices {
-        SetupServices(
+        var services = SetupServices(
             authenticator: SystemAuthenticator(), web: SystemWebSignIn(),
             discovery: BonjourDiscovery(), folders: SystemDeviceFolders(), clientIDs: KeychainClientIDStore(),
             defaults: .standard)
+        #if DEBUG
+            // Folders that no picker gave need no leave to be opened.
+            if ScriptedPicks.isOn {
+                services.folders = PreviewDeviceFolders()
+                services.access = .preview
+            }
+        #endif
+        return services
     }
 
     #if DEBUG
@@ -37,7 +47,7 @@ struct SetupServices: Sendable {
                 authenticator: authenticator, web: web,
                 discovery: PreviewDiscovery(), folders: folders, clientIDs: PreviewClientIDStore(),
                 defaults: .volatile(), icloud: icloud, asking: asking,
-                pin: StoredPinVerifier(vault: MemoryPinVault(), cost: .test))
+                pin: StoredPinVerifier(vault: MemoryPinVault(), cost: .test), access: .preview)
         }
     #endif
 }
@@ -77,6 +87,16 @@ struct SetupDefaults: @unchecked Sendable {
     var driveWizardRoute: String? {
         get { store.string(forKey: "FerryDriveWizardRoute") }
         nonmutating set { store.set(newValue, forKey: "FerryDriveWizardRoute") }
+    }
+
+    /// A value of several parts, as JSON: small things of this device that
+    /// have a type of their own.
+    func decoded<Value: Decodable>(_ key: String) -> Value? {
+        store.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+
+    func encode<Value: Encodable>(_ value: Value?, _ key: String) {
+        store.set(value.flatMap { try? JSONEncoder().encode($0) }, forKey: key)
     }
 
     var driveWizardDone: [String] {

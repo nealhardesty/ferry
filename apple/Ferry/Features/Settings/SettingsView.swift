@@ -19,6 +19,8 @@ enum SettingsRoute: Hashable, Sendable {
     case backgroundRuns
     case quickSync
     case git
+    case backup
+    case restoreLeft
 }
 
 /// The screen a route names.
@@ -32,6 +34,8 @@ struct SettingsRouteView: View {
         case .diagnostics: DiagnosticsView()
         case .places: PlacesView()
         case .git: GitSettingsView()
+        case .backup: BackupView(session: setup)
+        case .restoreLeft: RestoreLeftView()
         case .quickSync: QuickSyncSettingsView()
         case .vaults: VaultsView()
         case .vault(let id): VaultDetailView(session: setup, vaultId: id)
@@ -112,6 +116,16 @@ struct SettingsView: View {
                         row("Notifications", "bell.badge", .pink)
                     }
                     .accessibilityIdentifier("settings.notifications")
+                }
+
+                Section {
+                    NavigationLink(value: SettingsRoute.backup) {
+                        row(
+                            "Backup", "externaldrive.badge.timemachine", .indigo,
+                            detail: setup.restoreTasks.isEmpty
+                                ? nil : Text("\(setup.restoreTasks.count) left to do"))
+                    }
+                    .accessibilityIdentifier("settings.backup")
                 }
 
                 Section {

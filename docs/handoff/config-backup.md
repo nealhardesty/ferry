@@ -1,7 +1,7 @@
 # The configuration backup: the core's half
 
 Branch `config-backup`, 2027-01-01. What it does is SPEC §13; how it is built, ARCHITECTURE §9.2
-"Backups" and §9.7. Nothing of it is on a screen yet.
+"Backups" and §9.7. The iPhone and iPad screens: [ios-backup.md](ios-backup.md).
 
 ## The calls, in order
 
@@ -55,6 +55,10 @@ There is no service in the core that does this by itself. Which folder, whether 
 it is on at all are the app's to keep, as `app.…` settings; they travel in the backup, so read
 them as a proposal after a restore.
 
+**Ferry's own folder** (`was` is `Ferry`) is `Here` when the app has added it as a location without a bookmark:
+nothing to pick, and the folders in it that syncs use are made by `restore`. So add it before the look. A folder
+below it that is a location of its own has `was` = `Ferry/<path>`: the app can pick it by itself.
+
 ## Error codes
 
 | Code | Kind | Means |
@@ -107,7 +111,7 @@ says that it was skipped. The command line: `ferry config export`, `ferry config
 
 ## Unfinished
 
-- No screen, no folder, no schedule, on any app. Swift and Kotlin bindings were not generated on this branch.
+- No screen on Android. The Kotlin bindings were not generated on this branch.
 - The QR hand-over of SPEC §13.1.
 - A folder inside a share of a connection to all shares is not probed when it is restored (the server may
   not be reachable then); it counts as able to do what the connection's kind declares until it is probed.

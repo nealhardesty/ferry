@@ -24,6 +24,8 @@
         let background = PreviewBackground()
         /// Repositories and the sample GitHub (PreviewGit.swift).
         let git = PreviewGit()
+        /// The backup, and the one sample file there is (PreviewBackup.swift).
+        let backup = PreviewBackup()
         private var hub: EventHub { world.hub }
 
         init(
@@ -109,7 +111,12 @@
         // MARK: Browse
 
         func browse(request: BrowseRequest) async throws -> BrowsePage {
-            try await files.browse(request)
+            if setup.read({ state in
+                state.locations.contains { $0.id == request.locationId && $0.waitsToBePicked }
+            }) {
+                throw PreviewSetup.error(.unreachable, BackupCode.notPicked)
+            }
+            return try await files.browse(request)
         }
     }
 
