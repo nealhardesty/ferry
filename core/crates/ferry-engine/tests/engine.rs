@@ -1378,6 +1378,85 @@ async fn spec_16_3_a_condition_known_beforehand_is_named_before_any_store_is_ope
     assert_eq!(standing.next_fire, Some(report.run.started_at + 3_600_000));
 }
 
+/// SPEC §5.7, §7: a run that left files over, or was cut off, is made again
+/// by itself. It is a run like any other: a conflict stays a conflict, the
+/// guards hold, and what no run can mend is not tried for ever.
+#[tokio::test]
+async fn spec_5_7_a_run_made_again_by_itself_takes_nothing_from_anybody() {
+    use ferry_engine::Clock as _;
+    use ferry_engine::trigger::Happening;
+    const MINUTE: i64 = 60_000;
+    let w = World::new(SyncMode::TwoWay);
+    for n in 0..20 {
+        put(&w.hub, &format!("{n}.txt"), "the same");
+    }
+    put(&w.hub, "held.txt", "first");
+    w.first_run().await;
+    let mut spec = ferry_db::SyncSpec::new("Test", w.hub_location, SyncMode::TwoWay);
+    spec.triggers = serde_json::json!([{ "on_change": { "delay_secs": 0 } }]);
+    w.db.update_sync(w.sync, &spec, 1).unwrap();
+    let standing = || w.engine.standing(w.sync, Happening::Tick, None, 0).unwrap();
+    assert_eq!(standing().next_by_itself(), None);
+
+    // A program holds the file.
+    let held = || Fault::fail(StoreError::permission("held")).on(Op::Read);
+    put(&w.hub, "held.txt", "edited here");
+    w.hub.inject(held().at(&p("held.txt")));
+    let report = w.run().await;
+    assert_eq!(report.run.result, Some(RunResult::DoneWithIssues));
+    assert_eq!(report.run.counts.failed, 1);
+    let again = standing().left_over_at.expect("a time");
+    assert_eq!(again, report.run.ended_at.unwrap() + 5 * MINUTE);
+
+    // Before the time comes, somebody edits the other copy too.
+    put(w.target(), "held.txt", "edited there as well");
+    w.hub.clear_faults();
+    w.set_clock(again);
+    assert_eq!(standing().due, Some(ferry_db::RunTrigger::OnChange));
+    let report = w.run().await;
+    assert_eq!(report.run.counts.failed, 0, "{report:?}");
+    for store in [&w.hub, w.target()] {
+        let all: Vec<_> = user_files(store).into_values().collect();
+        for kept in ["edited here", "edited there as well"] {
+            assert!(all.iter().any(|content| content == kept), "{kept}");
+        }
+    }
+    // A conflict is no failure: nobody runs it again for that.
+    assert_eq!(report.run.result, Some(RunResult::DoneWithIssues));
+    assert_eq!(standing().next_by_itself(), None);
+
+    // A name or a size that the other side cannot hold stays that way.
+    let cannot = Fault::fail(StoreError::unsupported("too large")).on(Op::Write);
+    w.target().inject(cannot);
+    put(&w.hub, "huge.bin", "huge");
+    let report = w.run().await;
+    assert_eq!(report.run.counts.failed, 1);
+    assert_eq!(standing().next_by_itself(), None);
+    w.target().clear_faults();
+
+    // The process dies under a run, and by the time the run is made again
+    // one side has lost more than half of its files.
+    let now = w.clock.now() + MINUTE;
+    w.db.start_run(w.sync, ferry_db::RunTrigger::OnChange, now)
+        .unwrap();
+    w.db.close_interrupted_runs(now).unwrap();
+    for n in 0..12 {
+        w.target().remove(&p(&format!("{n}.txt")));
+    }
+    w.set_clock(now + 5 * MINUTE);
+    assert_eq!(standing().due, Some(ferry_db::RunTrigger::OnChange));
+    let before = user_files(&w.hub);
+    let report = w.run().await;
+    assert_eq!(report.run.result, Some(RunResult::StoppedByGuard));
+    assert_eq!(user_files(&w.hub), before);
+    w.set_clock(now + 48 * 60 * MINUTE);
+    assert_eq!(
+        standing().next_look(w.clock.now()),
+        None,
+        "a person is asked"
+    );
+}
+
 /// What the user does to a sync between runs deletes on the strength of
 /// a listing too. Through a vault that skips what it cannot read each of
 /// them is refused, with the code a waiting pair has, whichever side the

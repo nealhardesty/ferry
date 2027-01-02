@@ -671,14 +671,19 @@ impl Engine {
         let triggers = Triggers::from_json(&sync.triggers).unwrap_or_default();
         // Enough to count a long row of waits; the delay stops growing
         // after five.
-        let history: Vec<Attempt> = self
+        let runs = self
             .inner
             .db
             .runs(sync.id, PageRequest::first(STANDING_HISTORY))?
-            .items
-            .iter()
-            .map(Attempt::from)
-            .collect();
+            .items;
+        let mut history: Vec<Attempt> = runs.iter().map(Attempt::from).collect();
+        if let (Some(newest), Some(run)) = (history.first_mut(), runs.first())
+            && newest.left_over
+        {
+            // What the store cannot do it cannot do the next time either.
+            let for_good = [ErrorKind::Unsupported.code(), ErrorKind::Cancelled.code()];
+            newest.left_over = self.inner.db.has_failed_item(run.id, &for_good)?;
+        }
         Ok(standing(
             &triggers,
             &history,

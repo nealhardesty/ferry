@@ -1022,6 +1022,27 @@ impl Db {
         })
     }
 
+    /// Whether an item of a run failed for another reason than these codes.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn has_failed_item(&self, run: RunId, but_for: &[&str]) -> Result<bool> {
+        self.read(|c| {
+            let mut found = c.prepare_cached(
+                "SELECT DISTINCT error_code FROM run_item WHERE run_id = ?1 AND state = 'failed'",
+            )?;
+            let mut codes = found.query([run])?;
+            while let Some(row) = codes.next()? {
+                let code: Option<String> = row.get(0)?;
+                if code.is_none_or(|code| !but_for.contains(&code.as_str())) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+    }
+
     /// How far a run has got.
     ///
     /// The live display is driven by events (ARCHITECTURE §5.2); this is

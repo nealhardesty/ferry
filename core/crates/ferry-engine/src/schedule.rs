@@ -23,6 +23,12 @@
 //!   settled nothing the next attempt waits [`retry_delay`]: not at all
 //!   when the reason can be seen beforehand or the time simply ran out,
 //!   five minutes doubling to an hour when a side did not answer.
+//! * **Files left over are tried again, and never soon for ever.** A run
+//!   that ended with items that failed has settled what it was asked for,
+//!   so nothing is owed; but a file that somebody had open will not say
+//!   that it is free. The on-change trigger looks again after
+//!   [`left_over_delay`]: five minutes, doubling to four hours. A sync
+//!   with a schedule alone has its next time for that.
 //! * **Overdue** is a scheduled run still owed [`overdue_margin`] after
 //!   its time: a quarter of the schedule's period, at least an hour and
 //!   at most six. A nightly run missed at 02:00 is overdue at 08:00.
@@ -52,6 +58,10 @@ pub struct Attempt {
     pub detail: Option<String>,
     /// The error code, when it failed.
     pub code: Option<String>,
+    /// It got to its end, and items of it failed in a way that another try
+    /// may mend. A conflict, a file left out by a rule and a name the other
+    /// side cannot hold are no such items.
+    pub left_over: bool,
 }
 
 impl From<&Run> for Attempt {
@@ -63,6 +73,7 @@ impl From<&Run> for Attempt {
             result: run.result,
             detail: run.detail.clone(),
             code: run.error_code.clone(),
+            left_over: run.result == Some(RunResult::DoneWithIssues) && run.counts.failed > 0,
         }
     }
 }
@@ -113,6 +124,16 @@ pub fn retry_delay(reason: &str, in_a_row: u32) -> i64 {
     }
 }
 
+/// How long after a run that left files over the next one looks at them,
+/// by how many such runs there have been in a row: 5, 10, 20, 40, 80 and
+/// 160 minutes, then every four hours. Each is a comparison of everything,
+/// and a file that cannot be read stays that way until a person acts.
+#[must_use]
+pub fn left_over_delay(in_a_row: u32) -> i64 {
+    let doublings = in_a_row.saturating_sub(1).min(6);
+    ((5 * MINUTE) << doublings).min(4 * HOUR)
+}
+
 /// How long after its time a scheduled run may still be owed before the
 /// sync is overdue: a quarter of the gap to the schedule's next firing,
 /// at least an hour and at most six.
@@ -146,6 +167,9 @@ pub struct Standing {
     pub retry_at: Option<i64>,
     /// The schedule's next firing after now. `None` without a schedule.
     pub next_fire: Option<i64>,
+    /// When files that the last run left over are looked at again. Nothing
+    /// is owed until then.
+    pub left_over_at: Option<i64>,
     /// How many runs in a row settled nothing.
     pub unsettled: u32,
     /// Why the newest of them did not, as the run's detail.
@@ -169,8 +193,15 @@ impl Standing {
         }
         match (self.owed.is_some(), self.retry_at, self.next_fire) {
             (true, Some(retry), _) => Some(retry.max(now)),
-            (_, _, next) => next,
+            _ => self.next_by_itself(),
         }
+    }
+
+    /// The next time at which something will be owed, as far as is known:
+    /// the schedule's, or another look at the files left over.
+    #[must_use]
+    pub fn next_by_itself(&self) -> Option<i64> {
+        self.next_fire.into_iter().chain(self.left_over_at).min()
     }
 }
 
@@ -310,6 +341,23 @@ pub fn standing(
         out.owed = Some(RunTrigger::OnChange);
         out.owed_since = Some(first.started);
     }
+
+    // Files that a run left over, when nothing else asks for a run.
+    if out.owed.is_none()
+        && triggers.0.iter().any(on_change)
+        && let Some(newest) = history.first().filter(|run| run.left_over)
+    {
+        let row = history.iter().filter(|run| run.settles());
+        let row = row.take_while(|run| run.left_over).count();
+        let delay = left_over_delay(u32::try_from(row).unwrap_or(u32::MAX));
+        let at = newest.ended.unwrap_or(newest.started).saturating_add(delay);
+        if at <= now {
+            out.owed = Some(RunTrigger::OnChange);
+            out.owed_since = Some(at);
+        } else {
+            out.left_over_at = Some(at);
+        }
+    }
     if out.owed.is_none()
         && let Some(at) = change
     {
@@ -399,6 +447,7 @@ mod tests {
             result: Some(result),
             detail: detail.map(str::to_owned),
             code: (result == RunResult::Failed).then(|| detail.unwrap_or("x").to_owned()),
+            left_over: false,
         }
     }
 
@@ -650,6 +699,68 @@ mod tests {
         let by_hand = Triggers(vec![Trigger::Manual, Trigger::OnOpen]);
         let died = std::slice::from_ref(&died);
         assert_eq!(at(&by_hand, died, T0 + HOUR).owed, None);
+    }
+
+    #[test]
+    fn files_left_over_are_looked_at_again_ever_more_rarely() {
+        let on_change = Triggers(vec![Trigger::OnChange { delay_secs: 5 }]);
+        let left = |started: i64| Attempt {
+            left_over: true,
+            ..ran(started, RunResult::DoneWithIssues, None)
+        };
+        let mut history = Vec::new();
+        let mut now = T0;
+        let mut waits = Vec::new();
+        for _ in 0..9 {
+            let newest = left(now);
+            let ended = newest.ended.unwrap();
+            history.insert(0, newest);
+            let after = standing(&on_change, &history, Happening::Tick, None, ended, 0);
+            assert_eq!((after.owed, after.due, after.retry_at), (None, None, None));
+            let again = after.left_over_at.unwrap();
+            assert_eq!(after.next_look(ended), Some(again));
+            let then = standing(&on_change, &history, Happening::Tick, None, again, 0);
+            assert_eq!(then.due, Some(RunTrigger::OnChange));
+            waits.push((again - ended) / MINUTE);
+            now = again;
+        }
+        assert_eq!(waits, [5, 10, 20, 40, 80, 160, 240, 240, 240]);
+
+        // A change is not held up by it, and nor is a schedule.
+        let changed = Some(now + MINUTE);
+        let soon = now + 2 * MINUTE;
+        let seen = standing(&on_change, &history, Happening::Tick, changed, soon, 0);
+        assert_eq!(seen.due, Some(RunTrigger::OnChange));
+        let mut both = every(15);
+        both.0.extend(on_change.0.clone());
+        let thrice = [left(T0), left(T0 - HOUR), left(T0 - 2 * HOUR)];
+        let ended = thrice[0].ended.unwrap();
+        let timed = standing(&both, &thrice, Happening::Tick, None, ended, 0);
+        assert_eq!(timed.left_over_at, Some(ended + 20 * MINUTE));
+        assert!(timed.next_fire < timed.left_over_at);
+        assert_eq!(timed.next_look(ended), timed.next_fire);
+
+        // One good run ends the row, and so does a guard.
+        for result in [RunResult::Done, RunResult::StoppedByGuard] {
+            let mut ended = history.clone();
+            ended.insert(0, ran(now, result, None));
+            let after = standing(
+                &on_change,
+                &ended,
+                Happening::Tick,
+                None,
+                now + 99 * HOUR,
+                0,
+            );
+            assert_eq!((after.owed, after.left_over_at), (None, None));
+        }
+        // Problems that no run can mend, and syncs that are not for this.
+        let conflicts = [ran(T0, RunResult::DoneWithIssues, None)];
+        let after = standing(&on_change, &conflicts, Happening::Tick, None, soon, 0);
+        assert_eq!((after.owed, after.left_over_at), (None, None));
+        let by_hand = Triggers(vec![Trigger::Manual]);
+        let after = standing(&by_hand, &history, Happening::Tick, None, now + 9 * HOUR, 0);
+        assert_eq!((after.owed, after.left_over_at), (None, None));
     }
 
     #[test]

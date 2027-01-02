@@ -560,7 +560,7 @@ impl Shared {
             StandingState::Overdue
         } else if owed {
             StandingState::Due
-        } else if standing.next_fire.is_some() {
+        } else if standing.next_by_itself().is_some() {
             StandingState::Scheduled
         } else {
             StandingState::Idle
@@ -593,7 +593,7 @@ impl Shared {
             }),
             waiting_for,
             retry_at_ms: standing.retry_at.filter(|at| *at > now),
-            next_run_ms: standing.next_fire,
+            next_run_ms: standing.next_by_itself(),
             runs_in_background: sync.enabled && foreground_reason.is_none(),
             foreground_reason,
         }
