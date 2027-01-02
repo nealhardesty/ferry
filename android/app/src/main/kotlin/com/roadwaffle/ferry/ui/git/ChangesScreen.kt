@@ -106,8 +106,8 @@ internal fun List<FileChange>.discardPaths(): List<String> = flatMap { listOfNot
 private class DiscardAsk(
     val paths: List<String>,
     val preview: RepoDiscardPreview,
-    /** The one file it is about, which can be two paths. */
-    val name: String? = paths.singleOrNull(),
+    /** The files it is about, by their names now. One that was given another name is two paths. */
+    val files: List<String> = paths,
 )
 
 /** What changed since the last commit: to look at, stage, discard and commit (SPEC §11.1). */
@@ -132,7 +132,7 @@ fun ChangesScreen(
     val discard = { files: List<FileChange> ->
         val paths = files.discardPaths()
         // The core reads again what would go, so that the question says what is true now.
-        model.act { asks = DiscardAsk(paths, ferry.core.repoDiscardPreview(id, paths), files.singleOrNull()?.path) }
+        model.act { asks = DiscardAsk(paths, ferry.core.repoDiscardPreview(id, paths), files.map { it.path }) }
     }
     Scaffold(
         topBar = {
@@ -318,8 +318,8 @@ private fun DiscardDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val count = ask.paths.size
-    val one = ask.name
+    val count = ask.files.size
+    val one = ask.files.singleOrNull()
     val preview = ask.preview
     ConfirmDialog(
         title =
