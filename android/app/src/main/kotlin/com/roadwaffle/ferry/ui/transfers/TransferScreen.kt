@@ -65,13 +65,13 @@ fun TransferScreen(
     val report = remember(job.state, job.filesDone) { ferry.transfers.report(id) }
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(job.title(LocalContext.current), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { Text(job.title(LocalContext.current, places), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { BackButton(onBack) },
         )
     }) { padding ->
         LazyColumn(Modifier.padding(padding).testTag("transfer"), contentPadding = readable()) {
             item {
-                Facts(job, places)
+                Facts(job, places, report)
                 if (!job.isOver) Progress(job, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 Controls(ferry, job)
             }
@@ -84,6 +84,7 @@ fun TransferScreen(
 private fun Facts(
     job: TransferRecord,
     places: PlacesState,
+    report: TransferReport?,
 ) {
     val context = LocalContext.current
     Fact(R.string.transfer_status, stringResource(job.stateWords()))
@@ -91,12 +92,19 @@ private fun Facts(
         Fact(R.string.transfer_from, places.describe(from, parentPath(job.sourcePaths.firstOrNull().orEmpty())))
     }
     job.destLocationId?.let { Fact(R.string.transfer_into, places.describe(it, job.destPath.orEmpty())) }
-    Fact(
-        R.string.transfer_count,
-        job.filesTotal?.let { stringResource(R.string.sync_progress, job.filesDone.toLong(), it.toLong()) }
-            ?: job.filesDone.toString(),
-    )
-    if (job.bytesDone > 0uL) Fact(R.string.info_size, bytes(context, job.bytesDone))
+    job.arrived(report?.failureCount)?.let { done ->
+        Fact(
+            R.string.transfer_count,
+            job.filesTotal?.let { stringResource(R.string.sync_progress, done.toLong(), it.toLong()) }
+                ?: done.toString(),
+        )
+    }
+    // The bytes of what failed are counted too.
+    if (job.bytesDone > 0uL &&
+        job.state != TransferState.FAILED
+    ) {
+        Fact(R.string.info_size, bytes(context, job.bytesDone))
+    }
     job.finishedMs?.let { Fact(R.string.transfer_ended, ago(context, it)) }
 }
 

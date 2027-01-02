@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.TransfersState
 import com.roadwaffle.ferry.runtime.isActive
 import com.roadwaffle.ferry.runtime.isOver
@@ -129,7 +130,7 @@ private fun List(
         items(state.open, key = { it.id }) { job ->
             Column(Modifier.animateItem()) {
                 ListRow(
-                    title = job.title(context),
+                    title = job.title(context, places),
                     icon = job.icon(),
                     detail = job.detail(context, places),
                     onClick = { onOpen(job.id) },
@@ -144,7 +145,7 @@ private fun List(
             Removable(R.string.transfers_remove, onFolder = null, onRemove = { onRemove(job) }) { onMenu ->
                 Surface {
                     ListRow(
-                        title = job.title(context),
+                        title = job.title(context, places),
                         icon = job.icon(),
                         tint =
                             if (job.state == TransferState.FAILED) {
@@ -251,13 +252,18 @@ fun TransferStrip(
 ) {
     val state by ferry.transfers.state.collectAsStateWithLifecycle()
     val seen by ferry.transfers.seen.collectAsStateWithLifecycle()
+    val places by ferry.places.state.collectAsStateWithLifecycle()
     val showing by ferry.transfers.showing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val asks = state.active.firstOrNull { it.question != null }
     // The newest that works; for the moment after the last one, how that ended.
     val job = asks ?: state.active.firstOrNull { it.state == TransferState.RUNNING } ?: state.active.firstOrNull()
     val last = job ?: state.jobs.firstOrNull()?.takeIf { it.state == TransferState.DONE }
-    if (!showing || last == null) return FailedStrip(state.failedSince(seen), modifier, onOpen, ferry.transfers::see)
+    if (!showing ||
+        last == null
+    ) {
+        return FailedStrip(state.failedSince(seen), places, modifier, onOpen, ferry.transfers::see)
+    }
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).testTag("transfer-strip"),
@@ -265,7 +271,7 @@ fun TransferStrip(
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Symbol(last.icon())
-                val title = last.title(context)
+                val title = last.title(context, places)
                 Text(
                     if (asks == null) title else stringResource(R.string.transfers_waits, title),
                     Modifier.weight(1f),
@@ -293,6 +299,7 @@ fun TransferStrip(
 @Composable
 private fun FailedStrip(
     failed: List<TransferRecord>,
+    places: PlacesState,
     modifier: Modifier,
     onOpen: () -> Unit,
     onSeen: () -> Unit,
@@ -310,7 +317,7 @@ private fun FailedStrip(
         ) {
             Symbol(R.drawable.ic_error)
             Text(
-                failed.singleOrNull()?.ending(LocalContext.current)
+                failed.singleOrNull()?.ending(LocalContext.current, places)
                     ?: pluralStringResource(R.plurals.transfers_failed, failed.size, failed.size),
                 Modifier.weight(1f).padding(vertical = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,

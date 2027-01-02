@@ -33,15 +33,21 @@ private fun TransferKind.icon(): Int =
     }
 
 /** "Copying Photos: it could not be finished". */
-fun TransferRecord.ending(context: Context): String =
+fun TransferRecord.ending(
+    context: Context,
+    places: PlacesState,
+): String =
     when (state) {
-        TransferState.FAILED -> context.getString(R.string.spoken_transfer_failed, title(context))
-        TransferState.CANCELLED -> context.getString(R.string.spoken_transfer_stopped, title(context))
-        else -> title(context)
+        TransferState.FAILED -> context.getString(R.string.spoken_transfer_failed, title(context, places))
+        TransferState.CANCELLED -> context.getString(R.string.spoken_transfer_stopped, title(context, places))
+        else -> title(context, places)
     }
 
-/** "Copying Photos", "Deleted 3 items", "Uploading 2 items". */
-fun TransferRecord.title(context: Context): String {
+/** "Copying Photos", "Deleted 3 items", "Uploading 2 items". What comes from another app to this device is "Added". */
+fun TransferRecord.title(
+    context: Context,
+    places: PlacesState,
+): String {
     val one = sourcePaths.singleOrNull()?.let(::lastName)
     val what =
         when {
@@ -52,7 +58,12 @@ fun TransferRecord.title(context: Context): String {
 
             else -> context.resources.getQuantityString(R.plurals.items, sourcePaths.size, sourcePaths.size)
         }
-    val (now, done) = kind.words()
+    val (now, done) =
+        if (kind == TransferKind.UPLOAD && destLocationId?.let(places::isHere) == true) {
+            R.string.transfer_adding to R.string.transfer_added
+        } else {
+            kind.words()
+        }
     return context.getString(if (state == TransferState.DONE) done else now, what)
 }
 
@@ -106,6 +117,17 @@ internal fun TransferRecord.stateWords(): Int =
 
 /** Whether it can be gone on with: after a restart nobody knows any more what a job of a vault was about. */
 internal val TransferRecord.goesOn: Boolean get() = canResume && sourcePaths.isNotEmpty()
+
+/**
+ * How many files got where they were to go. The core counts those it is through with, [failed] ones too; `null` when
+ * some failed and nobody knows any more how many.
+ */
+internal fun TransferRecord.arrived(failed: ULong?): ULong? =
+    when {
+        failed != null -> filesDone - failed.coerceAtMost(filesDone)
+        state == TransferState.FAILED -> null
+        else -> filesDone
+    }
 
 /** One line under its name: how it stands, how far it is, where to, and the file it is at. */
 internal fun TransferRecord.detail(

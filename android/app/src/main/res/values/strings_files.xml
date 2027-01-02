@@ -31,6 +31,8 @@
     <string name="transfer_downloaded">Downloaded %1$s</string>
     <string name="transfer_uploading">Uploading %1$s</string>
     <string name="transfer_uploaded">Uploaded %1$s</string>
+    <string name="transfer_adding">Adding %1$s</string>
+    <string name="transfer_added">Added %1$s</string>
     <string name="transfer_status">Status</string>
     <string name="transfer_from">From</string>
     <string name="transfer_into">To</string>

@@ -62,7 +62,8 @@ private fun MobileDataDialog(
     onDismissRequest = {},
     title = {
         AwayFromFold()
-        Text(job.title(LocalContext.current))
+        val places by ferry.places.state.collectAsStateWithLifecycle()
+        Text(job.title(LocalContext.current, places))
     },
     text = { Text(question.words(LocalContext.current)) },
     confirmButton = {

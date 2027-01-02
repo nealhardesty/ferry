@@ -174,6 +174,14 @@ data class PlacesState(
         path: String,
     ): String = describe(id, parentPath(path))
 
+    /** Whether its files are on this device, also as the encrypted ones of a vault kept here. */
+    fun isHere(id: Long): Boolean {
+        val location = location(id) ?: return false
+        if (location.kind == LocationKind.DEVICE) return true
+        val vault = vaults.firstOrNull { it.vault.locationId == id || it.vault.id == location.vaultId } ?: return false
+        return location(vault.vault.storageLocationId)?.kind == LocationKind.DEVICE
+    }
+
     /** S3 has no folders of its own: one is there once something is in it (SPEC §8). */
     fun keepsEmptyFolders(id: Long): Boolean =
         connections[location(id)?.connectionId]?.settings !is ConnectionSettings.S3
