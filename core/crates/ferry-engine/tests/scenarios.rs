@@ -1604,6 +1604,30 @@ impl Driver {
                     );
                 }
             }
+            if std::env::var("FERRY_SCENARIO_ITEMS").is_ok() {
+                let issues = self
+                    .w
+                    .db
+                    .issues(self.w.sync, ferry_db::PageRequest::first(1000))
+                    .unwrap();
+                for issue in issues.items {
+                    println!(
+                        "      issue {} {:?} {:?}",
+                        issue.code, issue.pair_id, issue.path
+                    );
+                }
+                for (i, store) in self.stores().into_iter().enumerate() {
+                    let folders: Vec<String> = store
+                        .tree()
+                        .iter()
+                        .filter(|(path, item)| {
+                            item.kind == EntryKind::Folder && !is_internal(path.as_str())
+                        })
+                        .map(|(path, _)| path.to_string())
+                        .collect();
+                    println!("      folders of side {i} after it: {folders:?}");
+                }
+            }
         }
     }
 
