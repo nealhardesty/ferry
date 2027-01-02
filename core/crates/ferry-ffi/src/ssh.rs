@@ -162,8 +162,9 @@ where
     Ok(serde_json::from_value(value).unwrap_or(unknown))
 }
 
-/// A terminal as it was saved. The switch of 0.13.0 keeps what it said: on is
-/// mosh, and off is anything but mosh.
+/// A terminal as it was saved. The switch of 0.13.0 on is mosh. Off says
+/// nothing: it was saved so for everybody who never touched it, and they get
+/// what a new connection gets.
 fn known_terminal<'de, D: serde::Deserializer<'de>>(from: D) -> Result<SshTerminal, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -173,9 +174,8 @@ fn known_terminal<'de, D: serde::Deserializer<'de>>(from: D) -> Result<SshTermin
     }
     Ok(match known_or(None, from)? {
         Some(Saved::Switch(true)) => SshTerminal::Mosh,
-        Some(Saved::Switch(false)) => SshTerminal::Tmux,
         Some(Saved::Terminal(terminal)) => terminal,
-        None => SshTerminal::Automatic,
+        Some(Saved::Switch(false)) | None => SshTerminal::Automatic,
     })
 }
 
@@ -617,7 +617,7 @@ mod tests {
         assert_eq!((ssh.host_key.as_ref(), ssh.folder.as_ref()), (None, None));
         assert_eq!(ssh.terminal, SshTerminal::Automatic);
         // As 0.13.0 wrote it, with a switch for mosh.
-        for (mosh, terminal) in [(true, SshTerminal::Mosh), (false, SshTerminal::Tmux)] {
+        for (mosh, terminal) in [(true, SshTerminal::Mosh), (false, SshTerminal::Automatic)] {
             let old = format!(r#"{{"host":"pi.local","user":"ann","folder":null,"mosh":{mosh}}}"#);
             let old: SshSettings = serde_json::from_str(&old).unwrap();
             assert_eq!(old.terminal, terminal);

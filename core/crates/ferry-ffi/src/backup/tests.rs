@@ -559,7 +559,7 @@ fn the_ways_to_a_computer_come_back() {
         ),
         // By 0.13.0.
         (json!({"mosh": true}), (None, SshTerminal::Mosh)),
-        (json!({"mosh": false}), (None, SshTerminal::Tmux)),
+        (json!({"mosh": false}), (None, SshTerminal::Automatic)),
         // By a later one.
         (
             json!({"files": "by-post", "terminal": "pigeon"}),
