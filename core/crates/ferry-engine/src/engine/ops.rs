@@ -550,6 +550,7 @@ impl Engine {
             sync.use_trash,
             sync.trash_days,
             date_stamp(now, inner.config.utc_offset_minutes),
+            now,
         );
         applier.resolving = Some((conflict.id, resolution));
         let applied = applier.apply(&plan, &ids).await;

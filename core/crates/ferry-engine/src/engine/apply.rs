@@ -43,7 +43,7 @@ use super::Inner;
 use super::hidden::{Growing, HiddenNames};
 use crate::event::{Event, FOLDERS_PER_EVENT};
 use crate::filter::{IGNORE_FILE, TRASH_DIR};
-use crate::names::{join, split_parent, temp_name, trash_path};
+use crate::names::{join, split_parent, temp_id, temp_name, trash_path};
 use crate::plan::{Action, IgnoreFile, Moved, Plan, PlanItem, db_hash, key_of, side_state};
 
 /// The two stores of a pair.
@@ -200,6 +200,8 @@ pub(crate) struct Applier<'a> {
     pub(crate) trash_days: u32,
     /// The run's date, which names its trash folder (SPEC §6.8).
     pub(crate) date: String,
+    /// When the run began, which is in its temporary names.
+    pub(crate) started: i64,
     /// The user chose this outcome in the Conflicts inbox: the rule
     /// against replacing a file with an empty one does not apply, and the
     /// first item that completes settles this conflict.
@@ -268,6 +270,7 @@ impl<'a> Applier<'a> {
         use_trash: bool,
         trash_days: u32,
         date: String,
+        started: i64,
     ) -> Self {
         Self {
             engine,
@@ -279,6 +282,7 @@ impl<'a> Applier<'a> {
             use_trash,
             trash_days,
             date,
+            started,
             resolving: None,
             known: None,
             state: State::default(),
@@ -851,7 +855,7 @@ impl<'a> Applier<'a> {
         let mut trashed: Option<NewTrashEntry> = None;
         let written = if use_temp {
             let (parent, name) = split_parent(dest.as_str());
-            let unique = format!("{:x}-{:x}", self.run.0, id.0);
+            let unique = temp_id(&format!("{:x}-{:x}", self.run.0, id.0), self.started);
             let temp = RelPath::new(join(
                 parent,
                 &temp_name(name, &unique, can.names.max_name_bytes as usize),
@@ -1424,7 +1428,8 @@ async fn carry_file(
     // A file that is half there is not to be seen under its real name.
     let hidden = if can.has(Ability::Rename) {
         let (parent, name) = split_parent(to.as_str());
-        let id = format!("{:x}", HIDDEN.fetch_add(1, Ordering::Relaxed) ^ started());
+        let id = HIDDEN.fetch_add(1, Ordering::Relaxed) ^ started();
+        let id = temp_id(&format!("{id:x}"), now_ms());
         let name = temp_name(name, &id, can.names.max_name_bytes as usize);
         Some(RelPath::new(join(growing.unwrap_or(parent), &name))?)
     } else {
@@ -1491,6 +1496,11 @@ async fn carry_file(
 /// Tells the hidden names of [`carry_file`] apart, within this process and
 /// from those of an earlier one.
 static HIDDEN: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |now| i64::try_from(now.as_millis()).unwrap_or(0))
+}
 
 fn started() -> u64 {
     static AT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();

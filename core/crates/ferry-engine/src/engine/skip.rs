@@ -33,7 +33,7 @@ use crate::filter::{
     Filter, FilterMemo, IGNORE_FILE, IGNORE_FILE_LIMIT, ignore_text, is_ignore_name,
     is_internal_path, skip_text, skips_everything, unskip_text,
 };
-use crate::names::{join, split_parent, temp_name};
+use crate::names::{join, split_parent, temp_id, temp_name};
 use crate::plan::{
     Excluded, IgnoreFile, Reason, SkippedFolder, key_of, pair_case_sensitive, unchanged,
 };
@@ -584,7 +584,8 @@ impl Engine {
             return Ok(());
         }
         let (parent, name) = split_parent(file.as_str());
-        let id = format!("{:x}", self.inner.clock.now());
+        let now = self.inner.clock.now();
+        let id = temp_id(&format!("{now:x}"), now);
         let temp = RelPath::new(join(
             parent,
             &temp_name(name, &id, can.names.max_name_bytes as usize),

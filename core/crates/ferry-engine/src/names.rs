@@ -163,6 +163,23 @@ pub fn temp_name(name: &str, id: &str, max_bytes: usize) -> String {
     format!(".{stem}{TEMP_INFIX}{id}")
 }
 
+/// The end of a temporary name that says when it was made: `<id>-t<time>`.
+/// Two devices that write to one folder may count their runs alike, and the
+/// time tells their files apart. It also tells how old the file is, which
+/// its own date does not: that is the original's.
+#[must_use]
+pub fn temp_id(id: &str, now: i64) -> String {
+    format!("{id}-t{:x}", now.max(0))
+}
+
+/// When a temporary file was made, if its name says so ([`temp_id`]).
+#[must_use]
+pub fn temp_made_at(name: &str) -> Option<i64> {
+    let (_, id) = name.rsplit_once(TEMP_INFIX)?;
+    let (_, time) = id.rsplit_once("-t")?;
+    i64::from_str_radix(time, 16).ok()
+}
+
 /// Where a file goes in its side's trash (SPEC §6.8):
 /// `.sync-trash/<date of run>/<original path>`. `attempt` above 1 picks
 /// a sibling folder, `<date>.<attempt>`, for when the first is taken.
@@ -237,6 +254,21 @@ mod tests {
         assert!(name.len() <= 255);
         assert!(name.ends_with(".~tmp-abcd"));
         assert!(crate::filter::is_temp_name(&name));
+    }
+
+    #[test]
+    fn spec_6_6_a_temporary_name_says_when_it_was_made() {
+        let name = temp_name("a-t5.txt", &temp_id("1f-2a", 1_798_883_739_000), 0);
+        assert!(crate::filter::is_temp_name(&name));
+        assert_eq!(temp_made_at(&name), Some(1_798_883_739_000));
+        for other in [
+            ".a-t5.txt.~tmp-1f-2a",
+            ".a.~tmp-job7",
+            ".a.~tmp-9-tx",
+            "a-t5",
+        ] {
+            assert_eq!(temp_made_at(other), None, "{other}");
+        }
     }
 
     #[test]

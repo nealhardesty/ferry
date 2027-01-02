@@ -1391,6 +1391,7 @@ impl Engine {
                 ctx.sync.use_trash,
                 ctx.sync.trash_days,
                 date.clone(),
+                ctx.started,
             )
             .knowing(&prepared.ignore_files);
             let applied: Applied = applier.apply(plan, &ids).await;

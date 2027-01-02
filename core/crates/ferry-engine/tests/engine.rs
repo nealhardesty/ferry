@@ -1811,6 +1811,53 @@ async fn spec_6_6_a_store_without_atomic_writes_gets_a_temporary_name() {
     assert!(!w.target().files().keys().any(|p| p.contains(".~tmp-")));
 }
 
+/// Two devices sync with one drive, and each counts its runs for itself. So
+/// both may write the same file in a run and an item of the same number.
+#[tokio::test]
+async fn spec_6_6_two_devices_never_write_under_one_temporary_name() {
+    let plain = Abilities::all().without(Ability::AtomicWrites);
+    let mut names = Vec::new();
+    for later in [0, 5_000] {
+        let w = Setup::new(SyncMode::TwoWay).target(plain).build();
+        w.clock.advance(later);
+        put(&w.hub, "a.txt", "alpha");
+        w.first_run().await;
+        let wrote = w.target().log().iter().find(|r| r.op == Op::Write).cloned();
+        names.push(wrote.unwrap().path.as_str().to_owned());
+    }
+    assert!(names[0].starts_with(".a.txt.~tmp-"), "{names:?}");
+    assert_ne!(names[0], names[1]);
+}
+
+/// A temporary file has the date of the file it is a copy of, which may be
+/// years old. It is being written all the same, by another device.
+#[tokio::test]
+async fn spec_6_6_a_file_another_device_is_writing_is_left_to_it() {
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    w.first_run().await;
+    let day = 24 * 60 * 60 * 1000;
+    let now = ferry_engine::Clock::now(&*w.clock);
+    let id = ferry_engine::names::temp_id("9-9", now);
+    let theirs = p(&ferry_engine::names::temp_name("b.txt", &id, 0));
+    let unnamed = p(".c.txt.~tmp-9-9");
+    for path in [&theirs, &unnamed] {
+        let options = ferry_store::WriteOptions::new()
+            .modified(ferry_store::Timestamp::from_millis(now - 400 * day));
+        let body = ferry_store::Body::from_bytes(b"whole".to_vec());
+        ferry_store::Store::write(w.target(), path, body, options)
+            .await
+            .unwrap();
+    }
+    w.run().await;
+    let there = |path: &RelPath| w.target().files().contains_key(path.as_str());
+    assert!(there(&theirs), "it was taken from the one that writes it");
+    assert!(!there(&unnamed), "one that does not say goes by its date");
+    w.clock.advance(day + 60_000);
+    w.run().await;
+    assert!(!there(&theirs), "a day later nobody is writing it");
+}
+
 #[tokio::test]
 async fn spec_6_6_a_file_that_changes_before_it_is_replaced_is_not_replaced() {
     let plain = Abilities::all().without(Ability::AtomicWrites);

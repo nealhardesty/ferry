@@ -425,7 +425,7 @@ So a `Docs` that appears beside a `docs` a phone has carried for months is the o
 6. The old destination file moves to trash, the temporary file is renamed into place, and the modified time is set where the store allows.
 7. The snapshot row for that path is written **in the same database transaction** that marks the item done.
 
-A temporary file that an interruption left is known by its name, which was written down before its first byte, and the next run removes it whatever its age. One that nobody wrote down, as another device's, is removed at the start of a run when it is older than 24 hours.
+A temporary file that an interruption left is known by its name, which was written down before its first byte, and the next run removes it whatever its age. One that nobody wrote down, as another device's, is removed at the start of a run when it is older than 24 hours. Its name says when it was made, `…~tmp-<id>-t<time>`, and that counts: the file itself has the date of its original, which may be years old while the other device is still writing. The time also keeps two devices, whose runs may have the same numbers, from writing under one name.
 
 ### 6.7 Conflicts
 

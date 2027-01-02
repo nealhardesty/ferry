@@ -20,7 +20,7 @@ use super::{Engine, PairReport, RunCtx, pair_unmet, unopened};
 use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::filter::{Filter, is_temp_name};
-use crate::names::{date_stamp, split_parent, trash_path};
+use crate::names::{date_stamp, split_parent, temp_made_at, trash_path};
 use crate::plan::{
     Compare, Excluded, IgnoreFile, Limits, PairInput, Plan, SideInput, SkippedFolder, key_of,
     pair_case_sensitive, plan_pair,
@@ -724,7 +724,10 @@ impl Engine {
             let Some(modified) = entry.modified else {
                 continue;
             };
-            if now.saturating_sub(modified.as_millis()) > max_age {
+            // The file has the original's date, so that alone would take one
+            // that another device is writing at this moment.
+            let made = temp_made_at(entry.name()).unwrap_or(i64::MIN);
+            if now.saturating_sub(modified.as_millis().max(made)) > max_age {
                 let _ = store.delete(&entry.path).await;
             }
         }
