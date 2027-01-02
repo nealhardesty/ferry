@@ -785,7 +785,7 @@ def ask_while_closed() -> None:
         raise Stopped("a run nobody approved removed files")
     shell("cmd statusbar expand-notifications")
     tap_system("Review Changes")
-    see("What it would do")
+    see("Changes")
     see("Approve")
     tap("Approve")
     wait("the approved run", lambda: server(f"ls {SHARE} | grep -c many").strip() == "0")
