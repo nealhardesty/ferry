@@ -215,6 +215,40 @@ struct ShareInboxTests {
         #expect(ShareInbox.parcels(in: container).isEmpty)
     }
 
+    @Test("a folder chosen before its location led elsewhere is asked about, and filed by nobody")
+    @MainActor
+    func ledElsewhere() async throws {
+        let container = try Self.container()
+        let core = BrowseFixture.core()
+        let first = try #require(try await core.locations().first { $0.kind != .vault })
+        let model = ShareInboxModel(core: core, container: container)
+        model.publish(places: [first], favourites: [], names: { _ in "NAS" }, appLock: false)
+        await BrowseFixture.eventually("the list is written") {
+            ShareInbox.readDestinations(in: container) != nil
+        }
+        let offered = try #require(ShareInbox.readDestinations(in: container)?.places.first)
+        #expect(offered.destination.place == first.placeNumber)
+        var draft = try ShareInbox.begin(in: container)
+        try draft.add(data: Data("mine".utf8), named: "Mine.txt")
+        _ = try ShareInbox.seal(draft, destination: offered.destination, in: container)
+        core.setup.change { state in
+            for index in state.locations.indices where state.locations[index].id == first.id {
+                state.locations[index].placeNumber += 1
+            }
+        }
+
+        #expect(await ShareInboxFiler.fileDecided(core: core, container: container) == 0)
+        await model.collect(locations: try await core.locations())
+        let asked = try #require(model.current)
+        #expect(model.problem[asked.id]?.code == LedElsewhere.code)
+        #expect(asked.files.count == 1)
+        #expect(core.world.state.withLock { $0.files[first.id]?["Mine.txt"] == nil })
+        // Said again by a person, it goes there.
+        await model.choose(ItemPlace(locationId: first.id, path: ""), for: asked, named: "NAS")
+        #expect(model.asking.isEmpty && model.problem.isEmpty)
+        #expect(ShareInbox.parcels(in: container).isEmpty)
+    }
+
     @Test("places are offered to the extension only while App Lock is off, and never a vault")
     @MainActor
     func publishing() async throws {

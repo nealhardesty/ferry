@@ -31,6 +31,21 @@ struct TransfersModelTests {
         #expect(report.list.map(\.path) == ["Receipt 14.pdf", "Receipt 15.pdf"])
     }
 
+    @Test("An import whose connection was changed says why it waits; one a person paused does not")
+    func whyItWaits() async throws {
+        let model = await started(BrowseFixture.core())
+        var record = try #require(model.finished.first)
+        record.kind = .upload
+        record.state = .paused
+        record.errorCode = nil
+        #expect(TransferWords.whyItWaits(record) == nil)
+        record.errorCode = LedElsewhere.code
+        #expect(TransferWords.whyItWaits(record) != nil)
+        record.state = .running
+        #expect(TransferWords.whyItWaits(record) == nil)
+        #expect(errorWords(code: LedElsewhere.code) != nil, "the core knows the code by this name")
+    }
+
     @Test("A job is followed from queued to done by the core's events")
     func follows() async throws {
         let core = BrowseFixture.core()

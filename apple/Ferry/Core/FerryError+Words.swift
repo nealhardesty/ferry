@@ -19,6 +19,7 @@ extension FerryError {
         if let words = gitWords { return words.headline }
         switch detail().code {
         case "files.ferry-own": return "That file is Ferry's own."
+        case LedElsewhere.code: return "Its connection or folder was changed."
         case "location.hidden": return "That folder belongs to a sync or a vault."
         case "store.corrupt.damaged": return "That file is damaged."
         case "sync.locked.skipping_unreadable": return "The vault is unlocked skipping damaged files."
@@ -100,6 +101,7 @@ extension FerryError {
         switch detail().code {
         case "files.ferry-own":
             return "A sync keeps its record there, so it cannot be changed here. Deleted files are in the sync's Trash."
+        case LedElsewhere.code: return "It may lead to another folder now. Choose where this goes."
         case "location.hidden": return "Remove the sync or the vault that uses it, and it goes with it."
         case "store.corrupt.damaged":
             return

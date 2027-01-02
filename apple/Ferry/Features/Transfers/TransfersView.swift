@@ -135,6 +135,12 @@ private struct ActiveTransferRow: View {
                 Spacer(minLength: 8)
                 controls
             }
+            if let why = TransferWords.whyItWaits(record) {
+                Text(why)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("transfers.why.\(record.id)")
+            }
             if record.phase == .asking, record.mobileData == nil {
                 Button(action: ask) {
                     Label("Answer…", systemImage: "questionmark.circle")
@@ -314,9 +320,15 @@ struct TransferDetailView: View {
                         if let path = record.errorPath {
                             Text(verbatim: FileNames.name(of: path)).font(.body.weight(.medium))
                         }
-                        Text("Ferry was closed since, so the failed items are no longer listed.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        Group {
+                            if code == LedElsewhere.code, let words = errorWords(code: code) {
+                                Text(verbatim: words)
+                            } else {
+                                Text("Ferry was closed since, so the failed items are no longer listed.")
+                            }
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                         Text(verbatim: code)
                             .font(.footnote.monospaced())
                             .foregroundStyle(.secondary)

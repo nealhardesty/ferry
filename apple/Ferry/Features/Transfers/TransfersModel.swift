@@ -372,4 +372,12 @@ enum TransferWords {
         case .cancelled: "Canceled"
         }
     }
+
+    /// Why a job waits for a person, when it was not a person who paused
+    /// it: an import whose connection or folder was changed (SPEC §6.19).
+    static func whyItWaits(_ record: TransferRecord) -> LocalizedStringResource? {
+        guard record.state == .paused, record.errorCode == LedElsewhere.code else { return nil }
+        return
+            "Its connection or folder was changed, so it waits. Resume puts the files where that leads now; Cancel leaves them out."
+    }
 }
