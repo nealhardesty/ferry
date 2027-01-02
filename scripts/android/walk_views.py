@@ -458,10 +458,10 @@ def automation() -> None:
     shell(f"echo third >{HOME}/Send/third.txt")
     ask("SYNC", "--el sync 1", "--es key 00000000000000000000000000000000")
     automation_page()
-    see("Let Other Apps Start Syncs")
+    see("Let Other Apps Use Ferry")
     if shown("Key"):
         raise Stopped("a key is offered before it is allowed")
-    tap("Let Other Apps Start Syncs")
+    tap("Let Other Apps Use Ferry")
     see("Key")
     picture("15-automation")
     key = copied_key()

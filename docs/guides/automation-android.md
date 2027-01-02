@@ -16,7 +16,7 @@ what only you know: *when I come home*, *when the camera's card is in*, *when I 
 | Ask how the syncs are, in codes | Learn a name: of a file, a folder, a sync or a server |
 | Lock one vault, or all of them | Unlock a vault, or type its password |
 | Copy files of the phone into one of your favorite folders | Change a setting |
-| Ask you to open a favorite folder, or to unlock a vault | Do either itself |
+| Show you a favorite folder, or ask you to unlock a vault | See what you do there |
 
 A sync started this way is a sync with nobody there. Every safety check holds: one that would delete a lot
 stops and waits for you, and so does one that waits for Wi-Fi or for power. It works while Ferry is
@@ -24,7 +24,7 @@ closed and while App Lock is on. What needs a screen comes up behind App Lock.
 
 ## Day one
 
-1. In Ferry: Settings › Automation, and switch on **Let Other Apps Start Syncs**. It is off until
+1. In Ferry: Settings › Automation, and switch on **Let Other Apps Use Ferry**. It is off until
    you do, and Ferry then ignores every request.
 2. In an app that has plug-ins (Tasker: an action, then *Plugin*; MacroDroid: *Tasker/Locale
    Plugin*; Automate: *Plug-in action*), choose **Ferry**, and in Ferry the sync. That is all:
