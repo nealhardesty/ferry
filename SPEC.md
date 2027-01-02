@@ -454,6 +454,7 @@ The **Conflicts inbox** shows the two versions side by side, with a line compari
 - Entries expire after 30 days by default and are purged at the start of a run.
 - If a store runs out of space, the oldest trash is purged first and the item retried once.
 - **If the trash cannot be written, the deletion or overwrite is not performed** and the item is reported.
+- **Where the old file is copied to the trash and then replaced in one step** (S3, a computer over SSH), the copy is taken away again only when the overwrite surely did not happen: the store said no, and a look shows the old file in its place. After no answer, or when the run was cancelled in the middle, it stays and is listed. It can then be a copy too many; it is never the only one that was deleted.
 - A vault's sync trash sits inside the vault, encrypted.
 
 ### 6.9 Guards
@@ -3355,3 +3356,4 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | A Compose layout that says it is taller than its room is put in the middle of it, so a page made larger landed in the wrong place | `PdfCanvas.kt` |
 | 2027-01-01 | The system's bar over a selection is in no `uiautomator` dump: a walk has to press it by its place | `walk_pdf_words.py` |
 | 2027-01-01 | A trailing block goes to the last parameter of a Compose function, also to a new one. One more parameter at the end of `EmptyState` made four screens do at once, while drawing, what their button was for: no error, and no unit test saw it | `Common.kt`; found by walking the joined app |
+| 2027-01-02 | **A replaced version was lost for good when the answer to the overwrite was lost** (P1), in every release through 0.13.0, with S3 and a computer over SSH. The engine copies the old file to the trash, overwrites, and took the copy away again after any error, as if nothing had been replaced. The model and the scenarios had not met it: it takes a fault after the effect, on a store with whole writes and a copy of its own | Trials on Linux, a computer that stopped for 45 to 90 s; `spec_6_8_the_replaced_version_survives_a_lost_answer` |
