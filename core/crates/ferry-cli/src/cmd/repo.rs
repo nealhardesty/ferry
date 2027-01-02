@@ -550,6 +550,9 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         given => given,
     };
     let change = app.changes_setup().await?;
+    if when.is_some() {
+        change.may_enable(Kind::Repository, &repo.name)?;
+    }
     // Settings know one time only.
     let when = match when {
         Some(when) => when,

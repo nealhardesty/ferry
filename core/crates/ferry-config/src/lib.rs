@@ -329,7 +329,7 @@ impl Keeper {
     }
 
     /// As [`Keeper::follow`], and also uses a file that this computer has
-    /// not used before. `leave_out`: syncs that are not to run here; the
+    /// not used before. `leave_out`: syncs and repositories that are not to run here; the
     /// file says so afterwards.
     ///
     /// # Errors
@@ -343,15 +343,18 @@ impl Keeper {
                 .map_err(|mistakes| Error::Problem(Problem::Mistakes(mistakes)))?;
             let edits: Vec<Edit> = leave_out
                 .iter()
-                .filter_map(|name| {
-                    let mut not_on = setup.syncs.get(name)?.not_on.clone();
-                    not_on.push(self.place.computer.clone());
-                    Some(Edit::Set(
-                        Kind::Sync,
-                        name.clone(),
-                        "not_on",
-                        Some(Value::List(not_on)),
-                    ))
+                .flat_map(|name| {
+                    let sync = setup.syncs.get(name).map(|sync| (Kind::Sync, &sync.not_on));
+                    let repository = setup.repositories.get(name);
+                    let repository = repository.map(|repo| (Kind::Repository, &repo.not_on));
+                    [sync, repository]
+                        .into_iter()
+                        .flatten()
+                        .map(|(kind, not_on)| {
+                            let mut not_on = not_on.clone();
+                            not_on.push(self.place.computer.clone());
+                            Edit::Set(kind, name.clone(), "not_on", Some(Value::List(not_on)))
+                        })
                 })
                 .collect();
             let text = self.changed(&text, &edits)?;
@@ -666,13 +669,13 @@ impl Change {
         }
     }
 
-    /// Whether a command may switch a sync on here. The file may say that
+    /// Whether a command may have a sync or a repository run here. The file may say that
     /// it is for other computers.
     ///
     /// # Errors
     ///
     /// Says where the file says so.
-    pub fn may_enable(&self, name: &str) -> Result<(), Error> {
+    pub fn may_enable(&self, kind: Kind, name: &str) -> Result<(), Error> {
         let place = &self.keeper.place;
         let Ok(Some(text)) = self.keeper.text() else {
             return Ok(());
@@ -680,14 +683,10 @@ impl Change {
         let Ok(setup) = read(&text, &place.home) else {
             return Ok(());
         };
-        let elsewhere = |sync: &&Sync| !sync.is_for(&place.computer);
-        if setup.syncs.get(name).filter(elsewhere).is_none() {
+        if !setup.is_elsewhere(kind, name, &place.computer) {
             return Ok(());
         }
-        let line = setup
-            .lines
-            .get(&(Kind::Sync, name.to_owned()))
-            .unwrap_or(&0);
+        let line = setup.lines.get(&(kind, name.to_owned())).unwrap_or(&0);
         Err(Error::Words(format!(
             "the setup file says that \"{name}\" (line {line}) does not run on this computer, \
              \"{}\". To run it here, change its 'computers' or 'not_on' line",

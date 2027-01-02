@@ -21,7 +21,7 @@ const APPLY: &[Flag] = &[
     Flag::value(
         "only",
         "SYNCS",
-        "of a new file, run only these syncs here, comma-separated; the others get a line \
+        "of a new file, run only these syncs and repositories here, comma-separated; the others get a line \
          not_on with this computer's name",
     ),
 ];
@@ -333,12 +333,19 @@ async fn apply(app: Arc<App>, args: Args) -> Result<(), Failure> {
             .iter()
             .filter(|(_, sync)| sync.is_for(computer))
             .map(|(name, _)| name)
+            .chain(
+                setup
+                    .repositories
+                    .iter()
+                    .filter(|(_, repository)| repository.is_for(computer))
+                    .map(|(name, _)| name),
+            )
             .collect();
         if let Some(only) = &only {
             for name in only {
                 if !here.iter().any(|known| known == name) {
                     return Err(Failure::usage(format!(
-                        "--only {name}: the setup file has no such sync for this computer"
+                        "--only {name}: the setup file has no such sync or repository for this computer"
                     )));
                 }
             }
@@ -353,8 +360,8 @@ async fn apply(app: Arc<App>, args: Args) -> Result<(), Failure> {
                 ferry_ffi::ErrorKind::Conflict,
                 "config.new",
                 format!(
-                    "this computer has not used this setup file before. These syncs would start \
-                     here, each with a first run, which deletes nothing:\n{}'ferry config apply \
+                    "this computer has not used this setup file before. These would start here, \
+                     each sync with a first run, which deletes nothing:\n{}'ferry config apply \
                      --yes' starts them all, and --only NAME,NAME some of them",
                     names.concat()
                 ),

@@ -74,6 +74,32 @@ fn a_repository_is_committed_and_sent_by_itself_and_stops_at_a_conflict() {
     assert_eq!(read(&root, "a.txt"), "mine\n");
 }
 
+/// Of a file that is new to this computer, only what was chosen runs.
+#[test]
+fn a_new_file_starts_only_the_repositories_that_were_chosen() {
+    let server = Server::start();
+    server.commit("a.txt", "one\n");
+    let bench = Bench(common::Bench::new());
+    let home = bench.0.path("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let there = format!("file://{}", server.bare().display());
+    for name in ["one", "two"] {
+        git(&home, &["clone", "-q", &there, name]);
+        let config = ["remote", "set-url", "origin", &server.url()];
+        git(&home.join(name), &config);
+    }
+    let file = "[repository.One]\nfolder = \"~/one\"\n\n[repository.Two]\nfolder = \"~/two\"\n";
+    bench.0.write("data/ferry.toml", file.as_bytes());
+    let asks = bench.ran(&["config", "apply"]);
+    let asks = String::from_utf8_lossy(&asks.stderr).into_owned();
+    assert!(asks.contains("  One\n  Two\n"), "{asks}");
+    bench.ok(&["config", "apply", "--only", "Two"]);
+    let list = bench.json(&["repo", "list"]);
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["name"], "Two");
+    assert!(setup(&bench).contains("not_on"), "{}", setup(&bench));
+}
+
 #[test]
 fn a_repository_follows_the_setup_file() {
     let server = Server::start();
@@ -123,9 +149,22 @@ fn a_repository_follows_the_setup_file() {
     bench.ok(&["config", "apply", "--yes"]);
     assert_eq!(bench.json(&["repo", "list"])[0]["when"][0], "by hand");
     assert_eq!(read(&work.join("notes"), "a.txt"), "one\n");
+    // Given a time by a command, it is meant again.
+    bench.ok(&["repo", "set", "Journal", "--when", "03:00"]);
+    assert!(setup(&bench).contains("03:00"), "{}", setup(&bench));
     bench.0.write("data/ferry.toml", file.as_bytes());
     bench.ok(&["config", "apply", "--yes"]);
     assert_eq!(bench.json(&["repo", "list"])[0]["when"][0], "02:00");
+
+    // For another computer, it does nothing here, whoever says so.
+    let elsewhere = format!("{file}computers = [\"some-other\"]\n");
+    bench.0.write("data/ferry.toml", elsewhere.as_bytes());
+    bench.ok(&["config", "apply", "--yes"]);
+    assert_eq!(bench.json(&["repo", "list"])[0]["when"][0], "by hand");
+    let no = bench.ran(&["repo", "set", "Diary", "--when", "change"]);
+    assert!(!no.status.success());
+    bench.0.write("data/ferry.toml", file.as_bytes());
+    bench.ok(&["config", "apply", "--yes"]);
 
     bench.ok(&["repo", "remove", "Diary"]);
     assert!(!setup(&bench).contains("repository"), "{}", setup(&bench));

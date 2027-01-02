@@ -150,7 +150,11 @@ fn would_start(app: &App) -> Vec<String> {
             let here = |sync: &ferry_config::Sync| sync.enabled && sync.is_for(&place.computer);
             let syncs = setup.syncs.iter().filter(|(_, sync)| here(sync));
             let syncs = syncs.map(|(name, _)| name.clone());
-            syncs.chain(setup.repositories.keys().cloned()).collect()
+            let repositories = setup.repositories.iter();
+            let repositories = repositories.filter(|(_, repo)| repo.is_for(&place.computer));
+            syncs
+                .chain(repositories.map(|(name, _)| name.clone()))
+                .collect()
         })
         .unwrap_or_default()
 }

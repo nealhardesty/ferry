@@ -345,8 +345,16 @@ impl<'a> Reader<'a> {
             Kind::Repository => {
                 let folder = self.needed_place(fields, "folder");
                 let when = self.when(fields).unwrap_or_else(usual_repository_when);
+                let computers = self.texts(fields, "computers");
+                let not_on = self.texts(fields, "not_on").unwrap_or_default();
                 if let Some(folder) = folder {
-                    setup.repositories.insert(name, Repository { folder, when });
+                    let repository = Repository {
+                        folder,
+                        when,
+                        computers,
+                        not_on,
+                    };
+                    setup.repositories.insert(name, repository);
                 }
             }
         }

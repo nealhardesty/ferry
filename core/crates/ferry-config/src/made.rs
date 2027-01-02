@@ -333,10 +333,12 @@ impl Made {
             } else {
                 when.iter().map(written_one_way).collect()
             },
+            computers: None,
+            not_on: Vec::new(),
         }
     }
 
-    /// Takes syncs that are set aside but switched on out of what is aside,
+    /// Takes syncs and repositories that are set aside but run out of what is aside,
     /// and with them whatever their folders are in. Setting one aside
     /// switches it off, so a command has switched it on since.
     pub(crate) fn take_back(&self, state: &mut State) {
@@ -346,6 +348,14 @@ impl Made {
             .iter()
             .filter(|has| has.sync.settings.enabled && state.is_aside(Kind::Sync, has.sync.id))
             .map(|has| (Kind::Sync, has.sync.settings.name.clone()))
+            .chain(
+                self.repos
+                    .iter()
+                    .filter(|(repo, when)| {
+                        !when.is_empty() && state.is_aside(Kind::Repository, repo.id)
+                    })
+                    .map(|(repo, _)| (Kind::Repository, repo.name.clone())),
+            )
             .collect();
         while let Some((kind, name)) = back.pop() {
             if let Some(id) = ids.get(&(kind, name.clone())) {
@@ -598,6 +608,9 @@ impl Making<'_> {
                     Kind::Vault => self.vault(&made, &name).await,
                     Kind::Sync if !self.file.syncs[&name].is_for(self.computer) => Ok(()),
                     Kind::Sync => self.sync(&made, &name).await,
+                    Kind::Repository if !self.file.repositories[&name].is_for(self.computer) => {
+                        Ok(())
+                    }
                     Kind::Repository => self.repository(&made, &name).await,
                 };
                 if let Err(why) = result {
@@ -1150,12 +1163,7 @@ impl Making<'_> {
             if self.state.is_aside(kind, id) {
                 continue;
             }
-            let not_here = kind == Kind::Sync
-                && self
-                    .file
-                    .syncs
-                    .get(name)
-                    .is_some_and(|sync| !sync.is_for(self.computer));
+            let not_here = self.file.is_elsewhere(kind, name, self.computer);
             let gone = !self.file.has(kind, name)
                 && self.before.is_some_and(|before| before.has(kind, name));
             if !not_here && !gone {
@@ -1165,16 +1173,16 @@ impl Making<'_> {
             // somebody had switched it off.
             self.state.aside.push((kind, id));
             let note = match (kind, not_here) {
-                (Kind::Sync, true) => "it is not for this computer".to_owned(),
+                (_, true) => "it is not for this computer".to_owned(),
                 (Kind::Sync, false) => format!(
                     "it no longer runs. No file was touched, and it goes on where it was if you \
                      put it back. 'ferry sync remove \"{name}\"' forgets it"
                 ),
-                (Kind::Repository, _) => format!(
+                (Kind::Repository, false) => format!(
                     "it no longer syncs by itself. No file was touched. 'ferry repo remove \
                      \"{name}\"' forgets it"
                 ),
-                (Kind::Location, _) => String::new(),
+                (Kind::Location, false) => String::new(),
                 _ => format!(
                     "its password stays stored until 'ferry {} remove \"{name}\"'",
                     kind.word()

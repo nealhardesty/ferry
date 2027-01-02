@@ -3536,7 +3536,7 @@ The tables and their lines:
 | `[location.NAME]` | `folder`: a folder with a name, for use as `NAME:path` |
 | `[vault.NAME]` | `in`, `unlock` |
 | `[sync.NAME]` | `folders`, `mode`, `when`, `skip`, `conflicts` (`"keep-both"`, `"newest"`, `"first-folder"`, `"other-folder"`), `enabled`, `guard_percent`, `trash`, `trash_days`, `review_first_run`, `include_git`, `max_file_size`, the conditions (`only_on_power`, `only_on_networks`, `only_on_wifi`, `only_with_tailscale`, `not_on_low_power`), and `computers` and `not_on`: the only computers it runs on, and those it does not |
-| `[repository.NAME]` | `folder`, `when`: a clone on this computer and when it syncs (§28.7) |
+| `[repository.NAME]` | `folder`, `when`, `computers`, `not_on`: a clone on this computer, when it syncs (§28.7), and on which computers |
 | The top | `version`, `keep_wsl_running` (checked, not yet followed: step 5) |
 
 `when` is a list of `"change"`, `"change after 30 seconds"`, `"every 15 minutes"` (or hours, days), `"02:00"`, `"cron 0 3 * * 0"`, `"open"`, `"by hand"` and `"automation"`. A computer is called by the first part of its name in the network, or by what `FERRY_COMPUTER` says; `ferry config path --json` shows it.
@@ -3552,7 +3552,7 @@ The tables and their lines:
 | Changes the mode or a folder of a sync that has run | That sync shows its changes and waits for approval once (§6.9, `needs_preview`) |
 | No longer has an entry | It is **set aside**, not removed: a sync no longer runs, and no file is touched. Put back later, it goes on where it was. A connection or vault keeps its stored password. Only `ferry sync remove`, `connection remove` and `vault remove` forget one for good |
 | Has a sync under a new name, with the same folders and mode, and the old name is gone | A rename. Its history stays |
-| Is one this computer has never seen (a copied file, a new computer) | Nothing runs yet. `ferry status` and the screen list what would start here, and one yes starts it: `ferry config apply --yes`. Choosing only some (`--only NAME,NAME`) writes this computer into the `not_on` line of the others. A `computers` line would switch them off everywhere else |
+| Is one this computer has never seen (a copied file, a new computer) | Nothing runs yet. `ferry status` and the screen list what would start here, and one yes starts it: `ferry config apply --yes`. Choosing only some syncs and repositories (`--only NAME,NAME`) writes this computer into the `not_on` line of the others. A `computers` line would switch them off everywhere else |
 
 **Kept in the database instead**, because it is not setup: what each sync remembers, history, conflicts, trash, approvals, a pause, and the files told not to sync one by one (§6.14).
 

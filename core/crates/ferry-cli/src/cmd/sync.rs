@@ -860,7 +860,7 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     }
     let change = app.changes_setup().await?;
     if args.has("enable") {
-        change.may_enable(&sync.sync.settings.name)?;
+        change.may_enable(Kind::Sync, &sync.sync.settings.name)?;
     }
     if draft != sync.sync.settings {
         core.update_sync(id, draft).await?;

@@ -161,9 +161,14 @@ impl Sync {
     /// Whether it is for the computer of this name.
     #[must_use]
     pub fn is_for(&self, computer: &str) -> bool {
-        let named = |list: &[String]| list.iter().any(|name| name.eq_ignore_ascii_case(computer));
-        !named(&self.not_on) && self.computers.as_deref().is_none_or(named)
+        runs_on(computer, self.computers.as_deref(), &self.not_on)
     }
+}
+
+/// What the lines `computers` and `not_on` say of a computer.
+fn runs_on(computer: &str, computers: Option<&[String]>, not_on: &[String]) -> bool {
+    let named = |list: &[String]| list.iter().any(|name| name.eq_ignore_ascii_case(computer));
+    !named(not_on) && computers.is_none_or(named)
 }
 
 /// `[repository.NAME]` (SPEC §28.7).
@@ -173,6 +178,18 @@ pub struct Repository {
     pub folder: Place,
     /// When it syncs by itself.
     pub when: Vec<SyncTrigger>,
+    /// The computers it is for. `None`: all.
+    pub computers: Option<Vec<String>>,
+    /// The computers it is not for.
+    pub not_on: Vec<String>,
+}
+
+impl Repository {
+    /// Whether it is for a computer of this name.
+    #[must_use]
+    pub fn is_for(&self, computer: &str) -> bool {
+        runs_on(computer, self.computers.as_deref(), &self.not_on)
+    }
 }
 
 /// Everything a setup file says.
@@ -208,6 +225,21 @@ impl PartialEq for Setup {
 }
 
 impl Setup {
+    /// Whether the file has this sync or repository for other computers
+    /// only.
+    #[must_use]
+    pub fn is_elsewhere(&self, kind: Kind, name: &str, computer: &str) -> bool {
+        let here = match kind {
+            Kind::Sync => self.syncs.get(name).map(|sync| sync.is_for(computer)),
+            Kind::Repository => self
+                .repositories
+                .get(name)
+                .map(|repo| repo.is_for(computer)),
+            _ => None,
+        };
+        here == Some(false)
+    }
+
     /// Whether it sets nothing up.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -260,6 +292,8 @@ impl Setup {
                         words_of(&repository.when),
                         repository.when == usual_repository_when(),
                     ),
+                    Setting::maybe("computers", repository.computers.clone()),
+                    Setting::list("not_on", &repository.not_on),
                 ]
             }),
         }
