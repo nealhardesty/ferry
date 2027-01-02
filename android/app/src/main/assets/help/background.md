@@ -56,3 +56,5 @@ Conditions are for runs that start by themselves. **Sync Now** needs only a netw
 Open the sync: **History** lists its runs, with what started each one. Tap a run to see what it did, file by file.
 
 A sync that is late says **Overdue**. If it waits for something, it names it. [What the status words mean](help:marks#waiting) has the list.
+
+[Background Activity](ferry:background-activity), in Settings under Diagnostics, lists each time Ferry worked while it was closed: what started it, how long it took, what ran and what waited. At its top it says what Android allows Ferry now.

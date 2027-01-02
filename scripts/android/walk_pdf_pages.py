@@ -19,7 +19,7 @@ import time
 import walk
 import walk_pdf
 from walk import Stopped, nodes, press, see, shell, tap, wait, words
-from walk_pdf import HOME, PASSWORD, PICTURES, at, document, is_page, menu, open_, picture, put, swipe
+from walk_pdf import HOME, PASSWORD, PICTURES, at, document, is_page, looks, menu, open_, picture, put, swipe
 
 TAKE = "Save or Print Pages"
 
@@ -140,7 +140,7 @@ def read_again() -> None:
     """What was saved, in Ferry itself."""
     open_("book p1–3.pdf")
     at("Page 1 of 3")
-    menu("One Page")
+    looks("One Page")
     is_page(1)
     swipe("left")
     at("Page 2 of 3")
@@ -148,9 +148,6 @@ def read_again() -> None:
     swipe("left")
     at("Page 3 of 3")
     is_page(3)
-    if int(shell("getprop ro.build.version.sdk")) < 35:
-        print("        skipped: this Android does not say where a PDF's links are")
-        return
     swipe("right")
     swipe("right")
     at("Page 1 of 3")
@@ -201,7 +198,8 @@ def in_a_vault() -> None:
     tap("Copy To…")
     walk.reach("Safe")
     tap("Copy Here")
-    inside = lambda: shell("find /sdcard/Ferry/Safe/d -name '*.c9r' -type f").split()
+    # The backup of a folder's ID is no file of the person's.
+    inside = lambda: shell("find /sdcard/Ferry/Safe/d -name '*.c9r' ! -name dirid.c9r -type f").split()
     wait("the copy in the vault", lambda: len(inside()) == 1)
     walk.tab("Browse")
     walk.reach("Safe")
@@ -215,9 +213,16 @@ def in_a_vault() -> None:
     wait("the new file in the vault", lambda: len(inside()) == 2)
     picture("08-vault")
     walk.go_back()
-    tap("Show Two Panes")
+    menu("Show Two Panes")
     press(see("Back", last=True))
+    wide, high = walk_pdf.size()
     for part in ("This Phone", "Ferry", "Reading"):
+        # The lower of two panes shows a few rows.
+        for _ in range(8):
+            if any(words(n) == part for n in nodes()):
+                break
+            shell(f"input swipe {wide // 2} {high * 85 // 100} {wide // 2} {high * 65 // 100} 500")
+            time.sleep(0.7)
         press(see(part, last=True))
         time.sleep(1)
     menu(TAKE)

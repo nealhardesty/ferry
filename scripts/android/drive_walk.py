@@ -180,7 +180,8 @@ def picture(name: str) -> None:
 
 def view(address: str) -> str:
     """Opens an address as another app on the phone would."""
-    return shell(f"am start -W -a android.intent.action.VIEW -d '{address}'")
+    # To the copy that is walked: with a published Ferry beside it, Android would ask which.
+    return shell(f"am start -W -a android.intent.action.VIEW -d '{address}' {PACKAGE}")
 
 
 def looks(name: str) -> None:

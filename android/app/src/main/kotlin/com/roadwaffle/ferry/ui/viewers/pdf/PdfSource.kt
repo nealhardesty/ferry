@@ -42,6 +42,8 @@ internal class PdfLink(
     val at: List<Rect>,
     val page: Int?,
     val uri: Uri?,
+    /** How far down that page, in points from its top, where that is known. */
+    val down: Float? = null,
 )
 
 /** One page, held open for as long as it takes. */

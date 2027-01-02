@@ -24,9 +24,12 @@ object Keys {
     const val ICON_SIZE = "appearance.icon_size"
     const val FOLDERS_FIRST = "appearance.folders_first"
     const val SHOW_HIDDEN = "appearance.show_hidden"
+    const val DECORATION = "appearance.embellishments"
+    const val LOG_DETAIL = "diagnostics.log_detail"
     const val RECENTS = "recents.enabled"
     const val RECENT_FILES = "recents.files"
     const val RECENT_FOLDERS = "recents.folders"
+    const val CONTINUE_READING = "reading.continue"
 }
 
 /** Every setting as the core keeps it: its JSON, by its key. Empty until the core has answered. */

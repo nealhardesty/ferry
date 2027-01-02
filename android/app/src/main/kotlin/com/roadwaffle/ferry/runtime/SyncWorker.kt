@@ -36,6 +36,7 @@ class SyncWorker(
             tell(if (sync == null) Answer.ofDue(report) else Answer.ofSync(report))
         } catch (stopped: CancellationException) {
             if (!SyncService.isHolding) {
+                ferry.background.log.stopped(WakeSource.of(inputData.getString(NAME).orEmpty()), stopReason)
                 ferry.background.stopAtSafePoint()
                 withContext(NonCancellable) { withTimeoutOrNull(STOPPING_MS) { wake.join() } }
             }

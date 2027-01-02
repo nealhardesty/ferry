@@ -2,6 +2,8 @@ package com.roadwaffle.ferry.runtime
 
 import android.content.Context
 import androidx.annotation.Keep
+import com.roadwaffle.ferry.ui.viewers.pdf.ReadingCaches
+import com.roadwaffle.ferry.ui.viewers.pdf.ReadingOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -52,7 +54,14 @@ class Ferry(
         Repositories(core, events, scope) { id, page ->
             Destination.pending.value = Destination.Repository(id, page)
         }
-    val transfers = Transfers(core, events, scope, Inbox.folder(context))
+    val transfers =
+        Transfers(
+            core,
+            events,
+            scope,
+            Inbox.folder(context),
+            context.getSharedPreferences("transfers", Context.MODE_PRIVATE),
+        )
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
     val takenPages = TakenPages(core, File(folders.caches, "ops/pages"), scope)
@@ -63,6 +72,9 @@ class Ferry(
     /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
     suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
 
+    internal val readingOptions = ReadingOptions(core, scope)
+    internal val readingCaches = ReadingCaches(core, events, scope, folders.caches)
+
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {
         scope.launch { quietly { work() } }
@@ -70,7 +82,10 @@ class Ferry(
 
     private val changes = ChangeWatcher(context, core, scope, storage)
     val notices = Notices(context, core, events, scope)
-    val background = Background(context, core, scope, syncs, transfers, repositories, device, changes, notices)
+    private val wakes = WakeLog(File(folders.support, "background/wakes.jsonl"))
+    val background = Background(context, core, scope, syncs, transfers, repositories, device, changes, notices, wakes)
+    val selfTest = SelfTest(core, events, scope)
+    val welcome = Welcome(context, core)
 
     fun begin() {
         // The engine is built with this on first use: before anything syncs.
@@ -96,6 +111,7 @@ class Ferry(
         thumbnails.begin()
         places.begin()
         vaultFiles.begin()
+        readingCaches.begin()
         takenPages.begin()
         syncs.begin()
         transfers.begin()
@@ -108,6 +124,8 @@ class Ferry(
         drive.begin()
         repositories.begin()
         notices.begin()
+        // Before this process can be woken itself: what is still open was cut off with the one before.
+        quietly { wakes.settle(Allowance.exits(context)) }
         background.begin()
     }
 

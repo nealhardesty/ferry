@@ -20,6 +20,11 @@ DAV = "http://127.0.0.1:18080"
 S3 = "http://127.0.0.1:19000/ferry-test"
 
 
+def its_page():
+    """The page of a connection. Its locations stand below the edge; this button does not, and waits for a test."""
+    walk.see("Test Connection")
+
+
 def open_connection(name):
     """Its page, from Settings."""
     walk.tab("Settings")
@@ -27,7 +32,7 @@ def open_connection(name):
     walk.see("A connection is a server or an account.", part=True)
     # A location can have the same name, and stands above it.
     walk.tap(name, last=True)
-    walk.see("Locations on it")
+    its_page()
 
 
 def sign_in(password):
@@ -36,12 +41,12 @@ def sign_in(password):
     walk.see("Domain (optional)")
     walk.fill("Password", password)
     walk.reach("Save")
-    walk.see("Locations on it")
+    its_page()
 
 
 def connected():
     walk.see("Connected, ", part=True)
-    if any(walk.words(n) in ("Needs sign-in", "Sign In…") for n in walk.nodes()):
+    if any("Needs sign-in" in walk.words(n) or walk.words(n) == "Sign In…" for n in walk.nodes()):
         raise walk.Stopped("the page says connected, and still asks to sign in")
 
 
@@ -60,15 +65,15 @@ def change_connection() -> None:
     walk.see("Domain (optional)")
     walk.reach("Syncs use this connection. To use other shares, add another connection.")
     walk.reach("Save")
-    walk.see("Locations on it")
-    if any(walk.words(n) == "Needs sign-in" for n in walk.nodes()):
+    its_page()
+    if any("Needs sign-in" in walk.words(n) for n in walk.nodes()):
         raise walk.Stopped("saving the form as it was lost the password")
     walk.reach("Edit…")
     walk.see("Domain (optional)")
     walk.fill("Password", WRONG)
     walk.reach("Save")
     # It is tested without being asked.
-    walk.see("Needs sign-in")
+    walk.see("Needs sign-in", part=True)
     walk.see("The sign-in was not accepted.", part=True)
 
 
@@ -78,7 +83,7 @@ def sign_in_again() -> None:
     walk.tap(CONNECTION)
     walk.see("The sign-in was not accepted.", part=True)
     walk.tap("Sign In…")
-    walk.see("Locations on it")
+    its_page()
     sign_in(SECRET)
     connected()
     walk.go_back()
@@ -109,8 +114,8 @@ def told_to_sign_in() -> None:
             raise walk.Stopped("the file reached a server that refused the sign-in")
         walk.shell("cmd statusbar expand-notifications")
         walk.press(walk.see("needs you to sign in again", part=True))
-        walk.see("Locations on it")
-        walk.see("Needs sign-in")
+        its_page()
+        walk.see("Needs sign-in", part=True)
         sign_in(CHANGED)
         connected()
         walk.tab("Syncs")

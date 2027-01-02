@@ -140,6 +140,15 @@ data class PlacesState(
 
     fun location(id: Long): LocationRecord? = all.firstOrNull { it.id == id }
 
+    /**
+     * Whether the folder somebody is in may be written down for the next launch: not one inside a vault, whose
+     * names are kept off the device (SPEC §10.5), nor one of a place that is not known.
+     */
+    fun mayRemember(id: Long): Boolean {
+        val above = generateSequence(location(id)) { it.parentLocationId?.let(::location) }.take(all.size + 1).toList()
+        return above.isNotEmpty() && above.none { it.kind == LocationKind.VAULT || it.vaultId != null }
+    }
+
     /** How a location is named everywhere: "NAS", "NAS › Photos/2026". */
     fun name(
         id: Long,

@@ -14,7 +14,7 @@ Syncs, vaults, git, two panes and Google Drive work the same on both. A vault or
 ## What is different
 
 - Google wants a client ID of its own for each kind of device. The project can be the same. In **Set Up Google Drive**, choose **I have set up Drive on an iPhone or iPad**.
-- Android gives no table of contents for a PDF. Pages and bookmarks are there.
+- In a PDF that is made of pictures, Ferry on Android cannot recognize the words.
 
 ## What is not there
 
@@ -26,5 +26,4 @@ Syncs, vaults, git, two panes and Google Drive work the same on both. A vault or
 - Editing text. Ferry shows a text file, and another app can change it.
 - Syncing a folder on an SD card or a USB drive. Ferry opens them, and copies to and from them.
 - Trusting the certificate that an S3 server made for itself.
-- Ferry's log and a diagnostic report.
 - Sharing a folder on your network, and handing the setup to another phone. These are not on the iPhone yet either.

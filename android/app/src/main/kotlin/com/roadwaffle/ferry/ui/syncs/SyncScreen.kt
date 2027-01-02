@@ -55,6 +55,7 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
@@ -367,9 +368,11 @@ fun SyncScreen(
                     title = stringResource(R.string.sync_is_on),
                     icon = R.drawable.ic_sync,
                     detail = stringResource(R.string.sync_is_on_body),
-                    trailing = {
-                        Switch(sync.sync.settings.enabled, { on -> attempt { ferry.core.setSyncEnabled(id, on) } })
+                    modifier = Modifier.switched(sync.sync.settings.enabled),
+                    onClick = {
+                        attempt { ferry.core.setSyncEnabled(id, !sync.sync.settings.enabled) }
                     },
+                    trailing = { Switch(sync.sync.settings.enabled, onCheckedChange = null) },
                 )
                 Row(
                     title = stringResource(R.string.sync_reset),

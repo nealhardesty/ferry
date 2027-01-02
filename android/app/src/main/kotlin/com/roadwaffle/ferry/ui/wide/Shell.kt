@@ -22,6 +22,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import androidx.navigationevent.NavigationEventDispatcher
+import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.ui.AcknowledgementsRoute
 import com.roadwaffle.ferry.ui.AddLocationRoute
 import com.roadwaffle.ferry.ui.AllSyncsRoute
@@ -314,7 +315,24 @@ class Shell(
             } else {
                 fact(entry)?.place ?: return
             }
-        if (now != Place.Elsewhere) kept.edit { putString(placeKey(area), now.text) }
+        if (now == Place.Elsewhere) return
+        kept.edit { if (now.mayBeKept(places)) putString(placeKey(area), now.text) else remove(placeKey(area)) }
+    }
+
+    /** The places there are, which say what may be written down. Until they are known no folder is. */
+    private var places = PlacesState()
+
+    /** Called with every change of the places: what was kept and may not be goes, and what is on screen is kept. */
+    internal fun know(now: PlacesState) {
+        places = now
+        for (area in listOf(Area.MAIN, Area.SECOND)) {
+            if (last(area)?.mayBeKept(now) == false) kept.edit { remove(placeKey(area)) }
+        }
+        // The first screen was there before the places were.
+        for (area in panes) {
+            val entry = pane(area).controller.currentBackStackEntry ?: continue
+            if (entry.on<FolderRoute>()) remember(entry, area)
+        }
     }
 
     private fun placeKey(area: Area) = if (area == Area.MAIN) PLACE else PLACE_SECOND

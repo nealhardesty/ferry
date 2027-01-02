@@ -776,6 +776,12 @@
     <string name="transfers_none">Nothing is being copied</string>
     <string name="transfers_none_body">What you copy, move or delete is listed here.</string>
     <string name="transfers_go_on">Continue</string>
+    <!-- In "Copying files": what goes in or out of a vault is not named. -->
+    <string name="transfer_files">files</string>
+    <plurals name="transfers_failed">
+        <item quantity="one">%1$d copy or move could not be finished</item>
+        <item quantity="other">%1$d copies or moves could not be finished</item>
+    </plurals>
     <string name="transfer_copying">Copying %1$s</string>
     <string name="transfer_copied">Copied %1$s</string>
     <string name="transfer_moving">Moving %1$s</string>
@@ -894,7 +900,6 @@
     <string name="pdf_found_more">%1$d of more than %2$d</string>
     <string name="pdf_previous">Previous</string>
     <string name="pdf_next">Next</string>
-    <string name="pdf_dark">Dark Pages</string>
     <string name="pdf_trim">Trim Margins</string>
     <string name="pdf_right_to_left">Right to Left</string>
     <string name="pdf_back_to">Back to Page %1$d</string>

@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -40,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -72,6 +75,7 @@ import com.roadwaffle.ferry.ui.connections.AddLocationScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionEditScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionScreen
+import com.roadwaffle.ferry.ui.diagnostics.diagnostics
 import com.roadwaffle.ferry.ui.drive.DriveAccountScreen
 import com.roadwaffle.ferry.ui.drive.DriveArrivals
 import com.roadwaffle.ferry.ui.drive.driveScreens
@@ -115,10 +119,14 @@ import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
 import com.roadwaffle.ferry.ui.vaults.VaultSettingsScreen
 import com.roadwaffle.ferry.ui.viewers.ViewerScreen
+import com.roadwaffle.ferry.ui.welcome.WelcomeScreen
+import com.roadwaffle.ferry.ui.welcome.isWelcome
+import com.roadwaffle.ferry.ui.wide.Key
 import com.roadwaffle.ferry.ui.wide.Layout
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.Navigator
 import com.roadwaffle.ferry.ui.wide.NothingChosen
+import com.roadwaffle.ferry.ui.wide.OnKey
 import com.roadwaffle.ferry.ui.wide.Place
 import com.roadwaffle.ferry.ui.wide.Shell
 import com.roadwaffle.ferry.ui.wide.StatusStrip
@@ -314,28 +322,41 @@ fun FerryRoot(runtime: FerryRuntime) =
                 }
 
                 is CoreState.Ready -> {
-                    Guarded(now.ferry) {
-                        val shell = rememberShell()
-                        Box {
-                            Main(now.ferry, shell)
-                            QuickSyncBanner(
-                                now.ferry,
-                                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
-                            ) { id ->
-                                shell.place.navigate(SyncRoute(id)) { launchSingleTop = true }
-                                shell.place.navigate(SyncListRoute(id, SyncList.OPTIONS))
-                            }
-                        }
-                        TransferQuestions(now.ferry)
-                        CompositionLocalProvider(LocalShell provides shell) {
-                            RepositoryDialogs(now.ferry)
-                            SharedToFerry(now.ferry)
-                        }
-                    }
+                    Guarded(now.ferry) { Touches(now.ferry) { Opened(now.ferry) } }
                 }
             }
         }
     }
+
+/** Ferry with its core running and nothing locked. */
+@Composable
+private fun Opened(ferry: Ferry) {
+    // What Welcome ended with is opened once there is something to open it in.
+    var next by remember { mutableStateOf<Any?>(null) }
+    if (isWelcome(ferry)) return WelcomeScreen(ferry) { next = it }
+    val shell = rememberShell()
+    Box {
+        Main(ferry, shell)
+        QuickSyncBanner(
+            ferry,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
+        ) { id ->
+            shell.place.navigate(SyncRoute(id)) { launchSingleTop = true }
+            shell.place.navigate(SyncListRoute(id, SyncList.OPTIONS))
+        }
+    }
+    LaunchedEffect(Unit) {
+        next?.let { shell.place.navigate(it) }
+        next = null
+    }
+    TransferQuestions(ferry)
+    CompositionLocalProvider(LocalShell provides shell) {
+        RepositoryDialogs(ferry)
+        SharedToFerry(ferry)
+    }
+}
+
+private fun NavBackStackEntry?.isFolder() = this?.destination?.hasRoute(FolderRoute::class) == true
 
 /** A bar at the bottom on a phone, one sidebar with everything where there is room (SPEC §16.1). */
 @Composable
@@ -363,6 +384,11 @@ private fun Main(
     val scope = rememberCoroutineScope()
     var gone by remember { mutableStateOf(false) }
     if (gone) LinkGone { gone = false }
+    if (!shell.plan.wide) {
+        OnKey(Key.BROWSE) { open(Tab.BROWSE) }
+        OnKey(Key.SYNCS) { open(Tab.SYNCS) }
+        OnKey(Key.RECENTS) { open(Tab.RECENTS) }
+    }
     val destination by Destination.pending.collectAsStateWithLifecycle()
     LaunchedEffect(destination) {
         val to = destination ?: return@LaunchedEffect
@@ -421,7 +447,18 @@ private fun Main(
     val shown = current ?: if (shell.two) shell.tabOf(entry) else null
     val tabs: (@Composable () -> Unit)? =
         if (shown == null) {
-            null
+            // Deep in a folder there is no bar. What could not be copied is said there all the same.
+            val copies by ferry.transfers.state.collectAsStateWithLifecycle()
+            val seen by ferry.transfers.seen.collectAsStateWithLifecycle()
+            if (copies.active.isEmpty() && copies.failedSince(seen).isNotEmpty() && entry.isFolder()) {
+                {
+                    Box(Modifier.navigationBarsPadding()) {
+                        TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
+                    }
+                }
+            } else {
+                null
+            }
         } else {
             {
                 Column {
@@ -440,7 +477,7 @@ private fun Main(
                                 selected = tab == current,
                                 onClick = { open(tab) },
                                 icon = { icon(tab) },
-                                label = { Text(stringResource(tab.title)) },
+                                label = { TabName(tab) },
                             )
                         }
                     }
@@ -457,6 +494,16 @@ private fun Shell.tabOf(entry: NavBackStackEntry?): Tab =
         Place.Recents -> Tab.RECENTS
         else -> Tab.BROWSE
     }
+
+/** On one line: with the largest letters a word would be broken in the middle, so there it is only as large as fits. */
+@Composable
+private fun TabName(tab: Tab) =
+    Text(
+        stringResource(tab.title),
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = LocalTextStyle.current.fontSize),
+        maxLines = 1,
+        softWrap = false,
+    )
 
 /** The bar at the foot with two panes above it: symbols alone, since both want the height. */
 @Composable
@@ -539,6 +586,7 @@ private fun NavGraphBuilder.screens(
     composable<AppearanceRoute> { AppearanceScreen(ferry, back) }
     composable<FilesSettingsRoute> { FilesScreen(ferry, back) }
     composable<NotificationsRoute> { NotificationsScreen(ferry, back) }
+    diagnostics(ferry, nav, back)
     repositories(ferry, nav, back)
     help(nav, back)
     composable<AutomationRoute> { AutomationScreen(ferry, back) }

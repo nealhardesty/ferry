@@ -49,7 +49,7 @@ import uniffi.ferry_ffi.RepoMark
 
 /** Never by colour alone: the mark is a word in the row. */
 @StringRes
-private fun RepoMark.words(): Int =
+internal fun RepoMark.words(): Int =
     when (this) {
         RepoMark.CHANGED -> R.string.git_mark_changed
         RepoMark.NEW -> R.string.git_mark_new
@@ -131,7 +131,7 @@ internal fun ItemRow(
         title = item.name,
         icon = item.icon(),
         modifier =
-            modifier.carried(item.isCarried && shown.onPage == null) {
+            modifier.worked(shown) { menu = true }.carried(item.isCarried && shown.onPage == null) {
                 shown.onCarry()?.also { menu = false }
             },
         detail = listOfNotNull(shown.words(), itemDetail(context, item)).joinToString(" · "),
@@ -168,6 +168,7 @@ internal fun ItemCell(
     val says = shown.words() ?: cellDetail(context, item)
     Column(
         modifier
+            .worked(shown) { menu = true }
             .carried(item.isCarried && shown.onPage == null) { shown.onCarry()?.also { menu = false } }
             .clip(RoundedCornerShape(12.dp))
             .combinedClickable(

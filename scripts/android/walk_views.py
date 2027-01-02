@@ -67,6 +67,9 @@ def view(name: str) -> None:
     # The menu stays open, so that the list can be seen to change behind it.
     if any(words(n) == "Refresh" or words(n) == "Sort By" for n in nodes()):
         shell("input keyevent BACK")
+        # While it closes it still takes the next tap.
+        wait("the menu to close", lambda: not any(words(n) in ("Refresh", "Sort By") for n in nodes()))
+        time.sleep(0.5)
 
 
 def shown(text: str) -> bool:

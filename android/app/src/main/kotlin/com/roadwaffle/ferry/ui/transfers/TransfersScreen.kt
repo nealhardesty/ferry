@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,6 +40,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.isActive
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
@@ -65,6 +68,7 @@ fun TransfersScreen(
 ) {
     val state by ferry.transfers.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    LaunchedEffect(state.jobs) { ferry.transfers.see() }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(stringResource(R.string.transfers_title)) },
@@ -78,6 +82,7 @@ fun TransfersScreen(
     }) { padding ->
         if (state.jobs.isEmpty()) {
             return@Scaffold EmptyState(
+                Drawing.MOORED,
                 R.drawable.ic_check,
                 stringResource(R.string.transfers_none),
                 stringResource(R.string.transfers_none_body),
@@ -155,7 +160,8 @@ fun TransferStrip(
     onOpen: () -> Unit,
 ) {
     val state by ferry.transfers.state.collectAsStateWithLifecycle()
-    val job = state.active.firstOrNull() ?: return
+    val seen by ferry.transfers.seen.collectAsStateWithLifecycle()
+    val job = state.active.firstOrNull() ?: return FailedStrip(state.failedSince(seen), onOpen, ferry.transfers::see)
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).testTag("transfer-strip"),
@@ -166,6 +172,36 @@ fun TransferStrip(
                 Text(job.title(LocalContext.current), style = MaterialTheme.typography.bodyMedium)
             }
             Progress(job)
+        }
+    }
+}
+
+/** What could not be done, until somebody looks or puts it away: it is not said anywhere else. */
+@Composable
+private fun FailedStrip(
+    failed: List<TransferRecord>,
+    onOpen: () -> Unit,
+    onSeen: () -> Unit,
+) {
+    if (failed.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = colors.errorContainer,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).testTag("transfer-failed"),
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 4.dp),
+            Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically,
+        ) {
+            Symbol(R.drawable.ic_error)
+            Text(
+                failed.singleOrNull()?.ending(LocalContext.current)
+                    ?: pluralStringResource(R.plurals.transfers_failed, failed.size, failed.size),
+                Modifier.weight(1f).padding(vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            SymbolButton(R.drawable.ic_close, R.string.close, onClick = onSeen)
         }
     }
 }
@@ -268,11 +304,26 @@ fun TransferRecord.icon(): Int =
         else -> R.drawable.ic_arrow_forward
     }
 
+/** "Copying Photos: it could not be finished". */
+fun TransferRecord.ending(context: Context): String =
+    when (state) {
+        TransferState.FAILED -> context.getString(R.string.spoken_transfer_failed, title(context))
+        TransferState.CANCELLED -> context.getString(R.string.spoken_transfer_stopped, title(context))
+        else -> title(context)
+    }
+
 /** "Copying Photos", "Deleted 3 items". */
 fun TransferRecord.title(context: Context): String {
     val one = sourcePaths.singleOrNull()?.let(::lastName)
     val what =
-        one ?: context.resources.getQuantityString(R.plurals.items, sourcePaths.size, sourcePaths.size)
+        when {
+            one != null -> one
+
+            // Nothing is named in or out of a vault (SPEC §10.5), not even how many.
+            sourcePaths.isEmpty() -> context.getString(R.string.transfer_files)
+
+            else -> context.resources.getQuantityString(R.plurals.items, sourcePaths.size, sourcePaths.size)
+        }
     val over = state == TransferState.DONE
     return context.getString(
         when (kind) {

@@ -56,6 +56,20 @@ class TransfersTest : CoreFixture() {
         }
 
     @Test
+    fun `a copy that fails is told of until somebody looks, and never again`() =
+        runBlocking {
+            val phone = places.phone().id
+            file("From/a.txt", "a")
+            transfers.copy(Selection(phone, listOf("From/gone.txt")), phone, "From")
+            val now = over()
+            assertEquals(TransferState.FAILED, now.jobs.single().state)
+            assertEquals(1, now.failedSince(transfers.seen.value).size)
+            transfers.see()
+            assertTrue(now.failedSince(transfers.seen.value).isEmpty())
+            assertEquals("it stays in the list", 1, transfers.state.value.jobs.size)
+        }
+
+    @Test
     fun `a copy to a card that is taken out waits for it, and one elsewhere goes on`() =
         runBlocking {
             val phone = places.phone().id

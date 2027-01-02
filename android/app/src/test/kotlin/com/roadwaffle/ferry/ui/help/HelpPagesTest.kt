@@ -129,7 +129,7 @@ class HelpPagesTest {
         val unknown =
             allWords()
                 .flatMap { (page, text) -> text.names().map { page.topic.id to it } }
-                .filterNot { (_, name) -> isOnAScreen(name) || name in ELSEWHERE || name in COMING }
+                .filterNot { (_, name) -> isOnAScreen(name) || name in ELSEWHERE }
         assertEquals(emptyList<Pair<String, String>>(), unknown)
     }
 
@@ -139,19 +139,5 @@ class HelpPagesTest {
 
         /** Not Ferry's: what Android and Google call it on their own pages. */
         val ELSEWHERE = setOf("Force stop", "Enable custom URI scheme")
-
-        /** In Help already, and being built: the PDF reader's second part and the screen of one conflict. */
-        val COMING =
-            setOf(
-                "Reading Options",
-                "Paper",
-                "White",
-                "Sepia",
-                "Gray",
-                "Black",
-                "Automatic",
-                "Tap the Edges to Turn",
-                "Scroll by Itself",
-            )
     }
 }

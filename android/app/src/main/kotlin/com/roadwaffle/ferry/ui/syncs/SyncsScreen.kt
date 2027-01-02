@@ -30,6 +30,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.LiveRun
 import com.roadwaffle.ferry.ui.SyncList
+import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
@@ -76,6 +77,7 @@ fun SyncsScreen(
         if (!state.loaded || !places.loaded) return@Scaffold Waiting(Modifier.padding(padding))
         if (state.syncs.isEmpty()) {
             return@Scaffold EmptyState(
+                drawing = Drawing.CROSSING,
                 icon = R.drawable.ic_sync,
                 title = stringResource(R.string.syncs_none),
                 detail = stringResource(R.string.syncs_none_advice),

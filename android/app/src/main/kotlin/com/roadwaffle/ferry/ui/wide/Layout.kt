@@ -231,6 +231,7 @@ private fun Beginning(
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
+    LaunchedEffect(places) { if (places.loaded) shell.know(places) }
     for (area in shell.panes) {
         key(area) {
             val entry by shell.pane(area).controller.currentBackStackEntryAsState()

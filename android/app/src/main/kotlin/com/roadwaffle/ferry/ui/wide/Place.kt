@@ -101,6 +101,9 @@ fun Place.isThere(
         Place.Elsewhere -> false
     }
 
+/** Whether it may be written down: a folder inside a vault may not, for its name alone is part of the vault. */
+fun Place.mayBeKept(places: PlacesState): Boolean = this !is Place.Folder || places.mayRemember(locationId)
+
 /** A folder and those above it, from the top: "a/b" is "", "a", "a/b". */
 fun crumbs(path: String): List<String> =
     listOf("") + path.split('/').filter { it.isNotEmpty() }.runningReduce { above, name -> "$above/$name" }
