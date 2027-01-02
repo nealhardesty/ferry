@@ -107,6 +107,30 @@ fn a_change_reaches_a_server_in_under_ten_seconds_and_starts_one_run() {
     assert!(server.path().join("papers/second.txt").exists());
 }
 
+/// What a first run writes is told as hundreds of changes at once. They are
+/// its own, and start no second run.
+#[test]
+fn a_first_run_of_many_files_is_the_only_one() {
+    let mut bench = bench(&["a", "b"], &two("\"~/a\", \"~/b\"", "\"change\""));
+    for index in 0..700 {
+        bench.write(&format!("home/a/{index}/deep/file.txt"), b"words");
+    }
+    bench.start_daemon();
+    until("its first run", || {
+        sync_now(&bench)["last_run"]["result"] == "done"
+    });
+    assert_eq!(files(&bench.path("home/b")).len(), 700);
+    std::thread::sleep(Duration::from_secs(12));
+    assert_eq!(runs(&bench), 1);
+    // And a change of somebody's own still does.
+    bench.write("home/b/9/deep/file.txt", b"other words");
+    until("the other folder has it", || {
+        std::fs::read(bench.path("home/a/9/deep/file.txt")).unwrap() == b"other words"
+    });
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(runs(&bench), 2);
+}
+
 /// The first folder, and then the second, becomes another one that is
 /// empty. However often the daemon tries, nobody loses a file.
 #[test]

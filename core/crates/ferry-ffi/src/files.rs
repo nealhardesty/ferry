@@ -350,7 +350,7 @@ pub(crate) fn natural_key(name: &str) -> Vec<(u8, u128, String)> {
     key
 }
 
-fn sorted(entries: &[FileEntry], request: &ListRequest) -> Vec<FileEntry> {
+pub(crate) fn sorted(entries: &[FileEntry], request: &ListRequest) -> Vec<FileEntry> {
     let mut entries: Vec<FileEntry> = entries
         .iter()
         .filter(|entry| request.show_hidden || !entry.hidden)

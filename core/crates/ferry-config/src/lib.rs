@@ -21,6 +21,7 @@ mod made;
 mod place;
 mod read;
 mod setup;
+mod typed;
 mod watch;
 mod write;
 
@@ -40,6 +41,7 @@ pub use setup::{
     Connection, Kind, Repository, Setting, Setup, Sync, Value, Vault, mode_word, usual_when,
 };
 
+pub use typed::line_typed;
 pub use watch::Watch;
 
 use file::{OnDisk, State};
@@ -168,6 +170,17 @@ pub struct Where {
     pub home: Home,
     /// What this computer is called.
     pub computer: String,
+}
+
+/// An entry of the setup file as lines put into it make it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// It is new.
+    pub new: bool,
+    /// How it stands in the file, its heading first.
+    pub lines: Vec<String>,
+    /// What is wrong with the file then. It is not written with a mistake.
+    pub mistakes: Vec<Mistake>,
 }
 
 /// The setup file of one data folder.
@@ -349,6 +362,97 @@ impl Keeper {
             .unwrap_or_default())
     }
 
+    /// What lines put into an entry would make of it ([`line_typed`]).
+    /// Nothing is changed.
+    ///
+    /// # Errors
+    ///
+    /// The [`Problem`] with the file as it is.
+    pub fn would_put(
+        &self,
+        kind: Kind,
+        name: &str,
+        lines: &[(String, Option<Value>)],
+    ) -> Result<Entry, Error> {
+        Ok(self.put_into(kind, name, lines)?.0)
+    }
+
+    fn put_into(
+        &self,
+        kind: Kind,
+        name: &str,
+        lines: &[(String, Option<Value>)],
+    ) -> Result<(Entry, String), Error> {
+        let text = self.text().map_err(Error::Problem)?.unwrap_or_default();
+        let home = &self.place.home;
+        let new = !read(&text, home).is_ok_and(|setup| setup.has(kind, name));
+        let put =
+            write::put(&text, kind, name, lines, home).map_err(|error| self.not_written(error))?;
+        let mistakes = read(&put.text, home).err().unwrap_or_default();
+        let entry = Entry {
+            new,
+            lines: put.lines,
+            mistakes,
+        };
+        Ok((entry, put.text))
+    }
+
+    /// Takes an entry out of the file that was never set up in the core,
+    /// because it still waits. Whether there was such a one.
+    ///
+    /// # Errors
+    ///
+    /// When another entry still uses it, or the file cannot be written.
+    pub async fn take_out(&self, core: &Core, kind: Kind, name: &str) -> Result<bool, Error> {
+        let waits = |held: &Held| held.kind == kind && held.name == name;
+        if !self.held().iter().any(waits) {
+            return Ok(false);
+        }
+        let _alone = self.alone.lock().await;
+        // What was written there meanwhile is used first.
+        self.follow_alone(core, false, false).await?;
+        let text = self.text().map_err(Error::Problem)?.unwrap_or_default();
+        if !read(&text, &self.place.home).is_ok_and(|setup| setup.has(kind, name)) {
+            return Ok(false);
+        }
+        let text = self.changed(&text, &[Edit::Remove(kind, name.to_owned())])?;
+        self.write(&text)?;
+        // The last entry of a file may go by a command.
+        let mut state = State::load(&self.place.data_dir);
+        state.applied = Some(text);
+        state.held.retain(|held| !waits(held));
+        state.save(&self.place.data_dir)?;
+        self.follow_alone(core, true, false).await?;
+        Ok(true)
+    }
+
+    /// Puts lines into an entry, which is made when it is not there, and
+    /// writes the file if it is right then. Using it is [`Keeper::apply`].
+    ///
+    /// # Errors
+    ///
+    /// The [`Problem`] with the file as it is, one that this computer has
+    /// not used yet included; and when the file cannot be written.
+    pub async fn put(
+        &self,
+        core: &Core,
+        kind: Kind,
+        name: &str,
+        lines: &[(String, Option<Value>)],
+    ) -> Result<Entry, Error> {
+        let _alone = self.alone.lock().await;
+        match self.follow_alone(core, false, false).await {
+            Ok(_) => {}
+            Err(Error::Problem(Problem::Missing | Problem::Empty)) => self.write_last_good()?,
+            Err(error) => return Err(error),
+        }
+        let (entry, text) = self.put_into(kind, name, lines)?;
+        if entry.mistakes.is_empty() {
+            self.write(&text)?;
+        }
+        Ok(entry)
+    }
+
     async fn follow_alone(
         &self,
         core: &Core,
@@ -479,14 +583,18 @@ impl Keeper {
     }
 
     fn changed(&self, text: &str, edits: &[Edit]) -> Result<String, Error> {
-        write::change(text, edits, &self.place.home).map_err(|error| match error {
+        write::change(text, edits, &self.place.home).map_err(|error| self.not_written(error))
+    }
+
+    fn not_written(&self, error: NotWritten) -> Error {
+        match error {
             NotWritten::Mistakes(mistakes) => Error::Problem(Problem::Mistakes(mistakes)),
             NotWritten::Unclear => Error::Words(format!(
                 "the setup file could not be changed without changing what else it says. Another \
                  entry may still use this one: look in {}",
                 self.place.file.display()
             )),
-        })
+        }
     }
 }
 

@@ -12,7 +12,7 @@ use std::time::Duration;
 use ferry_db::{LocationId, Side, SyncId};
 use ferry_engine::filter::Because;
 use ferry_engine::{LeftOut, PathReport};
-use ferry_store::RelPath;
+use ferry_store::{RelPath, Store, StoreExt as _};
 use serde::{Deserialize, Serialize};
 
 use crate::background::change_delay;
@@ -20,6 +20,7 @@ use crate::convert::now_ms;
 use crate::core::{Core, Shared};
 use crate::error::{ErrorKind, FerryError};
 use crate::events::Event;
+use crate::files::{FileEntry, ListRequest, sorted};
 use crate::runtime;
 use crate::sync_runs::{RunTrigger, SyncAction, SyncItemState};
 
@@ -33,9 +34,11 @@ pub(crate) const FOLDER_AWAY: &str = "folder_away";
 /// it is not copied to another computer with the setup.
 const PAUSES: &str = "computer.paused";
 
-/// How many changed paths are looked at one by one. More than that, and it
-/// is taken that the run is worth it.
-const ONE_BY_ONE: usize = 500;
+/// How many changed paths are looked at one by one, each with one question
+/// to this computer's own disk. That is less than a run, which reads every
+/// folder on both sides, and it ends at the first path that is news. The
+/// limit is for the memory the names take.
+const ONE_BY_ONE: usize = 50_000;
 
 /// How long a watcher's reports are gathered before they are looked at.
 const GATHER: Duration = Duration::from_millis(300);
@@ -462,7 +465,82 @@ impl Shared {
     }
 }
 
+/// The store such a folder is in, and the folder in it. On this computer
+/// that is the whole disk: a link on the way is followed by the system.
+async fn outside(
+    shared: &Arc<Shared>,
+    connection_id: Option<i64>,
+    path: String,
+) -> Result<(Arc<dyn Store>, RelPath), FerryError> {
+    match connection_id {
+        Some(_) => Ok((
+            shared.open_outside(connection_id, String::new()).await?,
+            crate::convert::rel_path(&path)?,
+        )),
+        None => Ok((shared.open_outside(None, path).await?, RelPath::root())),
+    }
+}
+
 impl Core {
+    /// The entries of a folder that is no location: one of this computer, by
+    /// its whole path, or one in a connection (SPEC §28.9: a folder is
+    /// chosen by looking). Nothing is kept of it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::list`].
+    #[doc(hidden)]
+    pub async fn list_outside(
+        &self,
+        connection_id: Option<i64>,
+        path: String,
+        request: ListRequest,
+    ) -> Result<Vec<FileEntry>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let (store, folder) = outside(&shared, connection_id, path).await?;
+            let entries = store.list_all(&folder).await?;
+            let entries: Vec<FileEntry> = entries.iter().map(FileEntry::from).collect();
+            Ok(sorted(&entries, &request))
+        })
+        .await
+    }
+
+    /// Makes such a folder, and its parents.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::create_folder`].
+    #[doc(hidden)]
+    pub async fn create_outside(
+        &self,
+        connection_id: Option<i64>,
+        path: String,
+    ) -> Result<(), FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            // A store makes folders inside itself, so on this computer it is
+            // opened at the nearest folder that is there.
+            let (store, folder) = match connection_id {
+                Some(_) => outside(&shared, connection_id, path).await?,
+                None => {
+                    let whole = std::path::Path::new(&path);
+                    let there = whole.ancestors().find(|at| at.is_dir());
+                    let there = there.unwrap_or(whole);
+                    let rest = whole.strip_prefix(there).unwrap_or(whole);
+                    (
+                        shared
+                            .open_outside(None, there.to_string_lossy().into_owned())
+                            .await?,
+                        crate::convert::rel_path(&rest.to_string_lossy())?,
+                    )
+                }
+            };
+            Ok(store.create_dir(&folder).await?)
+        })
+        .await
+    }
+
     /// Changes that a watcher of this computer's folders reports. Unlike
     /// [`Core::note_changed`] it says what changed, so that what a sync's
     /// own run wrote is known for that and starts nothing. `None`: it is

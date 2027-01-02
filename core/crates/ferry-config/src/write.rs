@@ -3,10 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use toml_edit::{Array, DocumentMut, Item, RawString, Table, TableLike, Value as Toml};
+use toml_edit::{Array, DocumentMut, Item, Key, RawString, Table, TableLike, Value as Toml};
 
 use crate::place::Home;
-use crate::read::{Mistake, read};
+use crate::read::{Mistake, names_secret, read};
 use crate::setup::{Kind, Setting, Setup, Value};
 
 /// What a file that `ferry` begins has at its top.
@@ -258,24 +258,96 @@ fn make(document: &mut DocumentMut, edit: &Edit) {
             else {
                 return;
             };
-            match (value, table.get_mut(key)) {
-                (None, _) => {
-                    table.remove(key);
-                }
-                (Some(Value::List(list)), Some(Item::Value(Toml::Array(array)))) => {
-                    set_list(array, list);
-                }
-                (Some(value), Some(Item::Value(old))) => {
-                    let decor = old.decor().clone();
-                    *old = toml(value);
-                    *old.decor_mut() = decor;
-                }
-                (Some(value), _) => {
-                    table.insert(key, Item::Value(toml(value)));
-                }
-            }
+            set_line(table, key, value.as_ref());
         }
     }
+}
+
+/// Puts a value into a line of a table, or takes the line out.
+fn set_line(table: &mut dyn TableLike, key: &str, value: Option<&Value>) {
+    match (value, table.get_mut(key)) {
+        (None, _) => {
+            table.remove(key);
+        }
+        (Some(Value::List(list)), Some(Item::Value(Toml::Array(array)))) => {
+            set_list(array, list);
+        }
+        (Some(value), Some(Item::Value(old))) => {
+            let decor = old.decor().clone();
+            *old = toml(value);
+            *old.decor_mut() = decor;
+        }
+        (Some(value), _) => {
+            table.insert(key, Item::Value(toml(value)));
+        }
+    }
+}
+
+/// A file with lines put into one entry, which is made when it is not
+/// there.
+pub(crate) struct Put {
+    /// The whole file.
+    pub text: String,
+    /// The entry as it stands in it.
+    pub lines: Vec<String>,
+}
+
+/// Puts lines into the entry `name`. Whether the file is right afterwards
+/// is for the caller to ask: here is only made sure that no other entry has
+/// changed. `None` as a value takes a line out.
+pub(crate) fn put(
+    text: &str,
+    kind: Kind,
+    name: &str,
+    lines: &[(String, Option<Value>)],
+    home: &Home,
+) -> Result<Put, NotWritten> {
+    let text = if text.trim().is_empty() {
+        BEGINNING
+    } else {
+        text
+    };
+    let before = read(text, home).map_err(NotWritten::Mistakes)?;
+    let mut document: DocumentMut = text
+        .replace("\r\n", "\n")
+        .parse()
+        .map_err(|_| NotWritten::Unclear)?;
+    if !before.has(kind, name) {
+        make(&mut document, &Edit::Add(kind, name.to_owned(), Vec::new()));
+    }
+    let Some(table) = tables(&mut document, kind)
+        .and_then(|parent| parent.get_mut(name))
+        .and_then(Item::as_table_like_mut)
+    else {
+        return Err(NotWritten::Unclear);
+    };
+    for (key, value) in lines {
+        set_line(table, key, value.as_ref());
+    }
+    let mut shown = vec![format!("[{}.{}]", kind.word(), Key::new(name))];
+    shown.extend(table.iter().filter_map(|(key, item)| {
+        if names_secret(key) {
+            // It was typed where it does not belong; it is not said again.
+            return Some(format!("{} = (not shown)", Key::new(key)));
+        }
+        let value = item.as_value()?.clone().decorated("", "");
+        Some(format!("{} = {value}", Key::new(key)))
+    }));
+    let text = like(text, document.to_string());
+    if let Ok(after) = read(&text, home) {
+        let others = |setup: &Setup| -> Vec<(Kind, String, Vec<Setting>)> {
+            Kind::ALL
+                .iter()
+                .flat_map(|kind| setup.names(*kind).into_iter().map(|name| (*kind, name)))
+                .filter(|(of, has)| (*of, has.as_str()) != (kind, name))
+                .map(|(kind, name)| (kind, name.clone(), setup.settings(kind, name, home)))
+                .collect()
+        };
+        if others(&before) != others(&after) {
+            return Err(NotWritten::Unclear);
+        }
+    }
+    Ok(Put { text, lines: shown })
 }
 
 /// The keys that hold a folder.

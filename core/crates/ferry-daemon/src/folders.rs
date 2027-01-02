@@ -30,8 +30,9 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(5 * 60);
 /// How long what the system tells is gathered before it is passed on.
 const GATHER: Duration = Duration::from_millis(200);
 
-/// More names than this are not passed on one by one.
-const ONE_BY_ONE: usize = 400;
+/// More names than this are not passed on one by one. A first run writes
+/// many at once, and only by their names is it known that it was the run.
+const ONE_BY_ONE: usize = 20_000;
 
 /// A folder to be told about.
 #[derive(Debug, Clone, PartialEq, Eq)]

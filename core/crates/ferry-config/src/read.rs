@@ -86,7 +86,7 @@ const SECRETS: &[&str] = &[
     "identity",
 ];
 
-fn names_secret(key: &str) -> bool {
+pub(crate) fn names_secret(key: &str) -> bool {
     let key = key.to_lowercase().replace('-', "_");
     SECRETS
         .iter()

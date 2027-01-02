@@ -413,6 +413,45 @@ impl Shared {
         }
     }
 
+    /// A folder that is no location: one of this computer, or one in a
+    /// connection. Nothing is kept of it.
+    pub(crate) async fn open_outside(
+        &self,
+        connection_id: Option<i64>,
+        root_path: String,
+    ) -> Result<Arc<dyn Store>, FerryError> {
+        self.ensure_running()?;
+        let as_of = self.registry.changes();
+        let now = ferry_db::UnixMillis::default();
+        let location = Location {
+            id: LocationId(0),
+            spec: ferry_db::LocationSpec {
+                kind: if connection_id.is_some() {
+                    LocationKind::Remote
+                } else {
+                    LocationKind::Device
+                },
+                name: String::new(),
+                connection_id: connection_id.map(ConnectionId),
+                root_path,
+                bookmark: None,
+                vault_id: None,
+            },
+            abilities: None,
+            probed_at: None,
+            marker: None,
+            created_at: now,
+            updated_at: now,
+            hidden: true,
+            parent_location_id: None,
+            parent_path: None,
+        };
+        if self.tailscale_off_for(&location) == Some(backends::Tailnet::Only) {
+            return Err(self.not_tried_without_tailscale(connection_id.unwrap_or(0)));
+        }
+        self.open_location(&location, as_of).await
+    }
+
     /// The backend of a remote location, from its connection as saved.
     async fn backend_of(
         &self,
