@@ -236,9 +236,59 @@ def strip() -> None:
     before = done()
     press(see("Stop Left"))
     # What it had copied is itself a change of a folder that is synced on change, so the core soon begins a new run
-    # (SPEC §5.7): then it counts from the start.
+    # (SPEC §5.7): then it counts from the start. Turn Off is what holds.
     wait("the run to end", lambda: len(now := done()) < 2 or now[0] < before[0])
+    off = see("Turn off “Left”")
+    picture("05-stopped")
+    press(off)
+    wait("the offer to go", lambda: not shown("Turn off “Left”"))
+    wait("the run to end for good", lambda: not shown("Stop Left"))
+    copied = len(shell("ls /sdcard/Left").split())
+    time.sleep(40)
+    if shown("Stop Left") or len(shell("ls /sdcard/Left").split()) != copied:
+        raise Stopped("a sync that was turned off runs again")
     go_back()
+
+
+def turned() -> None:
+    """A page opened from Settings, turned on its side and back, still leads to Settings."""
+    for turns in ((1, 0), (1,)):
+        shell(f"am force-stop {walk.PACKAGE}")
+        launch()
+        tab("Settings")
+        reach("Appearance")
+        see("Default view")
+        try:
+            for turn in turns:
+                shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {turn}")
+                time.sleep(4)
+            see("Default view")
+            go_back()
+            time.sleep(2)
+            if shown("Default view"):
+                raise Stopped("Back did not close the page")
+            see("Locations and Connections")
+            picture(f"09-turned-{len(turns)}")
+        finally:
+            shell("settings put system user_rotation 0")
+            time.sleep(3)
+
+
+def outside() -> None:
+    """Any app can start Ferry's screen, with whatever it likes: it goes nowhere but by a link."""
+    main = f"{walk.PACKAGE}/com.roadwaffle.ferry.MainActivity"
+    for word in ("transfers", "vault-asked", "repository", "review"):
+        shell(f"am force-stop {walk.PACKAGE}")
+        shell(f"am start -W -n {main} -a {word}.1 --es go {word} --el id 1")
+        time.sleep(3)
+        if not any(n.get("selected") == "true" and "Browse" in everything(n) for n in nodes()):
+            raise Stopped(f"another app led to {word}")
+    told = shell(f"am start -W -n {walk.PACKAGE}/com.roadwaffle.ferry.FromFerry -a transfers.0 --es go transfers")
+    time.sleep(3)
+    if shown("Copies and Moves"):
+        raise Stopped(f"another app can start the inner door: {told}")
+    shell(f"am start -W -a android.intent.action.VIEW -d ferry://syncs -p {walk.PACKAGE}")
+    wait("a link to lead to Syncs", lambda: [n for n in nodes() if n.get("selected") == "true" and "Syncs" in everything(n)])
 
 
 class Heard(http.server.BaseHTTPRequestHandler):
@@ -382,7 +432,87 @@ def automation() -> None:
         raise Stopped("the file that was there is not the same")
 
 
-STEPS = [right_click, keys, about, plain_http, strip, automation]
+def notice(words_of: str) -> None:
+    """From the notification, as a person goes there."""
+    wait(f"the notification “{words_of}”", lambda: words_of in notices())
+    shell("cmd statusbar expand-notifications")
+    press(see(words_of, part=True))
+
+
+def sync_number(name: str) -> str:
+    automation_page()
+    return number_of(name)
+
+
+def told() -> None:
+    """Runs that nobody watched, each with what it needs: a changed sync and a first run."""
+    shell(f"mkdir -p {HOME}/Plan; echo a >{HOME}/Plan/a.txt")
+    new_sync("Plan", "A New Folder on This Phone", review=False)
+    see("Up to date")
+    number = sync_number("Plan")
+    tab("Syncs")
+    tap("Plan")
+    reach("How It Syncs")
+    tap("Two-way")
+    tap("Mirror")
+    tap("Change")
+    see("The other folder is made a copy of the first.")
+    time.sleep(2)
+    shell("input keyevent HOME")
+    time.sleep(2)
+    ask("SYNC", f"--el sync {number}", KEY[0])
+    notice("“Plan” needs approval")
+    see("Approve and Sync")
+    picture("10-told-changed")
+    tap("Don’t Run")
+    shell(f"mkdir -p {HOME}/First; echo a >{HOME}/First/a.txt")
+    new_sync("First", "A New Folder on This Phone", review=True)
+    tap("Review Changes")
+    tap("Don’t Run")
+    number = sync_number("First")
+    shell("input keyevent HOME")
+    time.sleep(2)
+    ask("SYNC", f"--el sync {number}", KEY[0])
+    notice("“First” needs approval")
+    see("Approve and Sync")
+    picture("11-told-first")
+    tap("Don’t Run")
+
+
+def told_vault() -> None:
+    """A run that waits for a locked vault: its notification leads to the vault's own question."""
+    shell(f"mkdir -p {HOME}/Hidden; echo b >{HOME}/Hidden/b.txt")
+    new_sync("Hidden", "Safe", review=False)
+    see("Waiting for a vault to be unlocked")  # automation() has locked it
+    number = sync_number("Hidden and Safe")
+    shell("input keyevent HOME")
+    time.sleep(2)
+    ask("SYNC", f"--el sync {number}", KEY[0])
+    wait("the notification for the vault", lambda: "“Hidden and Safe” is waiting for a vault" in notices())
+    shell("cmd statusbar expand-notifications")
+    see("“Hidden and Safe” is waiting for a vault")
+    picture("12-told-vault")
+    tap("Unlock")
+    see("Password")
+    picture("13-told-unlock")
+
+
+def new_sync(name: str, to: str, review: bool) -> None:
+    launch()
+    walk.locations()
+    for folder in ("This Phone", "Ferry"):
+        reach(folder)
+    button_of(name, "More")
+    # The second once One-Tap Sync has a place to go to.
+    ways = ("Sync This Folder…", "Sync to Another Folder…")
+    press(wait("the way to a new sync", lambda: [n for n in nodes() if words(n) in ways])[0])
+    tap(to)
+    if review:
+        reach("Review the First Run")
+    reach("Start Syncing")
+
+
+STEPS = [right_click, keys, about, turned, outside, plain_http, strip, automation, told, told_vault]
 
 
 def main() -> int:

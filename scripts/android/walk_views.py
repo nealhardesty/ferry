@@ -415,14 +415,41 @@ def links() -> None:
     wait("the file after a yes", lambda: content("/sdcard/Send/second.txt") == "second")
 
 
+def open_shortcut(name: str) -> None:
+    """From the icon, as a person does: no other app, and no shell, can start where they lead."""
+    for turn in range(3):
+        shell(f"am force-stop {walk.PACKAGE}; input keyevent HOME")
+        time.sleep(2)
+        shell("input keyevent KEYCODE_ALL_APPS")
+        time.sleep(4)  # the icons move until the list is open
+        # The released Ferry may be there too, with the same name.
+        icons = wait("Ferry's icon", lambda: [n for n in nodes() if n.get("text") == "Ferry"])
+        if turn == len(icons):
+            break
+        x, y = center(icons[turn])
+        shell(f"input swipe {x} {y} {x} {y} 900")
+        see(name)
+        time.sleep(2)  # its menu moves too
+        tap(name)
+        time.sleep(3)
+        if f"{walk.PACKAGE}/" in shell("dumpsys activity activities | grep topResumedActivity"):
+            return
+    raise Stopped(f"the shortcut {name} opened no Ferry of this walk")
+
+
+def center(node) -> tuple[int, int]:
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    return (left + right) // 2, (top + bottom) // 2
+
+
 def shortcuts() -> None:
     """Android has them, for this copy of Ferry, and each opens its screen."""
     known = shell(f"dumpsys shortcut | grep -A400 'Package: {walk.PACKAGE}'")
     for name in ("syncs", "recents", "transfers"):
         if f"id={name}" not in known:
             raise Stopped(f"Android does not know the shortcut {name}")
-    for name, title in (("transfers", "Copies and Moves"), ("recents", "Recents"), ("syncs", "Syncs")):
-        shell(f"am start -W -n {walk.PACKAGE}/com.roadwaffle.ferry.MainActivity -a {name}.0 --es go {name}")
+    for name, title in (("Transfers", "Copies and Moves"), ("Recents", "Recents"), ("Syncs", "Syncs")):
+        open_shortcut(name)
         see(title)
 
 
