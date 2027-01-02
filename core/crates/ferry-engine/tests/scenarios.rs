@@ -15,7 +15,7 @@
 //! | `FERRY_SCENARIO_COUNT` | How many seeds (default 60) |
 //! | `FERRY_SCENARIO_BASE` | The first seed (default 1; `make test-scenarios SEED=n`) |
 //! | `FERRY_SCENARIO_SECONDS` | Keep going for this long instead of a count |
-//! | `FERRY_SCENARIO_CUT` | With a seed: play one cut, not all (`crash:57:after`, `crash:57:before`, `outage:1:12`) |
+//! | `FERRY_SCENARIO_CUT` | With a seed: play one cut, not all (`crash:57:after`, `crash:57:before`, `outage:1:12`, `lost:1:write:0:silence:once`) |
 //! | `FERRY_SCENARIO_ITEMS` | With a seed: print every item of every run, not only those that did not finish |
 
 #![allow(
@@ -37,8 +37,11 @@ use ferry_db::{ConflictRule, ExclusionId, RunResult, SyncMode};
 use ferry_engine::plan::key_of;
 use ferry_engine::trigger::Environment;
 use ferry_engine::{RunOptions, RunReport, SkipRow};
-use ferry_store::backend::sim::{SimItem, SimStore};
-use ferry_store::{Abilities, Ability, Bytes, EntryKind, Error as StoreError, RelPath, Store};
+use ferry_store::backend::sim::{Fault, Op, SimItem, SimStore, When};
+use ferry_store::{
+    Abilities, Ability, Bytes, EntryKind, Error as StoreError, Reason as StoreReason, RelPath,
+    Store,
+};
 
 // ---- a small generator ------------------------------------------------------
 
@@ -391,10 +394,60 @@ enum Cut {
     /// The app is killed at this store call; `after` says whether the call
     /// took effect first.
     Crash { calls: i64, after: bool },
+    /// A store does what it is asked and says that it did not.
+    Lost(Lost),
     /// Not cut at all: the run a cut one is compared with. It is started
     /// the way the cut one is, with everything approved, so that the two
     /// differ in the cut and in nothing else.
     Never,
+}
+
+/// A fault after the effect: on store `side`, from the call number `calls`
+/// (from 0) of the operation `op` on. The change is made, and the caller is
+/// told something else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Lost {
+    side: usize,
+    op: Op,
+    calls: u64,
+    answer: Answer,
+    /// Every such call from there on, and not that one alone.
+    lasting: bool,
+}
+
+/// What is said of a change that was made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answer {
+    /// Nothing: the connection went before the answer came.
+    Silence,
+    /// No. The store asked again by itself after silence, and its second
+    /// request met what the first had done.
+    Refusal,
+    /// What arrived is not what was sent.
+    Damage,
+}
+
+impl Lost {
+    const OPS: [Op; 5] = [Op::Write, Op::Rename, Op::Delete, Op::Copy, Op::CreateDir];
+
+    fn fault(self) -> Fault {
+        let error = match (self.answer, self.op) {
+            (Answer::Silence, _) => StoreError::unreachable("no answer came"),
+            (Answer::Damage, _) => StoreError::corrupt("it arrived damaged"),
+            (Answer::Refusal, Op::Write) => StoreError::conflict("another version is there")
+                .with_reason(StoreReason::VersionMismatch),
+            (Answer::Refusal, Op::Rename | Op::Delete) => {
+                StoreError::not_found("no such file or folder")
+            }
+            (Answer::Refusal, _) => StoreError::conflict("something is already there")
+                .with_reason(StoreReason::AlreadyExists),
+        };
+        let fault = Fault::fail(error)
+            .on(self.op)
+            .skip(self.calls)
+            .when(When::After);
+        if self.lasting { fault } else { fault.once() }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1348,7 +1401,7 @@ impl Driver {
                 // atomic way to swap them (SPEC §6.20, 18). The old one is in
                 // trash; the next run puts the new one there, and that is
                 // checked once it has resumed.
-                if (what == "crash" || what == "outage") && a.trash.contains(content) {
+                if matches!(what, "crash" | "outage" | "lost") && a.trash.contains(content) {
                     continue;
                 }
                 fail!(self, round, "P6 ({what}): {path} is gone from target {i}");
@@ -1370,10 +1423,13 @@ impl Driver {
         let survives = |i: usize, path: &RelPath, item: &SimItem| {
             item.kind != EntryKind::File
                 || after[i].tree.contains_key(path)
-                || item
-                    .content
-                    .as_ref()
-                    .is_some_and(|c| after[i].user.values().any(|now| now == c))
+                || item.content.as_ref().is_some_and(|c| {
+                    after[i].user.values().any(|now| now == c)
+                            // The new file came, and was not what was sent
+                            // (SPEC §6.20, 18). Once the run was resumed the
+                            // place is filled again, and that is checked.
+                            || (what == "lost" && after[i].trash.contains(c))
+                })
         };
         for (pair, is_first) in first.iter().enumerate() {
             if !*is_first {
@@ -1784,6 +1840,12 @@ impl Driver {
                         store.clear_faults();
                         let _ = report;
                     }
+                    Cut::Lost(lost) => {
+                        let store = self.stores()[lost.side].clone();
+                        store.inject(lost.fault());
+                        self.run_checked(round, "lost", options).await;
+                        store.clear_faults();
+                    }
                     Cut::Never => {}
                     Cut::Crash { calls, after } => {
                         let before = self.views();
@@ -1853,6 +1915,34 @@ impl Driver {
             }
         }
         self.views().into_iter().map(|v| v.user).collect()
+    }
+
+    /// Every file in a trash is one that Ferry lists (SPEC §6.8): it can be
+    /// put back, and it expires. However the run that put it there ended.
+    fn check_trash_listed(&self, round: usize) {
+        for (side, store) in self.stores().into_iter().enumerate() {
+            // A place is listed as it was asked for. Where a store takes
+            // `Docs` for `docs`, the folder may be there by the other name.
+            let cased = store.abilities().has(Ability::CaseSensitive);
+            let key = |path: &str| key_of(&p(path), cased);
+            let listed: BTreeSet<String> = self
+                .w
+                .pairs
+                .iter()
+                .enumerate()
+                .flat_map(|(i, pair)| self.w.trash(*pair).into_iter().map(move |row| (i, row)))
+                .filter(|(i, row)| match row.side {
+                    ferry_db::Side::Hub => side == 0,
+                    ferry_db::Side::Target => side == i + 1,
+                })
+                .map(|(_, row)| key(&row.trash_path))
+                .collect();
+            for path in store.files().keys() {
+                if path.starts_with(".sync-trash/") && !listed.contains(&key(path)) {
+                    fail!(self, round, "side {side}: no trash lists {path}");
+                }
+            }
+        }
     }
 
     /// The list the app shows (SPEC §6.15) names every folder a file skips
@@ -1976,6 +2066,7 @@ impl Driver {
             report = next;
         }
         self.check_known_skips(round);
+        self.check_trash_listed(round);
         // The preview agrees: nothing planned.
         let preview = self
             .w
@@ -2162,8 +2253,16 @@ fn under(roots: &BTreeSet<String>, key: &str) -> bool {
     })
 }
 
-/// How many store calls the first run of a round makes, uninterrupted.
-async fn calls_of_round(shape: &Shape, round: usize) -> i64 {
+/// What the first run of a round asks of the stores, uninterrupted.
+struct Calls {
+    /// How many calls there are.
+    all: i64,
+    /// Every call that changes something: the store, the operation, and how
+    /// many calls of that operation came to that store before it.
+    changing: Vec<(usize, Op, u64)>,
+}
+
+async fn calls_of_round(shape: &Shape, round: usize) -> Calls {
     let mut driver = Driver::new(shape);
     for r in 0..round {
         driver.round(r, None).await;
@@ -2176,6 +2275,9 @@ async fn calls_of_round(shape: &Shape, round: usize) -> i64 {
     driver.meddle(round, &mut rng).await;
     driver.edits(round, &mut rng).await;
     driver.ignore_edits(round).await;
+    for store in driver.stores() {
+        store.take_log();
+    }
     let before = driver.w.gate.calls();
     driver
         .w
@@ -2183,7 +2285,16 @@ async fn calls_of_round(shape: &Shape, round: usize) -> i64 {
         .run(driver.w.sync, RunOptions::manual().approve_everything())
         .await
         .unwrap();
-    driver.w.gate.calls() - before
+    let mut changing = Vec::new();
+    for (side, store) in driver.stores().into_iter().enumerate() {
+        for op in Lost::OPS {
+            changing.extend((0..store.count(op) as u64).map(|calls| (side, op, calls)));
+        }
+    }
+    Calls {
+        all: driver.w.gate.calls() - before,
+        changing,
+    }
 }
 
 /// P4: stopping after any action and running again reaches the same end
@@ -2281,7 +2392,10 @@ async fn scenario_cut(seed: u64, exhaustive: bool, pinned: &[Cut]) -> Stats {
     let mut stats = play(&shape, None).await.stats;
     let mut rng = Rng::new(seed ^ 0xC0FFEE);
     let round = rng.below(shape.rounds);
-    let calls = calls_of_round(&shape, round).await;
+    let Calls {
+        all: calls,
+        changing,
+    } = calls_of_round(&shape, round).await;
     let sides = shape.targets.len() + 1;
     // What the cut runs are compared with: the same history, with the
     // chosen round's run started the same way and left to finish.
@@ -2314,10 +2428,25 @@ async fn scenario_cut(seed: u64, exhaustive: bool, pinned: &[Cut]) -> Stats {
                     },
                 ]
             })
+            .chain(changing.iter().flat_map(|(side, op, calls)| {
+                [Answer::Silence, Answer::Refusal, Answer::Damage]
+                    .into_iter()
+                    .flat_map(move |answer| {
+                        [false, true].map(|lasting| {
+                            Cut::Lost(Lost {
+                                side: *side,
+                                op: *op,
+                                calls: *calls,
+                                answer,
+                                lasting,
+                            })
+                        })
+                    })
+            }))
             .collect()
     } else {
         let at = |rng: &mut Rng| rng.below(calls.max(1) as usize + 1) as i64;
-        vec![
+        let mut cuts = vec![
             Cut::Crash {
                 calls: at(&mut rng),
                 after: rng.chance(50),
@@ -2330,7 +2459,28 @@ async fn scenario_cut(seed: u64, exhaustive: bool, pinned: &[Cut]) -> Stats {
                 side: rng.below(sides),
                 calls: at(&mut rng) as u64,
             },
-        ]
+        ];
+        // One answer lost, and every answer from some point on.
+        for lasting in [false, true] {
+            if !changing.is_empty() {
+                let (side, op, calls) = *rng.pick(&changing);
+                let answer = *rng.pick(&[
+                    Answer::Silence,
+                    Answer::Silence,
+                    Answer::Refusal,
+                    Answer::Refusal,
+                    Answer::Damage,
+                ]);
+                cuts.push(Cut::Lost(Lost {
+                    side,
+                    op,
+                    calls,
+                    answer,
+                    lasting,
+                }));
+            }
+        }
+        cuts
     };
     for cut in cuts {
         let cut = Interrupt { round, cut };
@@ -2341,7 +2491,9 @@ async fn scenario_cut(seed: u64, exhaustive: bool, pinned: &[Cut]) -> Stats {
 
 /// `FERRY_SCENARIO_CUT`: the one cut to play when a seed is replayed, as
 /// `crash:<calls>:before`, `crash:<calls>:after` or
-/// `outage:<side>:<calls>`, in place of every cut there is.
+/// `outage:<side>:<calls>` or
+/// `lost:<side>:<operation>:<calls>:<answer>:<once or lasting>`, in place of
+/// every cut there is.
 fn one_cut() -> Option<Cut> {
     let text = std::env::var("FERRY_SCENARIO_CUT").ok()?;
     let parts: Vec<&str> = text.split(':').collect();
@@ -2354,6 +2506,17 @@ fn one_cut() -> Option<Cut> {
             side: side.parse().ok()?,
             calls: calls.parse().ok()?,
         }),
+        ["lost", side, op, calls, answer, times] => Some(Cut::Lost(Lost {
+            side: side.parse().ok()?,
+            op: Lost::OPS
+                .into_iter()
+                .find(|known| format!("{known:?}").eq_ignore_ascii_case(op))?,
+            calls: calls.parse().ok()?,
+            answer: [Answer::Silence, Answer::Refusal, Answer::Damage]
+                .into_iter()
+                .find(|known| format!("{known:?}").eq_ignore_ascii_case(answer))?,
+            lasting: *times == "lasting",
+        })),
         _ => None,
     }
 }
@@ -2545,6 +2708,106 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         "a file on its way from a mounted disk to the trash, and the store away in between: \
          the copy under its hidden name stayed, and nothing remembered it (SPEC §6.13)",
     ),
+    (
+        31,
+        Cut::Lost(Lost {
+            side: 0,
+            op: Op::Write,
+            calls: 0,
+            answer: Answer::Silence,
+            lasting: false,
+        }),
+        "a store that copies and replaces in one step: a file was overwritten and the \
+         answer lost, and the copy of the old version was deleted from the trash as if \
+         nothing had happened (SPEC §6.8)",
+    ),
+    (
+        14,
+        Cut::Lost(Lost {
+            side: 1,
+            op: Op::Write,
+            calls: 0,
+            answer: Answer::Silence,
+            lasting: true,
+        }),
+        "the same, with every answer lost from there on",
+    ),
+    (
+        17,
+        Cut::Lost(Lost {
+            side: 0,
+            op: Op::Copy,
+            calls: 0,
+            answer: Answer::Refusal,
+            lasting: false,
+        }),
+        "the copy to the trash was made, and called taken by the second request for it: \
+         every further name was taken in the same way, and the file could not be replaced \
+         that day (SPEC §6.8)",
+    ),
+    (
+        42,
+        Cut::Lost(Lost {
+            side: 1,
+            op: Op::Copy,
+            calls: 0,
+            answer: Answer::Refusal,
+            lasting: false,
+        }),
+        "a conflict copy on a store that cannot rename, made and not heard of: it was made \
+         again under a second name (SPEC §6.7)",
+    ),
+    (
+        21294,
+        Cut::Lost(Lost {
+            side: 1,
+            op: Op::Delete,
+            calls: 0,
+            answer: Answer::Refusal,
+            lasting: true,
+        }),
+        "a conflict copy whose original was gone unheard, and whose name was filled again: \
+         the next run took that file for the original, deleted it, and carried the deletion \
+         over (SPEC §6.13)",
+    ),
+    (
+        20183,
+        Cut::Lost(Lost {
+            side: 1,
+            op: Op::Write,
+            calls: 0,
+            answer: Answer::Silence,
+            lasting: true,
+        }),
+        "a folder kept as a conflict copy on a store that cannot rename: each try left an \
+         empty one and took the next name (SPEC §6.7)",
+    ),
+    (
+        33696,
+        Cut::Lost(Lost {
+            side: 1,
+            op: Op::Write,
+            calls: 0,
+            answer: Answer::Damage,
+            lasting: true,
+        }),
+        "a folder renamed on one side, with a `.syncignore` that brings names back: the \
+         file went to the trash before what only it brought in was copied (SPEC §6.14)",
+    ),
+    (
+        31779,
+        Cut::Crash {
+            calls: 105,
+            after: true,
+        },
+        "the same with a folder that was deleted, and the run killed between the two",
+    ),
+    (
+        31,
+        Cut::Outage { side: 1, calls: 13 },
+        "a file that reached the trash while the store went away was listed nowhere: it could \
+         not be put back, and never expired (SPEC §6.8)",
+    ),
 ];
 
 /// The seeds in [`ONCE_FAILED`] still hold.
@@ -2600,7 +2863,7 @@ fn interruption_is_safe_at_every_possible_point() {
         // for the long run.
         let shape = Shape::of(seed);
         let round = Rng::new(seed ^ 0xC0FFEE).below(shape.rounds);
-        let calls = rt.block_on(calls_of_round(&shape, round));
+        let calls = rt.block_on(calls_of_round(&shape, round)).all;
         if calls <= max_calls {
             total.add(&rt.block_on(scenario(seed, true)));
             seeds.push(seed);
