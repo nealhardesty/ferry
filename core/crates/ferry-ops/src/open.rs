@@ -657,13 +657,18 @@ impl Ops {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(OpsError::new(ErrorKind::NotFound, "no such working copy"));
         }
-        let kept = self.copy_roots().map(|root| root.join(id));
-        let [lasting, scratch] = kept;
-        Ok(if !lasting.exists() && scratch.exists() {
+        Ok(self.found_dir(id))
+    }
+
+    /// The folder of a working copy: the lasting one, unless the copy is in
+    /// the other, as a vault's is and one that could not be moved.
+    fn found_dir(&self, id: &str) -> PathBuf {
+        let [lasting, scratch] = self.copy_roots().map(|root| root.join(id));
+        if !lasting.exists() && scratch.exists() {
             scratch
         } else {
             lasting
-        })
+        }
     }
 
     /// Where working copies are: those that last, and a vault's.
@@ -675,11 +680,10 @@ impl Ops {
     /// Where the working copy of a file in this location goes. A vault's is
     /// decrypted, and must not outlive more than it has to.
     fn dir_for(&self, location: LocationId, id: &str) -> PathBuf {
-        let [lasting, scratch] = self.copy_roots();
         if self.inner.stores.keeps_names_private(location) {
-            scratch.join(id)
+            self.inner.config.scratch_dir.join(id)
         } else {
-            lasting.join(id)
+            self.found_dir(id)
         }
     }
 

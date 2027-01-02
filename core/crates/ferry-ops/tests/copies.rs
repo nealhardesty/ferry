@@ -104,6 +104,9 @@ async fn a_start_cut_short_loses_no_copy() {
     std::fs::write(&blocked, "a file is in the way").unwrap();
     let ops = started(&w);
     assert!(ops.working_copy(&copies[0].id).await.unwrap().edited);
+    // Opened again it is that one, and not a new one from the server.
+    let again = ops.open_file(w.a, "changed").finish().await.unwrap();
+    assert!(again.edited);
 }
 
 /// The app was an older one again for a while: a copy of the same file is in
