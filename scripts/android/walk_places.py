@@ -332,7 +332,7 @@ def copy_to(name: str, target: str) -> None:
     button_of(name, "More")
     reach("Copy To…")
     walk.all_places()
-    tap(target)
+    tap(target, last=True)  # above it, a recent folder says what place it is in
     tap("Copy Here")
 
 
@@ -445,6 +445,8 @@ def usb_drive() -> None:
     if on_screen("Tap to open it. Ferry starts again once for this."):
         picture("15-start-again")
         tap("Tap to open it. Ferry starts again once for this.")
+        time.sleep(5)
+        locations()  # it begins again in the folder it was left in
     see("USB drive")
     if volume()[2] in shell("ls /storage"):
         raise Stopped("the disk is mounted like a card, not like a USB drive")
