@@ -476,6 +476,43 @@ fn a_look_leaves_the_locks_of_a_dead_ferry_to_the_next_change() {
     assert_eq!(repo.branch_name().as_deref(), Some("side"));
 }
 
+/// A fetch that was cut off leaves `shallow.lock`, and with it there no fetch
+/// that receives something succeeds. Ferry's own goes at the next change,
+/// anybody's after an hour, also when that change is not the next one.
+#[test]
+fn a_lock_of_a_fetch_that_was_cut_off_goes() {
+    let second = std::time::Duration::from_secs(1);
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    let (lock, mark) = (
+        root.join(".git/shallow.lock"),
+        root.join(".git/ferry/writing-shallow"),
+    );
+    drop(Repo::change(root).unwrap());
+    // How old the lock is, how old the mark, and whether the lock goes.
+    for (locked, marked, goes) in [
+        (20, Some(21), true),
+        // Another git's: from before the mark, or long after Ferry's end.
+        (20, Some(19), false),
+        (20, Some(60), false),
+        (20, None, false),
+        (50 * 60, None, false),
+        (61 * 60, None, true),
+    ] {
+        fs::write(&lock, "").unwrap();
+        made_at(&lock, locked * second);
+        if let Some(marked) = marked {
+            fs::write(&mark, "here").unwrap();
+            made_at(&mark, marked * second);
+        }
+        assert_eq!(Repo::finish_cut_off(root).unwrap(), None);
+        assert!(lock.exists(), "a look removes none");
+        drop(Repo::change(root).unwrap());
+        assert_eq!(lock.exists(), !goes, "{locked} {marked:?}");
+        assert!(!mark.exists());
+    }
+}
+
 /// Git holds `shallow.lock` through a whole fetch, and Ferry makes none of
 /// the others.
 #[test]
