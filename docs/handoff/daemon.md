@@ -1,6 +1,6 @@
-# Handoff: the daemon and its screen (steps 1 to 4 of ROADMAP §4.4)
+# Handoff: the daemon and its screen (steps 1 to 5 of ROADMAP §4.4)
 
-What it does is SPEC §28.2 to §28.4, §28.6 and §28.8 to §28.10, how it is built ARCHITECTURE §15.1 to
+What it does is SPEC §28.2 to §28.6 and §28.8 to §28.10, how it is built ARCHITECTURE §15.1 to
 §15.5, §15.8 and §15.9. This is what
 somebody who goes on with it needs besides.
 
@@ -19,6 +19,8 @@ somebody who goes on with it needs besides.
 | The daemon following the file | `follow` in `ferry-cli/src/cmd/daemon.rs` |
 | `ferry config …`, `ferry secrets …` | `ferry-cli/src/cmd/{config,secrets}.rs` |
 | `ferry daemon …` | `ferry-cli/src/cmd/daemon.rs` |
+| Starting at every login: launchd and systemd | `ferry-daemon/src/service.rs`; what is said and which program is started: `ferry-cli/src/install.rs` |
+| The places for secrets | `ferry-cli/src/secrets.rs`, the Linux keyring in `keyring.rs` beside it |
 | Starting what is due, sleep, the clock | `ferry-daemon/src/by_itself.rs` |
 | Watching folders, looking at those that cannot be watched, disks that come and go | `ferry-daemon/src/folders.rs` |
 | What differs by system: the watcher, power, Wi-Fi, Tailscale | `ferry-daemon/src/system.rs` |
@@ -83,8 +85,8 @@ variables afterwards.
 
 ## Unfinished, on purpose
 
-- `[repository.…]` and `keep_wsl_running` are checked and not followed (steps 6 and 5).
-- `ferry config export` and `import`, `ferry secrets move`, and the keyrings of Linux are not built.
+- `[repository.…]` (step 6) and `keep_wsl_running` (waits for V-52) are checked and not followed.
+- `ferry config export` and `import` are another branch's.
 - A Google Drive connection in the file names its account, and waits until that is signed in.
 - No repository syncs by itself (step 6).
 - A vault opens for a run by itself only after `ferry vault unlock <vault> --keep --unattended`. The setup
@@ -99,7 +101,7 @@ variables afterwards.
 - The Wi-Fi name cannot be read on a Mac by a program without the permission for it. A sync with
   `only_on_networks` then waits.
 - The other end is looked at every 15 minutes by a whole comparison, not by Drive's list of changes.
-- `install` and `uninstall` fail with status 8 and name step 5.
+- In WSL2 without systemd `install` only says how to switch it on.
 - `daemon stop` does not wait for a whole file, only for the piece under way: the core has no "stop
   after this file". With a large file most of it is copied again by the next run.
 - A command line that is not UTF-8 is not supported, as before.
@@ -143,6 +145,37 @@ variables afterwards.
   queue, which means "look at everything", which is the next run. Hence version 9, asked for changes only.
 - **When the clocks go back, every daily sync was owed a second time.** `LocalTime` in
   `ferry-engine/src/schedule.rs` remembers the distance from UTC that was true before.
+
+## Starting at every login (step 5)
+
+To try on a Mac, as yourself and with your real home folder:
+
+```
+ferry daemon install            # says what it does, starts it, names folders that macOS keeps from it
+ferry daemon status             # "started by this computer", and where secrets are
+ferry daemon uninstall          # the setup and all files stay
+```
+
+Install a copy that stays where it is first (`make cli-install`): the path of the program goes into the
+launch agent. What only a real Mac can show (V-51): a sync with a folder in Documents, before and after
+allowing it under Privacy & Security, after a new build, and after logging out and in again.
+
+- **Never `install` with a made-up `HOME`**, not even in a test. The file goes there, but the launchd it is
+  given to is the real one. A test did that on 2027-01-02: the agent was taken out again at once. Since then
+  `common::Bench` gives every `ferry` a `PATH` without the system's tools, and `tests/install.rs` puts
+  scripts there that stand in for them.
+- **With a real systemd**, in a container (Debian 13, systemd 257): installed, back at the next login; with
+  lingering back after a restart of the container with nobody logged in, its secrets readable; killed, back
+  after 30 s; stopped, it stays stopped; restarted over a new program behind the same link; uninstalled,
+  nothing left. The container needs no `--privileged`: `--cgroupns=private --security-opt
+  writable-cgroups=true --tmpfs /run --tmpfs /tmp`, and the `binfmt` units masked.
+- **Places for secrets there**: `systemd` chosen with no keyring and with a locked one, `keyring` with an open
+  one (GNOME's 48), moved between all three with the daemon running; locked, it is status 11 and says so.
+  KDE's was not tried.
+- **For the Windows PC**: `ferry daemon install` in WSL2 with systemd; is the daemon there after all terminals
+  are closed, after `wsl --shutdown` and after Windows restarts (V-52)? Ubuntu 24.04 should choose `file`.
+- **systemd counts a daemon that is just ending as running**, and a `start` in that moment does nothing. So
+  `launch_service` asks again every second until one answers.
 
 ## What the Windows PC found, and what became of it
 

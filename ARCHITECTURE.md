@@ -1373,7 +1373,7 @@ Each is a trait in `ferry-daemon` with one file for each system, and a stand-in 
 
 | | Mac | Linux, WSL2 | Windows, later |
 |---|---|---|---|
-| Starting by itself | launchd | systemd, or a Windows task | A service |
+| Starting by itself | launchd | systemd | A service |
 | Watching | FSEvents | inotify; a timer on network and Windows folders | `ReadDirectoryChangesW` |
 | Secrets | Keychain | Secret Service, systemd credentials, a file | Credential Manager |
 | Socket | Unix | Unix | A named pipe |
@@ -1383,6 +1383,10 @@ Each is a trait in `ferry-daemon` with one file for each system, and a stand-in 
 
 Built so far is `ferry-daemon/src/system.rs`, with two traits. `Watching` watches folders, and knows beforehand which it cannot: by the kind of drive, from Linux's list of mounts or the Mac's "local" flag. `Circumstances` asks the system's own programs for power and the Wi-Fi name (`pmset`, `ipconfig`, `iwgetid`, `/sys/class/power_supply`), once a minute and only while a sync has a condition that needs the answer.
 
+**Starting by itself** is `ferry-daemon/src/service.rs`: one file of the user's (a plist, or a unit) and a few calls of `launchctl`, or of `systemctl` and `loginctl`, found through `PATH`. In the tests scripts with those names stand in `PATH`'s only folder, so that no test touches the system's own. The file holds the data folder it is for, and whether `install` turned lingering on; nothing else remembers that Ferry is installed. A daemon learns who started it from `FERRY_DAEMON_STARTED_BY`. Only one that systemd started puts its socket into `XDG_RUNTIME_DIR`: the system deletes that folder when the user has logged out, and a daemon started by hand lives on.
+
+**Secrets** are `Secrets` in `ferry-cli/src/secrets.rs`, the one store the core is given. Behind it is the place, which `ferry secrets move` changes while the core runs. `systemd-creds` is called by the daemon itself and not through the unit (`LoadCredentialEncrypted=`), which Debian 13's systemd refuses for a user's service.
+
 ### 15.6 Libraries
 
 | | For | Licence |
@@ -1390,7 +1394,7 @@ Built so far is `ferry-daemon/src/system.rs`, with two traits. `Watching` watche
 | `ratatui` with `crossterm` | The screen | MIT |
 | `notify` 9 | Watching folders. Version 8 cannot leave out openings on Linux (SPEC §27) | CC0-1.0, already allowed in `deny.toml` |
 | `toml_edit` | The setup file | MIT or Apache-2.0 |
-| A Secret Service client | The Linux keyring | To be chosen; must pass `make core-deny` and need no C library |
+| `secret-service` 6, with `zbus` 6 | The Linux keyring, on Linux only. Its own cryptography, so no C library | MIT or Apache-2.0; `zbus` MIT |
 
 ptyro, another program by Ferry's owner, is the model for how this should feel: a daemon that owns the work, a screen that attaches to it, a command for everything. Its behaviour is the example; the code here is Ferry's own.
 

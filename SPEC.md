@@ -2998,7 +2998,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 - **A password is never an argument**, because arguments are visible to every user of the machine. It is asked for on the terminal without echo, or read from `FERRY_VAULT_PASSWORD`, or from standard input with `--password-stdin`. A connection's secret likewise, from `FERRY_CONNECTION_SECRET`.
 - **Each command unlocks a vault for itself** and the vault is locked again when the command ends: nothing stays unlocked between commands. Without a daemon nothing stays running; with one (§28.2) a vault is locked when the last command that uses it ends. `ferry vault unlock --keep` stores the password in the secret store so later commands do not ask; `ferry vault lock` forgets it.
 - **Creating or adding a vault prints the unaudited notice** (§10.6), and `ferry vault notices` prints all of them. With `--json` the notices are in the result.
-- **Where secrets are kept is never a silent fallback**: `--secrets keychain` (the login keychain, through `/usr/bin/security`; the default on macOS), `--secrets file` (`secrets.json` in the data folder, mode 0600, refused if anyone else can read it), or `--secrets memory` (forgotten when the command ends). `FERRY_SECRETS` sets it. Where there is no keychain nothing is the default: a command that needs a secret fails with `cli.secrets.unchosen` and says how to choose.
+- **Where secrets are kept is never a silent fallback**: the first of `keychain` (the Mac's login keychain, through `/usr/bin/security`), `keyring`, `systemd` and `file` (`secrets.json` in the data folder, mode 0600, refused if anyone else can read it) that works is named, remembered and used from then on (§28.5). `--secrets` or `FERRY_SECRETS` names one, or `memory` (forgotten when the command ends).
 - **The data folder** is `--data-dir` or `FERRY_DATA_DIR`; otherwise `~/Library/Application Support/ferry-cli` on macOS and `$XDG_DATA_HOME/ferry-cli` elsewhere. It is created with mode 0700.
 - **One ferry at a time has the data folder open** (§28.2). A command waits up to ten seconds for another, or as long as `--wait SECONDS` says, and then ends with status 12, naming who has it. `--wait 0` does not wait. When the other one is a daemon there is nothing to wait for: it carries the command out.
 - **Ctrl-C stops a command cleanly**: work under way winds down first, between two pieces of a file, and nothing half-copied is left under a real name. The status is 130. A second Ctrl-C does not wait.
@@ -3082,6 +3082,9 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2027-01-02 | `systemctl --user start` does nothing and says nothing when the service's process is just ending: it still counts as running. Whoever stops a daemon by other means and starts the service right after has none | systemd 257, `ferry daemon restart` in a container. The stand-in of the tests had not shown it, and does now |
+| 2027-01-02 | `launchctl bootstrap gui/…` takes an agent from any folder, whatever `HOME` says, and runs it in the session of whoever is logged in. A test with a home folder of its own is therefore none of launchd's: only a `PATH` without `launchctl` is | A test of Ferry's on macOS 27.3 |
+| 2027-01-02 | GNOME's keyring is asked for its default collection and names one that is not there, the first time it is ever opened in a session without a screen. From the second login on it is there. `secret-tool` fails the same way | gnome-keyring 48 in a container |
 | 2027-01-02 | **WSL2 writes any name into a folder of Windows and says nothing.** `con.txt` and a name with a dot at its end appear there, and no Windows program can open them; `a:b?.txt` arrives with other characters. Linux reads back just what it wrote, so a probe cannot tell, and the kind of drive (`9p` in a Linux of Microsoft's) has to | The Windows PC, WSL2 with Ubuntu 24.04 (`docs/handoff/linux-jobs.md`, Found 7) |
 | 2027-01-02 | Linux says "host is down" (`EHOSTDOWN`) for a `cifs` drive whose line was cut, which Rust has no name for, so it read "Ferry made a mistake". "Input/output error" (`EIO`) is said by a dying disk and by a lost network drive alike: only the kind of drive tells the two apart | The Windows PC (Found 5); the second from the manuals, not seen on a drive of ours |
 | 2027-01-02 | What the daemon knows of changed folders goes with its process. So a run cut off by a kill went on only at the next change, until the run itself, which the database keeps without an end, counted as owed | The Windows PC (Found 4); `a_run_cut_off_by_a_kill_waits_with_its_time_and_goes_on_by_itself` |
@@ -3442,7 +3445,7 @@ What differs in a daemon, all of it because one core stays open:
 
 | Command | What it does |
 |---|---|
-| `ferry daemon install` | Starts the daemon now and at every login or start of the computer, in the way that computer has (below). Run again, it repairs what is there |
+| `ferry daemon install` | Starts the daemon now and at every login or start of the computer, in the way that computer has (below). It says what it will do first. Run again, it repairs what is there, and leaves a daemon alone that is as it should be. One that somebody started by hand ends, and the system's takes over |
 | `ferry daemon uninstall` | Undoes exactly that. Setup, history and files stay |
 | `ferry daemon start`, `stop`, `restart` | `start` puts it in the background and returns once it answers; started twice, it is one daemon. `stop` stops what is under way between two pieces of a file, waits for it up to 30 seconds, and returns once the daemon has gone. Nothing half-copied is left under a real name, and the next run carries on (§7, P4). `restart` keeps secrets where they were |
 | `ferry daemon run` | Runs it in the foreground, for a container or a supervisor of one's own. Ctrl-C, `SIGTERM` and `SIGHUP` do what `stop` does |
@@ -3451,13 +3454,15 @@ What differs in a daemon, all of it because one core stays open:
 
 | Computer | What `install` uses | To know |
 |---|---|---|
-| Mac | A launch agent of the user, `com.roadwaffle.ferry.daemon` | It runs while the user is logged in. macOS guards Desktop, Documents, Downloads, iCloud Drive and other disks: `install` tries each folder that the setup names and says which one needs permission and where to give it ⚠ V-51 |
-| Linux with systemd | A user service, `ferry.service` | Without `loginctl enable-linger` a user's services stop at logout. On a computer reached only by SSH `install` explains this and offers to turn it on |
+| Mac | A launch agent of the user, `com.roadwaffle.ferry.daemon` | It runs while the user is logged in. macOS guards Desktop, Documents, Downloads, iCloud Drive and other disks: `install` has the daemon look into each folder that a sync names, and says which one needs permission and where to give it ⚠ V-51 |
+| Linux with systemd | A user service, `ferry.service` | Without `loginctl enable-linger` a user's services stop at logout. `install` says so and offers to turn it on; `--linger` and `--no-linger` answer beforehand. Where only an administrator may, it prints the line for them. `uninstall` turns off only what `install` turned on |
 | WSL2 with systemd | The same user service | Windows stops a WSL system soon after its last terminal closes. The daemon keeps it running for as long as it runs itself; `keep_wsl_running = false` turns that off ⚠ V-52 |
-| WSL2 without systemd | A Windows task at login that starts it | `install` says what it will make, and asks first |
+| WSL2 without systemd | Nothing yet | It says how to switch systemd on, in two lines of `/etc/wsl.conf` ⚠ V-52 |
 | Anything else | Nothing | It prints the one line, `ferry daemon run`, to put into whatever starts programs there |
 
-`install` and `uninstall` are step 5 of ROADMAP §4.4; until then they fail with status 8 and say so.
+Installed, `start`, `stop` and `restart` go through the system's own tool. A daemon that crashed is started again after half a minute; one that somebody stopped stays stopped until the next login. It belongs to one data folder, and a second one is refused (7). Where there is neither launchd nor systemd the status is 8.
+
+**An update of the program** changes nothing in what is installed: the path in it is the one that was typed or that the shell found, not the file behind it, which a package manager puts into a folder of each version.
 
 It never runs as root. Asked to, it refuses, and says why: files would belong to the wrong user.
 
@@ -3541,14 +3546,14 @@ The tables and their lines:
 
 ### 28.5 Secrets
 
-As in §24.6, the place is chosen once and said out loud, never changed silently. `ferry` picks the first that works, **names it**, and remembers it for this computer. `ferry secrets list` shows it, and which password is stored or missing; `ferry secrets ask [<name>]` asks for what is missing. `ferry secrets move <place>` moves everything to another (step 5).
+As in §24.6, the place is chosen once and said out loud, never changed silently. `ferry` picks the first that works, **names it**, and remembers it in the data folder (`secrets.place`). `--secrets` and `FERRY_SECRETS` go before it, and the first place they name is remembered as well, but for `memory`. If a remembered place does not answer, that is an error and never a reason to take the next one. `ferry secrets list` and `ferry daemon status` show it; the first also says which password is stored or missing, and `ferry secrets ask [<name>]` asks for what is missing. `ferry secrets move <place>` moves everything to another, with a daemon running too: each is copied and read back, then the new place is used, and only then are the old ones deleted.
 
 | Order | Place | Works when |
 |---|---|---|
-| 1 | The login keychain | On a Mac |
-| 2 | The desktop's keyring (Secret Service) | On a Linux desktop, and only if it can be read with nobody there. A keyring that stays locked until somebody logs in at the desk does not count |
-| 3 | systemd's encrypted credentials | On a Linux with a systemd new enough to do it for a user ⚠ V-53 |
-| 4 | A file only the user can read | Everywhere. It is not encrypted, and `ferry` says so once, when it is chosen |
+| 1 | `keychain`: the login keychain | On a Mac |
+| 2 | `keyring`: the desktop's keyring (Secret Service) | On a Linux desktop, if it is open and the daemon does not run while nobody is logged in (lingering). Ferry never asks anybody to open it: a locked one is an error (11), and what needs the password waits |
+| 3 | `systemd`: a file in the data folder that `systemd-creds` encrypts for this user on this computer | With systemd 256 or later: Ubuntu 26.04 and Debian 13, not Ubuntu 24.04 |
+| 4 | `file`: a file only the user can read | Everywhere. It is not encrypted, and `ferry` says so once, when it is chosen |
 
 **A vault's password** is not kept unless the setup says `unlock = "stored"`. With `"ask"`, its syncs wait after a start until `ferry vault unlock <vault>`, or Unlock on the screen, and then it stays unlocked until the daemon stops or somebody locks it: idleness locks nothing here, because an unattended sync is always idle to a person. The password goes over the daemon's socket, into memory, and nowhere else.
 
