@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.git
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +40,7 @@ import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.LoadModel
 import com.roadwaffle.ferry.ui.common.Note
+import com.roadwaffle.ferry.ui.common.PointedMenu
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.SectionTitle
@@ -98,9 +100,14 @@ internal data class Changes(
     }
 }
 
+/** A file that was given another name is put back under its old one, and not only taken away from the new. */
+internal fun List<FileChange>.discardPaths(): List<String> = flatMap { listOfNotNull(it.path, it.oldPath) }.distinct()
+
 private class DiscardAsk(
     val paths: List<String>,
     val preview: RepoDiscardPreview,
+    /** The one file it is about, which can be two paths. */
+    val name: String? = paths.singleOrNull(),
 )
 
 /** What changed since the last commit: to look at, stage, discard and commit (SPEC §11.1). */
@@ -122,15 +129,16 @@ fun ChangesScreen(
     var asks by remember { mutableStateOf<DiscardAsk?>(null) }
     val changes = state.value
     val busy = state.working || repositories.isBusy(id)
-    val discard = { paths: List<String> ->
+    val discard = { files: List<FileChange> ->
+        val paths = files.discardPaths()
         // The core reads again what would go, so that the question says what is true now.
-        model.act { asks = DiscardAsk(paths, ferry.core.repoDiscardPreview(id, paths)) }
+        model.act { asks = DiscardAsk(paths, ferry.core.repoDiscardPreview(id, paths), files.singleOrNull()?.path) }
     }
     Scaffold(
         topBar = {
             GitBar(stringResource(R.string.git_changes_title), onBack) {
                 if (!changes?.unstaged.isNullOrEmpty()) {
-                    ChangesMenu(enabled = !busy) { discard(changes.unstaged.map { it.path }) }
+                    ChangesMenu(enabled = !busy) { discard(changes.unstaged) }
                 }
             }
         },
@@ -173,6 +181,7 @@ fun ChangesScreen(
                     enabled = !busy,
                     onAll = { paths -> model.act { ferry.core.repoUnstage(id, paths) } },
                     onOpen = { onDiff(it, true) },
+                    onDiscard = { discard(listOf(it)) },
                 ) { path ->
                     SymbolButton(R.drawable.ic_check_circle_filled, R.string.git_unstage) {
                         if (!busy) model.act { ferry.core.repoUnstage(id, listOf(path)) }
@@ -187,6 +196,7 @@ fun ChangesScreen(
                     enabled = !busy && !changes.conflicted,
                     onAll = { paths -> model.act { ferry.core.repoStage(id, paths) } },
                     onOpen = { onDiff(it, false) },
+                    onDiscard = { discard(listOf(it)) },
                 ) { path ->
                     SymbolButton(R.drawable.ic_radio_button_unchecked, R.string.git_stage) {
                         if (!busy && !changes.conflicted) model.act { ferry.core.repoStage(id, listOf(path)) }
@@ -257,6 +267,7 @@ private fun LazyListScope.fileSection(
     enabled: Boolean,
     onAll: (List<String>) -> Unit,
     onOpen: (String) -> Unit,
+    onDiscard: (FileChange) -> Unit,
     mark: @Composable (String) -> Unit,
 ) {
     item(key = "title-$title") {
@@ -269,7 +280,20 @@ private fun LazyListScope.fileSection(
     }
     // One path can be listed twice, as gone and as new: the list must not end Ferry for it.
     itemsIndexed(files, key = { at, file -> "$title-${file.path}-$at" }) { _, file ->
-        FileChangeRow(file, leading = { mark(file.path) }) { onOpen(file.path) }
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            FileChangeRow(file, leading = { mark(file.path) }, onMenu = { menu = true }) { onOpen(file.path) }
+            PointedMenu(menu, { menu = false }) {
+                DropdownMenuItem(
+                    { Text(stringResource(R.string.git_discard)) },
+                    onClick = {
+                        menu = false
+                        onDiscard(file)
+                    },
+                    enabled = enabled,
+                )
+            }
+        }
     }
 }
 
@@ -295,7 +319,7 @@ private fun DiscardDialog(
     onConfirm: () -> Unit,
 ) {
     val count = ask.paths.size
-    val one = ask.paths.singleOrNull()
+    val one = ask.name
     val preview = ask.preview
     ConfirmDialog(
         title =

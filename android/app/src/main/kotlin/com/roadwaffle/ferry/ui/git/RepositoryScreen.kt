@@ -39,6 +39,8 @@ import com.roadwaffle.ferry.runtime.RepositoryPage
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.GitWords.unusual
@@ -170,6 +172,7 @@ fun RepositoryScreen(
                     onClick = { context.openPage(page) },
                 )
             }
+            HelpLink(HelpTopic.GIT)
         }
     }
 }

@@ -45,7 +45,7 @@ Nothing is ever force-pushed. What the repository's `.gitignore` names is not co
 Tap the branch to open the repository.
 
 - **Changes** lists what is different from the last commit. Tap a file to see its lines. Choose **Commit All**, or stage some files first and choose **Commit Staged**.
-- **Discard…** puts a file back as the last commit has it. Ferry keeps your version for a while: **Recently Discarded** brings it back.
+- **Discard…** puts a file back as the last commit has it. Ferry keeps your version for a while: **Recently Discarded** brings it back. Hold a file in the list to discard only that one.
 - **History** lists the commits, and which are not pushed yet.
 - **Branches** switches to another branch, or makes a new one.
 - **Pull Requests**, for a repository on GitHub, lists them with their comments, checks and files, and opens a new one. You review and merge on GitHub.

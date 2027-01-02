@@ -48,9 +48,12 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.connections.PasswordField
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.GitAddress
+import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.ago
 import com.roadwaffle.ferry.words.bytes
@@ -308,7 +311,14 @@ fun AddRepositoryScreen(
                         model.list(TYPING_MS)
                     }
                     Note(stringResource(R.string.git_tap_to_clone))
-                    state.listProblem?.let { ProblemRow(it) }
+                    state.listProblem?.let { problem ->
+                        ProblemRow(problem)
+                        val signsIn = GitWords.isSignIn(problem.code)
+                        OutlinedButton(
+                            { if (signsIn) onGitHub() else model.list() },
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) { Text(stringResource(if (signsIn) R.string.git_again else R.string.try_again)) }
+                    }
                     if (state.listed && state.found.isEmpty() && state.listProblem == null) {
                         Note(stringResource(R.string.git_none_found))
                     }
@@ -318,7 +328,10 @@ fun AddRepositoryScreen(
                 items(state.found, key = { it.fullName }) { GitHubRow(it) { model.clone(it) } }
                 state.next?.let { next -> item(key = "next-$next") { LaunchedEffect(next) { model.more() } } }
             }
-            item { Note(stringResource(R.string.git_existing)) }
+            item {
+                Note(stringResource(R.string.git_existing))
+                HelpLink(HelpTopic.GIT)
+            }
         }
     }
 }

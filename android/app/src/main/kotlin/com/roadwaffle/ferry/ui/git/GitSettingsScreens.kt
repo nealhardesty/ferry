@@ -41,6 +41,7 @@ import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.syncs.RadioChoice
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.GitWords
+import uniffi.ferry_ffi.AccountState
 import uniffi.ferry_ffi.RepoAutoSync
 import uniffi.ferry_ffi.RepoRecord
 import uniffi.ferry_ffi.RepoSettings
@@ -79,7 +80,14 @@ fun GitSettingsScreen(
                     R.drawable.ic_check_circle,
                     detail = account.login ?: account.displayName,
                 )
-                Row(stringResource(R.string.git_again), R.drawable.ic_refresh, onClick = onGitHub)
+                val refused = account.state == AccountState.NEEDS_SIGN_IN
+                Row(
+                    stringResource(R.string.git_again),
+                    R.drawable.ic_refresh,
+                    detail = if (refused) stringResource(R.string.git_signin_title) else null,
+                    detailColor = MaterialTheme.colorScheme.error,
+                    onClick = onGitHub,
+                )
                 Row(
                     stringResource(R.string.git_access),
                     R.drawable.ic_open_in_new,
@@ -88,8 +96,8 @@ fun GitSettingsScreen(
                 Row(stringResource(R.string.git_sign_out), R.drawable.ic_close, onClick = { asks = true })
             }
             SectionTitle(R.string.git_your_commits)
-            SettingField(ferry, Repositories.AUTHOR_NAME, R.string.form_name)
-            SettingField(ferry, Repositories.AUTHOR_EMAIL, R.string.git_email, KeyboardType.Email)
+            SettingField(ferry, Repositories.AUTHOR_NAME, R.string.form_name, usual = account?.displayName)
+            SettingField(ferry, Repositories.AUTHOR_EMAIL, R.string.git_email, account?.commitEmail, KeyboardType.Email)
             Note(stringResource(R.string.git_your_commits_note))
             SettingField(ferry, Repositories.COMMIT_MESSAGE, R.string.git_message_setting)
             Note(stringResource(R.string.git_message_note))
@@ -113,6 +121,8 @@ private fun SettingField(
     ferry: Ferry,
     key: String,
     label: Int,
+    /** What is used while it is empty. */
+    usual: String? = null,
     type: KeyboardType = KeyboardType.Text,
 ) {
     var read by rememberSaveable { mutableStateOf<String?>(null) }
@@ -133,7 +143,7 @@ private fun SettingField(
         }
     })
     DisposableEffect(key) { onDispose { leaving() } }
-    GitField(label, text, Modifier.testTag(key), type = type) { if (read != null) text = it }
+    GitField(label, text, Modifier.testTag(key), type = type, usual = usual) { if (read != null) text = it }
 }
 
 /** The settings of one repository. */
@@ -170,8 +180,8 @@ fun RepositorySettingsScreen(
         ) {
             AutoSync(ferry, repository)
             SectionTitle(R.string.git_commits_here)
-            GitField(R.string.form_name, name, placeholder = usual.first) { name = it }
-            GitField(R.string.git_email, email, placeholder = usual.second, type = KeyboardType.Email) { email = it }
+            GitField(R.string.form_name, name, usual = usual.first) { name = it }
+            GitField(R.string.git_email, email, type = KeyboardType.Email, usual = usual.second) { email = it }
             Note(stringResource(R.string.git_commits_here_note))
             SectionTitle(R.string.form_server)
             Row(

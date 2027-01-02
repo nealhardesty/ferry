@@ -1,6 +1,6 @@
 package com.roadwaffle.ferry.ui.git
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.Symbol
+import com.roadwaffle.ferry.ui.common.rightClick
 import com.roadwaffle.ferry.words.GitWords.icon
 import com.roadwaffle.ferry.words.GitWords.words
 import com.roadwaffle.ferry.words.lastName
@@ -60,6 +61,8 @@ internal fun GitField(
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     type: KeyboardType = KeyboardType.Text,
+    /** What is used while nothing is typed, seen without a tap into the field. */
+    usual: String? = null,
     onChange: (String) -> Unit,
 ) = OutlinedTextField(
     value,
@@ -67,6 +70,10 @@ internal fun GitField(
     modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     label = { Text(stringResource(label)) },
     placeholder = placeholder?.let { { Text(it) } },
+    supportingText =
+        usual?.takeIf { value.isBlank() && it.isNotBlank() }?.let {
+            { Text(stringResource(R.string.git_used_now, it)) }
+        },
     keyboardOptions = plainKeys(type),
     singleLine = true,
 )
@@ -87,6 +94,7 @@ internal fun FileChangeRow(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val detail =
@@ -96,7 +104,10 @@ internal fun FileChangeRow(
             parentPath(change.path).ifEmpty { null },
         ).joinToString(" · ")
     ListItem(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier =
+            modifier
+                .then(if (onMenu == null) Modifier else Modifier.rightClick(onMenu = onMenu))
+                .combinedClickable(onLongClick = onMenu, onClick = onClick),
         supportingContent = { Text(detail) },
         leadingContent =
             leading ?: {

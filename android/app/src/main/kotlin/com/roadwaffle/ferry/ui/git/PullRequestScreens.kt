@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.LoadModel
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
@@ -46,11 +48,13 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.switched
+import com.roadwaffle.ferry.ui.syncs.RadioChoice
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.ago
 import com.roadwaffle.ferry.words.lastName
+import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.PullRequest
 import uniffi.ferry_ffi.PullRequestCheckState
 import uniffi.ferry_ffi.PullRequestComments
@@ -59,6 +63,7 @@ import uniffi.ferry_ffi.PullRequestDraft
 import uniffi.ferry_ffi.PullRequestFilePage
 import uniffi.ferry_ffi.PullRequestFilter
 import uniffi.ferry_ffi.PullRequestState
+import uniffi.ferry_ffi.RepoBranch
 
 private fun PullRequestState.words() =
     when (this) {
@@ -79,7 +84,7 @@ private fun GitHubProblem(
     ProblemRow(problem)
     val signsIn = GitWords.isSignIn(problem.code)
     OutlinedButton(if (signsIn) onGitHub else onRetry, Modifier.padding(16.dp)) {
-        Text(stringResource(if (signsIn) R.string.git_sign_in else R.string.try_again))
+        Text(stringResource(if (signsIn) R.string.git_again else R.string.try_again))
     }
 }
 
@@ -240,10 +245,7 @@ private fun RequestContent(
             val wants = stringResource(R.string.git_request_wants, request.author, request.head, request.base)
             Note("${stringResource(request.state.words())} · $wants")
             if (detail.body.isNotBlank()) {
-                Text(
-                    detail.body.trim(),
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                Written(detail.body, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
             OutlinedButton(
                 { context.openPage(request.webUrl) },
@@ -283,7 +285,7 @@ private fun RequestContent(
                         comment.path?.let { stringResource(R.string.git_comment_on, comment.author, lastName(it)) }
                             ?: comment.author
                     Text("$who · ${ago(context, comment.createdMs)}", style = MaterialTheme.typography.labelMedium)
-                    Text(comment.body, style = MaterialTheme.typography.bodyMedium)
+                    Written(comment.body)
                 }
             }
         }
@@ -328,6 +330,68 @@ private val draftSaver =
         },
     )
 
+/** What the core fills in, and the branches it can go into. */
+internal class NewRequest(
+    val draft: PullRequestDraft,
+    val bases: List<String>,
+) {
+    companion object {
+        suspend fun read(
+            core: CoreInterface,
+            id: Long,
+        ): NewRequest {
+            val draft = core.repoPullRequestDraft(id)
+            // Without the list the branch the core chose is still good.
+            var branches = emptyList<RepoBranch>()
+            quietly { branches = allBranches(core, id) }
+            return NewRequest(draft, basesOf(branches, draft))
+        }
+
+        /** Only what GitHub has can be gone into: a branch that is here alone is not in the list. */
+        fun basesOf(
+            branches: List<RepoBranch>,
+            draft: PullRequestDraft,
+        ): List<String> {
+            val there = branches.filter { it.isRemote }.map { it.shortName }.filter { it != "HEAD" && it != draft.head }
+            return (listOf(draft.base) + there.sorted()).distinct()
+        }
+    }
+}
+
+/** The branch a pull request goes into: chosen, since a name that is mistyped would be found out only on sending. */
+@Composable
+private fun IntoBranch(
+    base: String,
+    bases: List<String>,
+    onChoose: (String) -> Unit,
+) {
+    var chooses by rememberSaveable { mutableStateOf(false) }
+    Row(
+        stringResource(R.string.git_request_into),
+        R.drawable.ic_merge,
+        Modifier.testTag("git-request-into"),
+        detail = base,
+        onClick = if (bases.size > 1) ({ chooses = true }) else null,
+    )
+    if (!chooses) return
+    AlertDialog(
+        onDismissRequest = { chooses = false },
+        confirmButton = {},
+        dismissButton = { TextButton({ chooses = false }) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.git_request_into)) },
+        text = {
+            LazyColumn {
+                items(bases, key = { it }) { name ->
+                    RadioChoice(name, name == base) {
+                        chooses = false
+                        onChoose(name)
+                    }
+                }
+            }
+        },
+    )
+}
+
 /** Opens a pull request from the branch in use. */
 @Composable
 fun NewPullRequestScreen(
@@ -340,10 +404,10 @@ fun NewPullRequestScreen(
     var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf<PullRequestDraft?>(null) }
     val model =
         viewModel {
-            LoadModel(ferry.events, { false }) { ferry.core.repoPullRequestDraft(id) }
+            LoadModel(ferry.events, { false }) { NewRequest.read(ferry.core, id) }
         }
     val state by model.state.collectAsStateWithLifecycle()
-    val now = draft ?: state.value
+    val now = draft ?: state.value?.draft
     Scaffold(topBar = { GitBar(stringResource(R.string.git_request_new), onBack) }) { padding ->
         val problem = state.problem
         when {
@@ -366,7 +430,7 @@ fun NewPullRequestScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(stringResource(R.string.git_request_from), R.drawable.ic_fork_right, detail = now.head)
-                    GitField(R.string.git_request_into, now.base) { draft = now.copy(base = it) }
+                    IntoBranch(now.base, state.value?.bases.orEmpty()) { draft = now.copy(base = it) }
                     if (now.head ==
                         now.base
                     ) {
@@ -425,7 +489,7 @@ private fun GitHubAsk(
     problem: Problem,
     onDismiss: () -> Unit,
     onGitHub: () -> Unit,
-) = androidx.compose.material3.AlertDialog(
+) = AlertDialog(
     onDismissRequest = onDismiss,
     confirmButton = {
         TextButton({

@@ -110,14 +110,21 @@ fun DiffScreen(
             }
         }
     val state by model.state.collectAsStateWithLifecycle()
-    var asks by remember { mutableStateOf<RepoDiscardPreview?>(null) }
+    var asks by remember { mutableStateOf<Pair<List<String>, RepoDiscardPreview>?>(null) }
     val diff = state.value
     Scaffold(
         topBar = {
             GitBar(lastName(path), onBack) {
-                if (of == DiffOf.UNSTAGED) {
+                if (local) {
                     TextButton(
-                        { model.act { asks = ferry.core.repoDiscardPreview(id, listOf(path)) } },
+                        {
+                            model.act {
+                                val now = Changes.read(ferry.core, id)
+                                val files = if (of == DiffOf.STAGED) now.staged else now.unstaged
+                                val paths = files.filter { it.path == path }.discardPaths().ifEmpty { listOf(path) }
+                                asks = paths to ferry.core.repoDiscardPreview(id, paths)
+                            }
+                        },
                         enabled = !state.working,
                     ) { Text(stringResource(R.string.git_discard)) }
                 }
@@ -169,10 +176,10 @@ fun DiffScreen(
             }
         }
     }
-    asks?.let { preview ->
+    asks?.let { (paths, preview) ->
         DiscardOneDialog(path, preview, { asks = null }) {
             model.act {
-                ferry.core.repoDiscard(id, listOf(path))
+                ferry.core.repoDiscard(id, paths)
                 onBack()
             }
         }

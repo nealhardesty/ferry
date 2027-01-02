@@ -34,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ending
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.Keys
 import com.roadwaffle.ferry.runtime.Repositories
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.LoadModel
@@ -203,9 +204,12 @@ fun ConflictExitScreen(
         viewModel { LoadModel(ferry.events, { false }) { allBranches(ferry.core, id).map { it.shortName }.toSet() } }
     val load by model.state.collectAsStateWithLifecycle()
     var name by rememberSaveable { mutableStateOf("") }
-    val device = android.os.Build.MODEL
-    LaunchedEffect(load.value) {
+    val settings by ferry.settings.state.collectAsStateWithLifecycle()
+    LaunchedEffect(load.value, settings.loaded) {
         val taken = load.value ?: return@LaunchedEffect
+        if (!settings.loaded) return@LaunchedEffect
+        // The name this phone has in Settings, which its commits give too.
+        val device = settings.text(Keys.DEVICE_NAME)?.ifBlank { null } ?: android.os.Build.MODEL
         if (name.isEmpty()) name = GitWords.exitBranch(device, LocalDate.now(), taken)
     }
     Scaffold(topBar = { GitBar(stringResource(R.string.git_exit_title), onBack) }) { padding ->
