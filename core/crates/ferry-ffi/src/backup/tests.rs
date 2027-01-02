@@ -1134,7 +1134,7 @@ fn an_item_that_makes_no_sense_is_marked_and_the_rest_comes_back() {
             connection["kind"] = json!("gopher");
         }
     }
-    bad["syncs"][1]["triggers"] = json!([{"every": {"minutes": 1}}]);
+    bad["syncs"][1]["triggers"] = json!([{"scheduled": {"every": {"minutes": 1}}}]);
     bad["repositories"][0]["address"] = json!("ssh://git.example/x");
     bad["repositories"][1]["name"] = json!("../../up");
     bad["shares"][0]["name"] = json!("s");

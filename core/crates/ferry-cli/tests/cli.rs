@@ -2194,7 +2194,9 @@ fn a_setup_goes_from_one_installation_to_another() {
     let done = new.run(&["config", "import", &file, "--yes"]).ok();
     assert!(done.out.contains("location pick"), "{}", done.out);
     assert!(done.out.contains("switched off"), "{}", done.out);
-    // It waits until both folders are picked.
+    // Switched on, it waits until both folders are picked.
+    new.run(&["sync", "run", "Both"]).fails(8);
+    new.run(&["sync", "set", "Both", "--enable"]).ok();
     new.run(&["sync", "run", "Both"]).fails(22);
     std::fs::write(new.path("plain/a.txt"), "mine").unwrap();
     std::fs::create_dir(new.path("other")).unwrap();

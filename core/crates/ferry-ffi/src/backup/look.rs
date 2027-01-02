@@ -677,7 +677,20 @@ impl Shared {
                 }
             } else {
                 let value = look.setting(key, value, |_| None);
-                compare(self.db.setting_json(key)?.map(|now| now == value))
+                // A location that is gone since is in neither list.
+                let now = self.db.setting_json(key)?.map(|mut now| {
+                    if let (true, Value::Array(ids)) =
+                        (key == keys::RECENTS_EXCLUDED_LOCATIONS.key(), &mut now)
+                    {
+                        ids.retain(|id| {
+                            here.db_locations
+                                .iter()
+                                .any(|row| Some(row.id.0) == id.as_i64())
+                        });
+                    }
+                    now
+                });
+                compare(now.map(|now| now == value))
             };
             look.items.push(BackupItem {
                 detail: (key != keys::RECENTS_EXCLUDED_LOCATIONS.key()).then(|| match value {
