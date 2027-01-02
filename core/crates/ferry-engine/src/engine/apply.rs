@@ -18,7 +18,7 @@
 //! * **Nothing appears under its real name until it is complete and
 //!   verified**, on stores where a partial file would otherwise be seen.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -41,6 +41,7 @@ use sha2::{Digest, Sha256};
 
 use super::Inner;
 use super::hidden::{Growing, HiddenNames};
+use super::sure;
 use crate::event::{Event, FOLDERS_PER_EVENT};
 use crate::filter::{IGNORE_FILE, TRASH_DIR};
 use crate::names::{join, split_parent, temp_id, temp_name, trash_path};
@@ -246,6 +247,8 @@ struct State {
     touched: Mutex<Touched>,
     /// Folders asked about by [`Applier::newly_ignored`], and the answer.
     asked: Mutex<HashMap<String, bool>>,
+    /// Moves that were begun in this run, and found their new name free.
+    begun: Mutex<HashSet<i64>>,
     stop: Mutex<Option<Stop>>,
     streak: AtomicU32,
     replan: AtomicBool,
@@ -735,7 +738,7 @@ impl<'a> Applier<'a> {
             } => self.rename(id, key, *side, from, to, moved.as_ref()).await,
             Action::CreateDir { side, path } => {
                 self.engine.db.begin_item(id, None, now)?;
-                self.stores.get(*side).create_dir(path).await?;
+                sure::create_dir(self.stores.get(*side), path).await?;
                 Ok(Done::Completed(Box::new(ItemOutcome::put(
                     SnapshotEntry::folder(key, SideState::default(), SideState::default(), now),
                 ))))
@@ -748,11 +751,8 @@ impl<'a> Applier<'a> {
                     Some(entry) if entry.kind != EntryKind::Folder => return Ok(Done::Changed),
                     Some(_) => {}
                 }
-                match store.delete(path).await {
+                match sure::delete(store, path).await {
                     Ok(()) => Ok(Done::Completed(Box::new(ItemOutcome::forget(key)))),
-                    Err(error) if error.is_not_found() => {
-                        Ok(Done::Completed(Box::new(ItemOutcome::forget(key))))
-                    }
                     // SPEC §6.3: it still holds something the engine has
                     // not seen. The file and the folder stay.
                     Err(error) if error.reason() == Some(StoreReason::FolderNotEmpty) => {
@@ -906,7 +906,7 @@ impl<'a> Applier<'a> {
                     }
                 }
             }
-            match dst_store.rename(&temp, dest).await {
+            match sure::rename(dst_store, &temp, dest).await {
                 Ok(entry) => {
                     // Keep the written file's hash: a rename does not
                     // change content.
@@ -970,7 +970,7 @@ impl<'a> Applier<'a> {
                         if self.is_untouched(dst_store, dest, replaces, &error).await {
                             // The overwrite did not happen, so nothing was
                             // trashed after all.
-                            let _ = dst_store.delete(&path).await;
+                            self.take_back(to, dst_store, &path).await;
                         } else {
                             // It may have happened, and then the copy is all
                             // there is of the old file (SPEC §6.8).
@@ -1202,7 +1202,9 @@ impl<'a> Applier<'a> {
     }
 
     /// Moves a file to its side's trash. With trash switched off for the
-    /// sync, deletes it. An error means the file is still where it was.
+    /// sync, deletes it. An error means the file is still where it was, or
+    /// that the store would not say: then it is written down where it may
+    /// be, and the next run looks ([`settle_trash`]).
     async fn to_trash(
         &self,
         side: Side,
@@ -1210,21 +1212,30 @@ impl<'a> Applier<'a> {
         entry: &Entry,
     ) -> Result<Option<NewTrashEntry>, Fail> {
         if !self.use_trash {
-            store.delete(&entry.path).await.map_err(Fail::Trash)?;
+            sure::delete(store, &entry.path)
+                .await
+                .map_err(Fail::Trash)?;
             return Ok(None);
         }
+        let hidden = self.hidden(side);
         for attempt in 1..=50 {
-            let path = RelPath::new(trash_path(&self.date, entry.path.as_str(), attempt))
-                .map_err(Fail::Trash)?;
-            match move_to_trash(store, &entry.path, &path, self.cancel, &self.hidden(side)).await {
-                Ok(_) => return Ok(Some(self.trash_record(side, entry, &path))),
-                Err(error) if trash_name_taken(&error) => {}
+            let (path, record) = self.trash_place(side, entry, attempt)?;
+            match move_to_trash(store, &entry.path, &path, self.cancel, &hidden).await {
+                Ok(_) => return Ok(Some(record)),
+                Err(error) if trash_name_taken(&error) => {
+                    // By a try that got as far as the copy, perhaps.
+                    if self.is_unlisted_copy(side, store, entry, &path).await? {
+                        sure::delete(store, &entry.path)
+                            .await
+                            .map_err(Fail::Trash)?;
+                        return Ok(Some(record));
+                    }
+                    self.not_to_trash(side, &path)?;
+                }
                 Err(error) => return Err(Fail::Trash(error)),
             }
         }
-        Err(Fail::Trash(ferry_store::Error::conflict(
-            "no free name in the trash",
-        )))
+        Err(no_free_name())
     }
 
     /// Copies a file into trash and leaves the original where it is, for
@@ -1236,20 +1247,75 @@ impl<'a> Applier<'a> {
         entry: &Entry,
     ) -> Result<(RelPath, NewTrashEntry), Fail> {
         for attempt in 1..=50 {
-            let path = RelPath::new(trash_path(&self.date, entry.path.as_str(), attempt))
-                .map_err(Fail::Trash)?;
-            match store.copy(&entry.path, &path).await {
-                Ok(_) => {
-                    let record = self.trash_record(side, entry, &path);
-                    return Ok((path, record));
-                }
-                Err(error) if trash_name_taken(&error) => {}
-                Err(error) => return Err(Fail::Trash(error)),
+            let (path, record) = self.trash_place(side, entry, attempt)?;
+            let Err(error) = store.copy(&entry.path, &path).await else {
+                return Ok((path, record));
+            };
+            // The copy may have been made all the same, now or by a try
+            // whose answer went missing: a store that asks again by itself
+            // then meets its own copy and calls the name taken. Every name
+            // would be, one after the other.
+            if self.is_unlisted_copy(side, store, entry, &path).await? {
+                return Ok((path, record));
             }
+            if !trash_name_taken(&error) {
+                return Err(Fail::Trash(error));
+            }
+            self.not_to_trash(side, &path)?;
         }
-        Err(Fail::Trash(ferry_store::Error::conflict(
-            "no free name in the trash",
-        )))
+        Err(no_free_name())
+    }
+
+    /// The `attempt`th place in the trash for a file, written down before
+    /// anything goes there.
+    fn trash_place(
+        &self,
+        side: Side,
+        entry: &Entry,
+        attempt: u32,
+    ) -> Result<(RelPath, NewTrashEntry), Fail> {
+        let path = RelPath::new(trash_path(&self.date, entry.path.as_str(), attempt))
+            .map_err(Fail::Trash)?;
+        let record = self.trash_record(side, entry, &path);
+        self.engine.db.note_to_trash(self.pair, &record)?;
+        Ok((path, record))
+    }
+
+    /// Nothing went to this place in the trash.
+    fn not_to_trash(&self, side: Side, path: &RelPath) -> Result<(), Fail> {
+        self.engine
+            .db
+            .forget_to_trash(self.pair, side, path.as_str())?;
+        Ok(())
+    }
+
+    /// Whether a place in the trash holds the bytes of `entry` and no trash
+    /// lists it: a copy that was made, and not heard of.
+    async fn is_unlisted_copy(
+        &self,
+        side: Side,
+        store: &Arc<dyn Store>,
+        entry: &Entry,
+        path: &RelPath,
+    ) -> Result<bool, Fail> {
+        let Ok(Some(there)) = store.try_stat(path).await else {
+            return Ok(false);
+        };
+        let db = &self.engine.db;
+        if db.lists_in_trash(self.pair, side, path.as_str())? {
+            return Ok(false);
+        }
+        let limit = self.engine.config.hash_limit;
+        let same = same_bytes(store, entry, &there, limit, self.cancel).await;
+        Ok(matches!(same, Ok(true)))
+    }
+
+    /// Takes a copy out of the trash again. One that stays is listed by the
+    /// next run.
+    async fn take_back(&self, side: Side, store: &Arc<dyn Store>, path: &RelPath) {
+        if sure::delete(store, path).await.is_ok() {
+            let _ = self.not_to_trash(side, path);
+        }
     }
 
     /// SPEC §6.8: when a store runs out of space, the oldest trash is
@@ -1301,12 +1367,36 @@ impl<'a> Applier<'a> {
                 return Ok(Done::Changed);
             }
         }
-        if store.try_stat(to).await?.is_some() {
-            let _ = self.engine.db.clear_item_temp(id);
-            return Ok(Done::Changed);
-        }
         let limit = self.engine.config.hash_limit;
         let hidden = self.hidden(side);
+        let there = store.try_stat(to).await?;
+        let begun = {
+            let mut begun = self
+                .state
+                .begun
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if there.is_none() {
+                begun.insert(id.0);
+            }
+            begun.contains(&id.0)
+        };
+        if let Some(there) = there {
+            // The same for a folder: this item made it, and goes on.
+            if begun && from.kind == EntryKind::Folder && there.kind == EntryKind::Folder {
+                let entry =
+                    move_tree_by_file(store, &from.path, to, limit, self.cancel, &hidden).await?;
+                return Ok(Self::renamed(key, side, moved, &entry, now));
+            }
+            // A try before this one may have got as far as the copy, and not
+            // heard of it.
+            if !same_bytes(store, from, &there, limit, self.cancel).await? {
+                let _ = self.engine.db.clear_item_temp(id);
+                return Ok(Done::Changed);
+            }
+            sure::delete(store, &from.path).await?;
+            return Ok(Self::renamed(key, side, moved, &there, now));
+        }
         let entry = match in_one_step(store, &from.path, to).await? {
             Some(entry) => entry,
             None => {
@@ -1322,14 +1412,19 @@ impl<'a> Applier<'a> {
                 }
             }
         };
+        Ok(Self::renamed(key, side, moved, &entry, now))
+    }
+
+    /// What a rename that is done changes in the snapshot.
+    fn renamed(key: &str, side: Side, moved: Option<&Moved>, entry: &Entry, now: i64) -> Done {
         let outcome = match moved {
             // A conflict copy changes no snapshot row: the path it left
             // is settled by the items beside this one.
             None => ItemOutcome::unchanged(),
             Some(moved) => {
                 let (hub, target) = match side {
-                    Side::Target => (&moved.other, &entry),
-                    Side::Hub => (&entry, &moved.other),
+                    Side::Target => (&moved.other, entry),
+                    Side::Hub => (entry, &moved.other),
                 };
                 let mut row = SnapshotEntry::file(key, side_state(hub), side_state(target), now);
                 if let Some(hash) = moved.other.hash.as_ref().or(entry.hash.as_ref()) {
@@ -1338,8 +1433,48 @@ impl<'a> Applier<'a> {
                 ItemOutcome::moved(moved.from_key.clone(), key).and(SnapshotChange::Put(row))
             }
         };
-        Ok(Done::Completed(Box::new(outcome)))
+        Done::Completed(Box::new(outcome))
     }
+}
+
+fn no_free_name() -> Fail {
+    Fail::Trash(ferry_store::Error::conflict("no free name in the trash"))
+}
+
+/// Settles what was on its way to a pair's trash when a run was cut off, or
+/// when the store gave no answer: a file that arrived is listed, and expires
+/// like the rest (SPEC §6.8). Asked again at the next run while the store
+/// will not say.
+pub(crate) async fn settle_trash(
+    db: &ferry_db::Db,
+    pair: PairId,
+    stores: [&Arc<dyn Store>; 2],
+    run: Option<RunId>,
+    now: i64,
+) -> ferry_db::Result<()> {
+    for entry in db.on_the_way_to_trash(pair)? {
+        let store = match entry.side {
+            Side::Hub => stores[0],
+            Side::Target => stores[1],
+        };
+        let there = match RelPath::new(&entry.trash_path) {
+            Ok(path) => store.try_stat(&path).await,
+            Err(_) => Ok(None),
+        };
+        match there {
+            // A folder there is an older one: a file of its name went to the
+            // trash on the same day as something in it.
+            Ok(Some(there))
+                if there.kind == EntryKind::File
+                    && !db.lists_in_trash(pair, entry.side, &entry.trash_path)? =>
+            {
+                db.record_trash(pair, &[entry], run, now)?;
+            }
+            Ok(_) => db.forget_to_trash(pair, entry.side, &entry.trash_path)?,
+            Err(_) => {}
+        }
+    }
+    Ok(())
 }
 
 /// Whether a place in the trash is taken: by a file of the same name
@@ -1387,7 +1522,7 @@ async fn in_one_step(
     if !store.abilities().has(Ability::Rename) {
         return Ok(None);
     }
-    match store.rename(from, to).await {
+    match sure::rename(store, from, to).await {
         Ok(entry) => Ok(Some(entry)),
         Err(error) if error.is_another_disk() => Ok(None),
         Err(error) => Err(error),
@@ -1475,8 +1610,19 @@ async fn carry_file(
     let copied = match copy_file(store, &source, first, cancel).await {
         Ok(copied) => copied,
         // Without a hidden name this is the real one, and what is there may
-        // be another's: `copy_file` has removed what was its own.
-        Err(error) if noted.is_none() => return Err(error),
+        // be another's: `copy_file` has removed what was its own. Or the
+        // copy was made, and only the answer is missing.
+        Err(error) if noted.is_none() => match store.try_stat(to).await {
+            Ok(Some(there))
+                if matches!(
+                    same_bytes(store, &source, &there, LOOK_LIMIT, cancel).await,
+                    Ok(true)
+                ) =>
+            {
+                there
+            }
+            _ => return Err(error),
+        },
         Err(error) => return taken_back(noted, error).await,
     };
     if copied.size != source.size {
@@ -1505,7 +1651,7 @@ async fn carry_file(
     }
     let entry = match &hidden {
         None => copied,
-        Some(hidden) => match store.rename(hidden, to).await {
+        Some(hidden) => match sure::rename(store, hidden, to).await {
             Ok(entry) => entry,
             Err(error) => return taken_back(noted, error).await,
         },
@@ -1513,9 +1659,13 @@ async fn carry_file(
     if let Some(noted) = noted {
         noted.gone();
     }
-    store.delete(from).await?;
+    sure::delete(store, from).await?;
     Ok(entry)
 }
+
+/// How much is read to see whether a copy was made whose answer went
+/// missing. A longer file is copied again by the next run.
+const LOOK_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// Tells the hidden names of [`carry_file`] apart, within this process and
 /// from those of an earlier one.
@@ -1578,7 +1728,8 @@ async fn copy_file(
 
 /// Whether two files in one store hold the same bytes: by their hashes
 /// where the store supplies them, otherwise by reading both, up to
-/// `limit` bytes each. `false` whenever it cannot be shown.
+/// `limit` bytes each. `false` whenever it cannot be shown, and for one file
+/// under two names: whoever asks may delete one of the two.
 pub(crate) async fn same_bytes(
     store: &Arc<dyn Store>,
     a: &Entry,
@@ -1587,6 +1738,11 @@ pub(crate) async fn same_bytes(
     cancel: &CancelToken,
 ) -> ferry_store::Result<bool> {
     if a.kind != EntryKind::File || b.kind != EntryKind::File || a.size != b.size {
+        return Ok(false);
+    }
+    if key_of(&a.path, false) == key_of(&b.path, false)
+        || (a.store_id.is_some() && a.store_id == b.store_id)
+    {
         return Ok(false);
     }
     if let (Some(x), Some(y)) = (&a.hash, &b.hash)
@@ -1620,7 +1776,7 @@ async fn move_or_finish(
         }
         Some(there) => {
             if same_bytes(store, source, &there, limit, cancel).await? {
-                store.delete(&source.path).await
+                sure::delete(store, &source.path).await
             } else {
                 Err(ferry_store::Error::conflict("the destination exists")
                     .with_reason(StoreReason::AlreadyExists)
@@ -1650,7 +1806,7 @@ pub(crate) async fn resume_move(
     match (source.kind, dest.kind) {
         (EntryKind::File, EntryKind::File) => {
             if same_bytes(store, &source, &dest, limit, cancel).await? {
-                store.delete(from).await?;
+                sure::delete(store, from).await?;
             }
             Ok(())
         }
@@ -1726,7 +1882,7 @@ async fn move_tree_by_file(
 ) -> ferry_store::Result<Entry> {
     let mut below = store.walk_all(from).await?;
     below.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
-    store.create_dir(to).await?;
+    sure::create_dir(store, to).await?;
     for entry in &below {
         cancel.check()?;
         let Some(rest) = entry.path.strip_prefix(from) else {
@@ -1734,7 +1890,7 @@ async fn move_tree_by_file(
         };
         let dest = to.join_path(&rest);
         match entry.kind {
-            EntryKind::Folder => store.create_dir(&dest).await?,
+            EntryKind::Folder => sure::create_dir(store, &dest).await?,
             EntryKind::File => move_or_finish(store, entry, &dest, limit, cancel, hidden).await?,
             // Links and special files are not content; they stay.
             _ => {}

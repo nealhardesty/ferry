@@ -14,7 +14,7 @@ use ferry_db::{
 use ferry_engine::plan::Guard;
 use ferry_engine::{Approval, ConflictChoice, Engine, Event, Presence, RunOptions, RunReport};
 use ferry_store::backend::sim::{Fault, Op, OpSet, When};
-use ferry_store::{Abilities, Ability, CancelToken, Error as StoreError, RelPath};
+use ferry_store::{Abilities, Ability, CancelToken, Error as StoreError, Reason, RelPath};
 
 fn done(report: &ferry_engine::RunReport) -> bool {
     report.run.result == Some(RunResult::Done)
@@ -3544,4 +3544,199 @@ async fn spec_6_13_a_drive_that_goes_away_keeps_no_hidden_copy() {
         );
     }
     assert!(met > 0, "no cut left a hidden copy, so nothing was tested");
+}
+
+// ---- an answer that is lost (SPEC §6.6, §6.8) -----------------------------------
+
+/// A store that copies and replaces in one step asks again by itself after
+/// silence, and its second request meets its own copy: "already there". Every
+/// place in the trash would be taken that way, and the file could not be
+/// replaced for the rest of the day.
+#[tokio::test(start_paused = true)]
+async fn spec_6_8_a_copy_to_the_trash_that_was_made_is_not_made_again() {
+    for error in [
+        StoreError::conflict("already there").with_reason(Reason::AlreadyExists),
+        StoreError::unreachable("no answer"),
+        StoreError::corrupt("?"),
+    ] {
+        let w = Setup::new(SyncMode::TwoWay)
+            .target(Abilities::all())
+            .build();
+        put(&w.hub, "doc.txt", "original");
+        w.first_run().await;
+        put(&w.hub, "doc.txt", "edited on the hub");
+        w.target()
+            .inject(Fault::fail(error).on(Op::Copy).when(When::After));
+        assert!(done(&w.run().await));
+        assert_eq!(
+            text(w.target(), "doc.txt").as_deref(),
+            Some("edited on the hub")
+        );
+        assert_eq!(trash_files(w.target()).len(), 1);
+        assert_eq!(w.trash(w.pair()).len(), 1);
+    }
+}
+
+/// The same place in the trash, held by another file: that one is not taken
+/// for the copy, and is not touched.
+#[tokio::test(start_paused = true)]
+async fn spec_6_8_a_place_in_the_trash_that_is_taken_is_left_alone() {
+    let w = Setup::new(SyncMode::TwoWay)
+        .target(Abilities::all())
+        .build();
+    put(&w.hub, "doc.txt", "original");
+    w.first_run().await;
+    let day = ferry_engine::names::date_stamp(ferry_engine::Clock::now(&*w.clock), 0);
+    let place = ferry_engine::names::trash_path(&day, "doc.txt", 1);
+    put(w.target(), &place, "somebody");
+    put(&w.hub, "doc.txt", "edited on the hub");
+    assert!(done(&w.run().await));
+    let trash = trash_files(w.target());
+    assert_eq!(trash.len(), 2);
+    assert_eq!(trash.get(&place).map(|b| &b[..]), Some(&b"somebody"[..]));
+    let listed = w.trash(w.pair());
+    assert_eq!(listed.len(), 1);
+    assert_ne!(listed[0].trash_path, place);
+}
+
+/// A file goes to the trash, and the store is gone before it says so. The
+/// next run finds the file there and lists it, so that it can be put back and
+/// expires. One that never got there is not listed.
+#[tokio::test(start_paused = true)]
+async fn spec_6_8_a_file_that_went_to_the_trash_unheard_is_listed() {
+    for when in [When::After, When::Before] {
+        let w = Setup::new(SyncMode::TwoWay).build();
+        put(&w.hub, "gone.txt", "old");
+        put(&w.hub, "pad.txt", "pad");
+        w.first_run().await;
+        w.hub.remove(&p("gone.txt"));
+        // The rename does its work, and nothing is heard from then on.
+        let away = StoreError::unreachable("gone away");
+        w.target()
+            .inject(Fault::fail(away.clone()).on(Op::Rename).when(when));
+        w.target()
+            .inject(Fault::fail(away).on(Op::Stat).at(&p("gone.txt")).skip(1));
+        w.run().await;
+        w.target().clear_faults();
+        let went = when == When::After;
+        assert_eq!(text(w.target(), "gone.txt").is_none(), went);
+        assert!(w.trash(w.pair()).is_empty(), "nobody knows yet");
+        w.run().await;
+        assert_eq!(text(w.target(), "gone.txt"), None);
+        let trash = trash_files(w.target());
+        let listed: Vec<String> = w
+            .trash(w.pair())
+            .into_iter()
+            .map(|row| row.trash_path)
+            .collect();
+        assert_eq!(listed, trash.keys().cloned().collect::<Vec<_>>());
+        assert_eq!(listed.len(), 1);
+        assert!(w.db.on_the_way_to_trash(w.pair()).unwrap().is_empty());
+    }
+}
+
+/// On a store that cannot rename, a conflict copy is a copy and a delete. A
+/// copy that was made and not heard of is that copy, not a stranger beside
+/// which a second one is needed.
+#[tokio::test(start_paused = true)]
+async fn spec_6_7_a_conflict_copy_that_was_made_unheard_is_not_made_twice() {
+    for error in [
+        StoreError::unreachable("no answer"),
+        StoreError::corrupt("?"),
+        StoreError::conflict("already there").with_reason(Reason::AlreadyExists),
+    ] {
+        let w = Setup::new(SyncMode::TwoWay)
+            .target(Abilities::all().without(Ability::Rename))
+            .build();
+        put(&w.hub, "doc.txt", "original");
+        w.first_run().await;
+        w.clock.advance(600_000);
+        put(&w.hub, "doc.txt", "the hub's");
+        put(w.target(), "doc.txt", "the target's own");
+        w.target()
+            .inject(Fault::fail(error).on(Op::Copy).when(When::After).once());
+        for _ in 0..2 {
+            w.run().await;
+        }
+        for side in [&w.hub, w.target()] {
+            assert_eq!(user_files(side).len(), 2, "{:?}", user_files(side).keys());
+        }
+        assert_eq!(text(w.target(), "doc.txt").as_deref(), Some("the hub's"));
+    }
+}
+
+/// The move to a conflict copy went through on a store that cannot rename,
+/// its answer was lost, and the run put the hub's version under the old name.
+/// Both versions hold the same bytes. The next run does not take that file
+/// for what was left to delete: a deletion nobody made would go to the hub.
+#[tokio::test(start_paused = true)]
+async fn spec_6_13_a_name_that_was_filled_again_is_not_the_end_of_a_move() {
+    let plain = Abilities::all()
+        .without(Ability::ContentHash)
+        .without(Ability::Rename);
+    let w = Setup::new(SyncMode::TwoWay)
+        .hub(plain)
+        .target(plain)
+        .build();
+    put(&w.hub, "pad.txt", "pad");
+    w.first_run().await;
+    put(&w.hub, "doc.txt", "the same");
+    w.target().advance_clock(600_000);
+    put(w.target(), "doc.txt", "the same");
+    let away = StoreError::unreachable("gone away").with_retryable(false);
+    w.target().inject(
+        Fault::fail(away.clone())
+            .on(Op::Delete)
+            .at(&p("doc.txt"))
+            .when(When::After)
+            .once(),
+    );
+    // The look after it fails too; the one after that does not.
+    w.target().inject(
+        Fault::fail(away)
+            .on(Op::Stat)
+            .at(&p("doc.txt"))
+            .skip(3)
+            .once(),
+    );
+    for _ in 0..3 {
+        w.run().await;
+        assert_eq!(text(&w.hub, "doc.txt").as_deref(), Some("the same"));
+        assert_eq!(text(w.target(), "doc.txt").as_deref(), Some("the same"));
+    }
+    assert!(trash_files(&w.hub).is_empty());
+}
+
+/// A folder that is kept as a conflict copy on a store that cannot rename,
+/// and whose move stops at a file: the next try goes on with it, and makes
+/// no second copy.
+#[tokio::test(start_paused = true)]
+async fn spec_6_7_a_folder_that_was_half_moved_is_not_moved_to_a_second_name() {
+    let w = Setup::new(SyncMode::TwoWay)
+        .target(Abilities::all().without(Ability::Rename))
+        .build();
+    put(&w.hub, "pad.txt", "pad");
+    w.first_run().await;
+    put(&w.hub, "thing", "a file");
+    put(w.target(), "thing/inner.txt", "in a folder");
+    let silence = StoreError::unreachable("no answer");
+    w.target()
+        .inject(Fault::fail(silence).on(Op::Copy).when(When::Before).once());
+    for _ in 0..2 {
+        w.run().await;
+    }
+    for side in [&w.hub, w.target()] {
+        let folders: Vec<String> = side
+            .tree()
+            .into_iter()
+            .filter(|(path, item)| item.content.is_none() && path.as_str().starts_with("thing"))
+            .map(|(path, _)| path.as_str().to_owned())
+            .collect();
+        assert_eq!(folders.len(), 1, "{folders:?}");
+        assert_eq!(
+            text(side, &format!("{}/inner.txt", folders[0])).as_deref(),
+            Some("in a folder")
+        );
+        assert_eq!(text(side, "thing").as_deref(), Some("a file"));
+    }
 }

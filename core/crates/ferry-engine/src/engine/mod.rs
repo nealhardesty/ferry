@@ -12,6 +12,7 @@ mod one_path;
 mod ops;
 mod prepare;
 mod skip;
+mod sure;
 
 pub use apply::move_file;
 pub use handoff::{Handoff, HandoffClaim, Settled};

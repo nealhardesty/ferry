@@ -707,3 +707,39 @@ async fn spec_6_14_a_silent_copy_is_silent_though_its_words_come_back() {
     assert_eq!(text(&w.targets[1], "d/c.txt"), None);
     assert!(done(&w.run().await));
 }
+
+/// A store that does what it is asked and says it did not: the folder is
+/// skipped, its file is whole and under its own name, and nothing of it is
+/// left aside.
+#[tokio::test(start_paused = true)]
+async fn spec_6_15_a_file_that_was_written_unheard_counts() {
+    use ferry_store::backend::sim::When;
+    for abilities in [
+        Abilities::all(),
+        Abilities::all().without(Ability::AtomicWrites),
+    ] {
+        for op in [Op::Write, Op::Rename] {
+            for before in [None, Some("*.log\n")] {
+                let w = synced(Setup::new(SyncMode::TwoWay).target(abilities)).await;
+                if let Some(text) = before {
+                    put(w.target(), FILE, text);
+                }
+                w.target().inject(
+                    Fault::fail(injected(ErrorKind::Unreachable))
+                        .on(op)
+                        .when(When::After),
+                );
+                let skipped = w.engine.skip_folder(w.sync, Some(w.pair()), "d").await;
+                w.target().clear_faults();
+                let now = text(w.target(), FILE);
+                if skipped.is_ok() {
+                    assert_eq!(now.unwrap(), skip_text(before));
+                } else {
+                    assert_eq!(now.as_deref(), before, "refused, and as it was");
+                }
+                let beside = w.target().files();
+                assert!(beside.keys().all(|path| !path.contains(".~")), "{beside:?}");
+            }
+        }
+    }
+}

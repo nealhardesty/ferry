@@ -27,6 +27,7 @@ use futures_util::{StreamExt, stream};
 
 use super::apply::{hash_file, still};
 use super::hidden::HiddenNames;
+use super::sure;
 use super::{CreatedSync, Engine, prepare};
 use crate::error::{Error, Result};
 use crate::filter::{
@@ -580,8 +581,20 @@ impl Engine {
             let options = WriteOptions::new()
                 .expect_size(size)
                 .precondition(precondition);
-            store.write(file, body(), options).await?;
-            return Ok(());
+            let Err(error) = store.write(file, body(), options).await else {
+                return Ok(());
+            };
+            // It may be written all the same. Then it counts, whatever was
+            // answered, and is not to be told as a failure.
+            let now = match store.try_stat(file).await {
+                Ok(Some(entry)) => read_ignore(store, &entry).await.ok().flatten(),
+                _ => None,
+            };
+            return if now.as_deref() == Some(text) {
+                Ok(())
+            } else {
+                Err(error)
+            };
         }
         let (parent, name) = split_parent(file.as_str());
         let now = self.inner.clock.now();
@@ -603,14 +616,16 @@ impl Engine {
             &format!(".{name}{}{id}", crate::filter::BACKUP_INFIX),
         ))?;
         if replaces.is_some()
-            && let Err(error) = store.rename(file, &aside).await
+            && let Err(error) = sure::rename(store, file, &aside).await
         {
+            // If it went and the store would not say, it comes back.
+            let _ = store.rename(&aside, file).await;
             noted.remove(store, &temp).await;
             return Err(error);
         }
-        if let Err(error) = store.rename(&temp, file).await {
+        if let Err(error) = sure::rename(store, &temp, file).await {
             if replaces.is_some() {
-                let _ = store.rename(&aside, file).await;
+                let _ = sure::rename(store, &aside, file).await;
             }
             noted.remove(store, &temp).await;
             return Err(error);
@@ -640,10 +655,7 @@ impl Engine {
             return Ok(false);
         }
         match unskip_text(&text) {
-            None => match store.delete(&file).await {
-                Err(error) if error.is_not_found() => {}
-                other => other.map_err(read_only)?,
-            },
+            None => sure::delete(store, &file).await.map_err(read_only)?,
             Some(rest) => self
                 .put_text(location, store, &file, &rest, Some(&entry))
                 .await
@@ -1101,7 +1113,7 @@ impl Engine {
             return;
         }
         let _ = match &file.before {
-            None => store.delete(&file.file).await,
+            None => sure::delete(store, &file.file).await,
             Some(text) => {
                 self.put_text(location, store, &file.file, text, Some(&entry))
                     .await

@@ -124,8 +124,16 @@ pub(crate) fn record(
         )?
         .execute(params![pair, e.side, e.original_path, e.trash_path, e.kind, opt_int(e.size)?, run, now, e.expires_at])
         .map_err(|e| Error::from(e).on("trash_entry"))?;
+        c.prepare_cached("DELETE FROM meta WHERE key = ?1")?
+            .execute([on_its_way(pair, e.side, &e.trash_path)])?;
     }
     Ok(())
+}
+
+/// The key in `meta` of a file on its way to the trash. With no path, what
+/// the keys of a pair's side begin with.
+fn on_its_way(pair: PairId, side: Side, trash_path: &str) -> String {
+    format!("to_trash:{}:{}:{trash_path}", pair.0, side.as_str())
 }
 
 /// Trash.
@@ -144,6 +152,78 @@ impl Db {
         now: UnixMillis,
     ) -> Result<()> {
         self.write(|tx| record(tx, pair, entries, run, now))
+    }
+
+    /// Writes down that a file is about to go to the trash, or a copy of it.
+    /// Recording it there strikes this off, in the same transaction. What is
+    /// left was cut off in between, or its answer was lost: the next run
+    /// looks whether it arrived (SPEC §6.8).
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn note_to_trash(&self, pair: PairId, entry: &NewTrashEntry) -> Result<()> {
+        let text = serde_json::to_string(entry)?;
+        self.set_meta(&on_its_way(pair, entry.side, &entry.trash_path), &text)
+    }
+
+    /// Strikes off what [`Db::note_to_trash`] wrote down.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn forget_to_trash(&self, pair: PairId, side: Side, trash_path: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.prepare_cached("DELETE FROM meta WHERE key = ?1")?
+                .execute([on_its_way(pair, side, trash_path)])?;
+            Ok(())
+        })
+    }
+
+    /// What is written down as on its way to a pair's trash.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn on_the_way_to_trash(&self, pair: PairId) -> Result<Vec<NewTrashEntry>> {
+        let mut out = Vec::new();
+        for side in [Side::Hub, Side::Target] {
+            let texts: Vec<String> = self.read(|c| {
+                Ok(c.prepare_cached(
+                    "SELECT value FROM meta WHERE key >= ?1 AND substr(key, 1, length(?1)) = ?1 ORDER BY key",
+                )?
+                .query_map([on_its_way(pair, side, "")], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?)
+            })?;
+            for text in texts {
+                out.push(serde_json::from_str(&text)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether a trash lists a file at this place in the folder on one side
+    /// of a pair: that pair's, or another's that has the same folder.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn lists_in_trash(&self, pair: PairId, side: Side, trash_path: &str) -> Result<bool> {
+        self.read(|c| {
+            Ok(c.prepare_cached(
+                "WITH folder AS (
+                     SELECT p.id AS pair_id, 'hub' AS side, s.hub_location_id AS location
+                       FROM sync_pair p JOIN sync s ON s.id = p.sync_id
+                     UNION ALL
+                     SELECT id, 'target', target_location_id FROM sync_pair)
+                 SELECT EXISTS (
+                     SELECT 1 FROM trash_entry t
+                       JOIN folder f ON f.pair_id = t.pair_id AND f.side = t.side
+                      WHERE t.trash_path = ?3
+                        AND f.location = (SELECT location FROM folder WHERE pair_id = ?1 AND side = ?2))",
+            )?
+            .query_row(params![pair, side, trash_path], |row| row.get(0))?)
+        })
     }
 
     /// A page of a pair's trash, most recently trashed first.
@@ -438,5 +518,39 @@ mod tests {
             ),
             Err(Error::InUse("trash_entry"))
         ));
+    }
+
+    /// Written down before the file goes, struck off when it is listed, and
+    /// known by its side: the same file often goes to the trash on both.
+    #[test]
+    fn what_is_on_its_way_to_the_trash_is_known_until_it_is_listed() {
+        let db = Db::open_in_memory().unwrap();
+        let (_, pair) = fixture(&db);
+        let place = ".sync-trash/2026-12-01/a%_.txt";
+        let entry = |side| NewTrashEntry::file(side, "a%_.txt", place, Some(10), 0, 30);
+        for side in [Side::Hub, Side::Target] {
+            db.note_to_trash(pair.id, &entry(side)).unwrap();
+            db.note_to_trash(pair.id, &entry(side)).unwrap();
+        }
+        assert_eq!(
+            db.on_the_way_to_trash(pair.id).unwrap(),
+            [entry(Side::Hub), entry(Side::Target)]
+        );
+        assert!(
+            db.on_the_way_to_trash(PairId(pair.id.0 + 1))
+                .unwrap()
+                .is_empty()
+        );
+
+        db.record_trash(pair.id, &[entry(Side::Hub)], None, 0)
+            .unwrap();
+        assert!(db.lists_in_trash(pair.id, Side::Hub, place).unwrap());
+        assert!(!db.lists_in_trash(pair.id, Side::Target, place).unwrap());
+        assert_eq!(
+            db.on_the_way_to_trash(pair.id).unwrap(),
+            [entry(Side::Target)]
+        );
+        db.forget_to_trash(pair.id, Side::Target, place).unwrap();
+        assert!(db.on_the_way_to_trash(pair.id).unwrap().is_empty());
     }
 }

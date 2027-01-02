@@ -12,6 +12,7 @@ use ferry_store::{Ability, Entry, EntryKind, HashAlgorithm, Reason, RelPath, Sto
 
 use super::apply::{
     delete_from_trash, hash_equals, hash_file, move_to_trash, partial_leftovers, resume_move,
+    settle_trash,
 };
 use super::feed::Made;
 use super::hidden::HiddenNames;
@@ -591,6 +592,8 @@ impl Engine {
         let names = |side| hidden_names(db, ctx, pair, side);
         names(Side::Hub).clear(&ctx.hub).await?;
         names(Side::Target).clear(target).await?;
+        let now = self.inner.clock.now();
+        settle_trash(db, pair.id, [&ctx.hub, target], ctx.run, now).await?;
         for item in db.leftover_temp_files(pair.id)? {
             // An item of this very run is in flight, not left over.
             if Some(item.run_id) == ctx.run {
@@ -633,6 +636,21 @@ impl Engine {
                 // store that cannot rename, cut short between its copy and
                 // its delete. Finish it.
                 let from = item.from_path.as_deref().and_then(|f| RelPath::new(f).ok());
+                // Unless the move had gone through, and a file was synced
+                // to the old name since: that one is not what was moved,
+                // even where it holds the same bytes, and to delete it would
+                // look like a deletion of the user's.
+                let case_sensitive = pair_case_sensitive(&ctx.hub.abilities(), &target.abilities());
+                let filled_again = match &from {
+                    Some(from) => db
+                        .snapshot_entry(pair.id, &key_of(from, case_sensitive))?
+                        .is_some_and(|row| Some(row.synced_at) >= item.started_at),
+                    None => false,
+                };
+                if filled_again {
+                    db.clear_item_temp(item.id)?;
+                    continue;
+                }
                 if let Some(from) = &from
                     && let Ok(partial) = partial_leftovers(store, from, &path).await
                 {
@@ -688,16 +706,19 @@ impl Engine {
             let Ok(to) = RelPath::new(trash_path(&date, entry.path.as_str(), attempt)) else {
                 return false;
             };
+            let record = NewTrashEntry::file(
+                side,
+                entry.path.as_str(),
+                to.as_str(),
+                entry.size,
+                now,
+                ctx.sync.trash_days,
+            );
+            if self.inner.db.note_to_trash(pair.id, &record).is_err() {
+                return false;
+            }
             match move_to_trash(store, &entry.path, &to, &ctx.options.cancel, &hidden).await {
                 Ok(_) => {
-                    let record = NewTrashEntry::file(
-                        side,
-                        entry.path.as_str(),
-                        to.as_str(),
-                        entry.size,
-                        now,
-                        ctx.sync.trash_days,
-                    );
                     let _ = self.inner.db.record_trash(pair.id, &[record], ctx.run, now);
                     return true;
                 }
@@ -705,7 +726,11 @@ impl Engine {
                     if matches!(
                         error.reason(),
                         Some(Reason::AlreadyExists | Reason::NotAFolder | Reason::IsAFolder)
-                    ) => {}
+                    ) =>
+                {
+                    let db = &self.inner.db;
+                    let _ = db.forget_to_trash(pair.id, side, to.as_str());
+                }
                 Err(_) => return false,
             }
         }
