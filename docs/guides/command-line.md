@@ -12,7 +12,7 @@ curl -fsSL https://github.com/nealhardesty/ferry/releases/latest/download/instal
 
 This puts `ferry` into `~/.local/bin`, checks the download first, and changes nothing else. If that folder is not in your `PATH`, it says which line to add. It does not need `sudo`.
 
-With Homebrew instead: `brew install nealhardesty/ferry/ferry`
+With Homebrew instead: `brew install nealhardesty/ferry/ferry`. On a Mac it asks for current Command Line Tools from Apple first; the line above needs nothing.
 
 By hand: take the file for your computer from [the releases](https://github.com/nealhardesty/ferry/releases), check it against `ferry-checksums.txt`, and put `ferry` from it where you keep programs.
 
