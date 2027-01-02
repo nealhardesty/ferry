@@ -41,6 +41,7 @@ import com.roadwaffle.ferry.runtime.LiveRun
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.areOffLocalNetwork
 import com.roadwaffle.ferry.runtime.ends
+import com.roadwaffle.ferry.runtime.lockedVault
 import com.roadwaffle.ferry.runtime.vaultAround
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.Heading
@@ -155,6 +156,13 @@ private fun LazyListScope.content(
     state.problem?.let { problem ->
         item(key = "problem") {
             ProblemRow(problem)
+            val vault = sync?.takeIf { state.needsVault }?.let(places::lockedVault)
+            if (vault != null) {
+                Button({ onUnlock(vault) }, Modifier.padding(16.dp).testTag("review-unlock")) {
+                    Text(stringResource(R.string.plan_unlock, vault.vault.name))
+                }
+                return@item
+            }
             Button(model::load, Modifier.padding(16.dp)) { Text(stringResource(R.string.try_again)) }
         }
     }

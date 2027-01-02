@@ -116,6 +116,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Before the first picture: what syncs opened meanwhile is not open for whoever looks now.
+        (runtime.state.value as? CoreState.Ready)?.ferry?.vaults?.returned()
         // Locked, the lock's own screen opens it once that is there.
         lock?.returned()
         if (lock?.state?.value?.open != false) Curtain.open()
