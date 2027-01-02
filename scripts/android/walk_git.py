@@ -454,6 +454,26 @@ def git_while_closed():
     walk.wait("the phone's file on the server, with Ferry closed", lambda: api("GET", listed))
 
 
+def git_refused():
+    """The server takes nothing, and nobody watches: the notification says so, and goes once a sync went through."""
+    time.sleep(10)
+    repository = f"/repos/{USER}/{name()}"
+    api("PATCH", repository, {"archived": True})
+    try:
+        walk.leave()
+        walk.shell(f"echo 'refused at first' >{folder()}/refused.txt")
+        walk.wait("the notification", lambda: walk.told("repo"))
+        walk.shell("cmd statusbar expand-notifications")
+        walk.press(walk.see(name(), part=True))
+        walk.see("History")
+        print(f"        it says: {[walk.words(n) for n in walk.nodes() if len(walk.words(n)) > 30][:3]}", flush=True)
+    finally:
+        api("PATCH", repository, {"archived": False})
+    walk.tap("Sync")
+    walk.wait("the file on the server", lambda: api("GET", f"{repository}/contents/refused.txt?ref=main"))
+    walk.wait("the notification to go", lambda: not walk.told("repo"))
+
+
 def git_told():
     """A conflict nobody watched: nothing is pushed, and a notification that names no file opens the repository."""
     time.sleep(10)
@@ -523,7 +543,7 @@ def git_clone_killed():
 
 
 STEPS = [git_clone, git_commit, git_sync, git_discard, git_given_back, git_branch, git_killed, git_saved_meanwhile]
-STEPS += [git_conflict, git_while_closed, git_told, git_removed, git_clone_killed]
+STEPS += [git_conflict, git_while_closed, git_refused, git_told, git_removed, git_clone_killed]
 
 
 def clean():
