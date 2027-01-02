@@ -221,6 +221,7 @@ class VaultsTest : CoreFixture() {
             model.edit { it.copy(name = "Papers", password = "correct horse", again = "correct horse") }
             val inside = model.made(phone)
             places.reload()
+            assertTrue("a vault on this phone needs no network", places.state.value.areOffLocalNetwork(listOf(inside)))
             File(storage.root, "Letters").mkdirs()
             val sync = newSync(SyncFolder.Existing(phone, "Letters"), SyncFolder.Existing(inside, ""))
             syncs.run(sync)

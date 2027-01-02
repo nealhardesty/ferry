@@ -275,10 +275,10 @@
     <string name="move_show_note">Moves it to the folder Ferry in this phone’s storage.</string>
     <string name="move_hide">Hide from Other Apps</string>
     <string name="move_show_title">Move this folder to where other apps can open it?</string>
-    <string name="move_show_body">It goes to the folder Ferry in this phone’s storage. Each file is copied and checked before it leaves its old place. Its syncs pause until that is done. The next run then shows what it would do and asks once, because the folder is in a new place. That run deletes nothing.</string>
+    <string name="move_show_body">It goes to the folder Ferry in this phone’s storage. Each file is copied and checked before it leaves its old place. Its syncs pause until that is done, and then go on.</string>
     <string name="move_show_go">Move It</string>
     <string name="move_hide_title">Hide this folder from other apps?</string>
-    <string name="move_hide_body">It goes to where only Ferry can see it, and is removed with Ferry when Ferry is uninstalled. Each file is copied and checked before it leaves its old place. Its syncs pause until that is done. The next run then shows what it would do and asks once, because the folder is in a new place. That run deletes nothing.</string>
+    <string name="move_hide_body">It goes to where only Ferry can see it, and is removed with Ferry when Ferry is uninstalled. Each file is copied and checked before it leaves its old place. Its syncs pause until that is done, and then go on.</string>
     <string name="move_hide_go">Hide It</string>
     <string name="move_now">Moving this folder…</string>
     <string name="move_progress">%1$s of %2$s</string>

@@ -191,13 +191,20 @@ fun PlacesState.lockedVault(sync: SyncOverview): VaultStatus? =
         vaults.firstOrNull { !it.unlocked && it.vault.locationId == inside }
     }
 
-/** Whether none of these places can be on the local network: this phone's own storage, and Google Drive. */
+/** Whether none of these places can be on the local network: this phone's own storage, Google Drive, a vault there. */
 fun PlacesState.areOffLocalNetwork(locationIds: List<Long>): Boolean =
     locationIds.all { id ->
-        val location = location(id)
+        val location = location(storageOf(id))
         location?.kind == LocationKind.DEVICE ||
             connections[location?.connectionId]?.settings is ConnectionSettings.GoogleDrive
     }
+
+/** Where the files of a place are: for a vault, or a folder in one, the place of its encrypted files. */
+private fun PlacesState.storageOf(locationId: Long): Long {
+    val location = location(locationId)
+    val inside = if (location?.hidden == true) location.parentLocationId else locationId
+    return vaults.firstOrNull { it.vault.locationId == inside }?.vault?.storageLocationId ?: locationId
+}
 
 /** Every place a sync touches. */
 val SyncOverview.ends: List<Long> get() = listOf(sync.settings.hubLocationId) + targets.map { it.locationId }

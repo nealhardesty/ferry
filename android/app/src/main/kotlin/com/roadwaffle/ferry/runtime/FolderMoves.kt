@@ -49,8 +49,9 @@ data class FolderMovesState(
  * (SPEC §19.6). The two are different storages on Android, so the files are copied, read back, and only then removed
  * from where they were. What is going on is written down first: when it is cut off, the next start goes on with it.
  *
- * The location keeps its number, and so its syncs keep their history and what they leave out. To the core it is
- * another folder than it remembers (SPEC §6.19): the next run plans like a first run, deletes nothing, and asks once.
+ * The location keeps its number, and so its syncs keep their history and what they leave out. Nothing tells the core
+ * that the folder is another one (on Android it has no ID, SPEC §6.19), so a file missing from the new place would be
+ * taken for deleted: the place is switched only when every file is there, with its time.
  */
 class FolderMoves(
     private val core: CoreInterface,
@@ -185,6 +186,7 @@ class FolderMoves(
                     if (!to.exists() && size + SPARE > room) throw NoRoom()
                     carrier.copy()
                 }
+                // Again: a person can have turned one on meanwhile.
                 rest(move)
                 core.updateLocationBookmark(move.location, null, move.to)
             } catch (error: Exception) {
@@ -211,7 +213,7 @@ class FolderMoves(
 
     private suspend fun using(move: FolderMove): List<SyncOverview> = core.syncs().filter { move.location in it.ends }
 
-    /** On again, those that were; and run now, so that what the move has them ask is asked while it is remembered. */
+    /** On again, those that were; and run now: what was stopped for the move goes on. */
     private suspend fun wake(
         move: FolderMove,
         runs: Boolean,
