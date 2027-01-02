@@ -126,7 +126,9 @@ fn a_first_run_of_many_files_is_the_only_one() {
     // And a change of somebody's own still does.
     bench.write("home/b/9/deep/file.txt", b"other words");
     until("the other folder has it", || {
-        std::fs::read(bench.path("home/a/9/deep/file.txt")).unwrap() == b"other words"
+        // Between the old one's way to the trash and the new one there is
+        // none for a moment.
+        std::fs::read(bench.path("home/a/9/deep/file.txt")).is_ok_and(|is| is == b"other words")
     });
     std::thread::sleep(Duration::from_secs(8));
     assert_eq!(runs(&bench), 2);
