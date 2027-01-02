@@ -196,6 +196,7 @@ internal data class Answer(
         private fun codeOf(status: SyncStatus): Answer =
             when (status) {
                 SyncStatus.Off -> Answer("off")
+                is SyncStatus.Moving -> Answer(WAITING, "moving")
                 SyncStatus.Syncing -> Answer("syncing")
                 SyncStatus.NeedsApproval -> Answer(NEEDS_APPROVAL)
                 is SyncStatus.Waiting -> Answer(WAITING, waitingCode(status.detail).ifEmpty { null })
@@ -306,6 +307,9 @@ internal class Automation(
         sync: Long?,
         reply: ReplyTo,
     ): Answer? {
+        if (sync != null && syncs.state.value.status(core.sync(sync)) is SyncStatus.Moving) {
+            return Answer(Answer.WAITING, "moving")
+        }
         if (sync != null &&
             !core
                 .sync(sync)

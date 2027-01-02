@@ -83,6 +83,11 @@ data class ConnectionForm(
             ConnectionKind.GOOGLE_DRIVE -> {
                 R.string.kind_drive_body
             }
+
+            // Has no form yet, so nothing can be saved by this one.
+            ConnectionKind.SSH -> {
+                R.string.kind_ssh
+            }
         }
 
     /** One share is wanted and not said which. It can be tried, and the server says which there are. */
@@ -198,7 +203,7 @@ data class ConnectionForm(
                     )
                 }
 
-                is ConnectionSettings.GoogleDrive -> {
+                is ConnectionSettings.GoogleDrive, is ConnectionSettings.Ssh -> {
                     form
                 }
             }

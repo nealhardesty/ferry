@@ -11,7 +11,7 @@ State: *open*, *done* with the date, or why it stays.
 a copy that failed was said nowhere on a phone; syncs that run when Ferry opens and waited for a vault did not go on
 when it was unlocked; a copy in or out of a vault could read "0 items".
 
-## A. The text editor (rank 24)
+## A. The text editor (rank 24): done 2027-01-02, [android-editor.md](android-editor.md)
 
 What iPhone and iPad do is in SPEC §22.2, §9.3, §10.5, §22.7, §22.8 and `apple/Ferry/Features/Editor/`. With it come: New File opens it, Edit in a
 file's menu, files over 1 MB in pages, Notes Beside It (§22.10), SVG with its source, more kinds of text shown in Ferry, and Help's lines.

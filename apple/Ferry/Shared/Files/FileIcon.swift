@@ -11,17 +11,22 @@ struct FileIcon: View {
     let item: BrowseItem
     /// The side of the square it is drawn in, in points.
     var side: CGFloat = 40
-    /// Ask for the 1,024 pixel thumbnail (grid cells), not the 256 one.
+    /// Ask for the 1,024 pixel thumbnail (large icons), not the 256 one.
     var large = false
     var priority: Int32 = 10
 
+    @Environment(\.displayScale) private var scale
     @State private var image: UIImage?
 
     private var kind: FileKind { FileKind(item) }
 
     var body: some View {
+        let dots = Int((side * scale).rounded(.up))
+        let thumbnails = services.thumbnails
         ZStack {
-            if let image = image ?? services.thumbnails.cached(item, large: large) {
+            if let image = image ?? thumbnails.cached(item, large: true, dots: dots)
+                ?? thumbnails.cached(item, large: false)
+            {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -39,13 +44,43 @@ struct FileIcon: View {
         .frame(width: side, height: side)
         .opacity(item.hidden ? 0.5 : 1)
         .accessibilityHidden(true)
-        .task(id: ThumbnailStore.key(item, large: large)) {
-            guard await services.thumbnails.wants(item) else {
+        .task(id: ThumbnailStore.key(item, large: large, dots: dots)) {
+            if let sharp = thumbnails.cached(item, large: true, dots: dots) {
+                image = sharp
+                return
+            }
+            guard await thumbnails.wants(item) else {
                 image = nil
                 return
             }
-            image = await services.thumbnails.image(for: item, large: large, priority: priority)
+            // A large icon of a file elsewhere: one picture, one transfer.
+            let isHere = services.isOnDevice(item.locationId)
+            if large, !isHere {
+                image = await thumbnails.image(for: item, large: true, dots: dots, priority: priority)
+                return
+            }
+            // The small one is made three to five times as fast, so it is there
+            // while the folder is scrolled. Once the cell stays on screen,
+            // one that is too small for it gives way to a sharp one, where
+            // that costs no transfer (SPEC §9.6).
+            image = await thumbnails.image(for: item, large: false, priority: priority)
+            guard isHere, side >= Self.sharpFrom, image.map({ Self.isSoft($0, over: dots) }) ?? large else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            if let sharp = await thumbnails.image(for: item, large: true, dots: dots, priority: priority - 1) {
+                image = sharp
+            }
         }
+    }
+
+    /// Medium icons and larger. A row shows no more dots than the small
+    /// thumbnail has, and small icons want few more.
+    static let sharpFrom: CGFloat = 100
+
+    /// Whether a picture that is cut to a square of that many dots has too
+    /// few across. A tenth too few is not seen.
+    static func isSoft(_ image: UIImage, over dots: Int) -> Bool {
+        min(image.size.width, image.size.height) * image.scale < CGFloat(dots) * 0.9
     }
 }
 

@@ -135,6 +135,11 @@ pub enum Reason {
     MissingAbility,
     /// `Unsupported`: links are reported, never followed (SPEC §6.3).
     IsALink,
+    /// `Unsupported`: a rename to a place on another disk of the same
+    /// device or computer. Nothing was moved. The way there is a copy and
+    /// then a delete, which is for the caller: it takes as long as the
+    /// files are large, and can be cut off half-way.
+    AnotherDisk,
     /// `Unreachable`: no progress within the allowed time.
     Timeout,
     /// `Unsupported`: a write could not be repeated because its bytes can
@@ -165,6 +170,24 @@ pub enum Reason {
     /// `Permission`: the server does not let this account list its
     /// shares (SPEC §8.11). A share can still be used by naming it.
     SharesNotListed,
+    /// `Auth`: nobody has accepted this computer's key yet (SPEC §8.12).
+    /// Nothing was sent to it.
+    HostKeyUnknown,
+    /// `Auth`: the computer shows another key than the accepted one
+    /// (SPEC §8.12). Nothing about the person was sent, and nothing is
+    /// until the person has looked at it.
+    HostKeyChanged,
+    /// `Auth`: the computer takes no password, or no key, whichever the
+    /// connection has.
+    SignInMethod,
+    /// `Auth`: the computer asks for more than one thing to sign in.
+    SignInMore,
+    /// `Unsupported`: the computer gives this account no shell.
+    NoShell,
+    /// `Unsupported`: the computer gives this account no files.
+    NoFiles,
+    /// `Unsupported`: no way of encrypting that both sides know.
+    NoCommonEncryption,
 }
 
 impl Reason {
@@ -183,6 +206,7 @@ impl Reason {
             Self::InvalidPath => "invalid_path",
             Self::MissingAbility => "missing_ability",
             Self::IsALink => "is_a_link",
+            Self::AnotherDisk => "another_disk",
             Self::Damaged => "damaged",
             Self::Timeout => "timeout",
             Self::NotRestartable => "not_restartable",
@@ -191,6 +215,13 @@ impl Reason {
             Self::TailscaleOff => "tailscale_off",
             Self::ShareLevel => "share_level",
             Self::SharesNotListed => "shares_not_listed",
+            Self::HostKeyUnknown => "host_key_unknown",
+            Self::HostKeyChanged => "host_key_changed",
+            Self::SignInMethod => "sign_in_method",
+            Self::SignInMore => "sign_in_more",
+            Self::NoShell => "no_shell",
+            Self::NoFiles => "no_files",
+            Self::NoCommonEncryption => "no_common_encryption",
         }
     }
 }
@@ -415,6 +446,13 @@ impl Error {
         &self.message
     }
 
+    /// Whether a rename failed because the place is on another disk
+    /// ([`Reason::AnotherDisk`]).
+    #[must_use]
+    pub fn is_another_disk(&self) -> bool {
+        self.reason == Some(Reason::AnotherDisk)
+    }
+
     /// Whether this is a missing path.
     #[must_use]
     pub fn is_not_found(&self) -> bool {
@@ -441,9 +479,8 @@ impl Error {
                 ErrorKind::Unsupported,
                 Some(Reason::Name(NameViolation::NameTooLong)),
             ),
-            Io::InvalidInput | Io::Unsupported | Io::CrossesDevices => {
-                (ErrorKind::Unsupported, None)
-            }
+            Io::CrossesDevices => (ErrorKind::Unsupported, Some(Reason::AnotherDisk)),
+            Io::InvalidInput | Io::Unsupported => (ErrorKind::Unsupported, None),
             Io::TimedOut => (ErrorKind::Unreachable, Some(Reason::Timeout)),
             Io::ConnectionRefused
             | Io::ConnectionReset
@@ -666,6 +703,7 @@ mod tests {
             Reason::InvalidPath,
             Reason::MissingAbility,
             Reason::IsALink,
+            Reason::AnotherDisk,
             Reason::Timeout,
             Reason::NotRestartable,
             Reason::Injected,

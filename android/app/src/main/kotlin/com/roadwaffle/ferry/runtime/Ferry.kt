@@ -2,9 +2,13 @@ package com.roadwaffle.ferry.runtime
 
 import android.content.Context
 import androidx.annotation.Keep
+import com.roadwaffle.ferry.ui.editor.Drafts
+import com.roadwaffle.ferry.ui.editor.OpenTexts
+import com.roadwaffle.ferry.ui.editor.TextFiles
 import com.roadwaffle.ferry.ui.viewers.pdf.ReadingCaches
 import com.roadwaffle.ferry.ui.viewers.pdf.ReadingOptions
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -13,6 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
@@ -46,10 +51,19 @@ class Ferry(
     private val storage = PhoneStorage(context)
     val places = Places(core, events, scope, storage, folders)
     val syncs = Syncs(core, events, scope, places)
+    val folderMoves = FolderMoves(core, places, syncs, storage, folders, scope)
     val quick =
-        QuickSyncs(core, places, syncs, scope, context.getSharedPreferences("one-tap", Context.MODE_PRIVATE)) {
+        QuickSyncs(
+            core,
+            places,
+            syncs,
+            scope,
+            context.getSharedPreferences("one-tap", Context.MODE_PRIVATE),
+            folderMoves::again,
+        ) {
             Destination.pending.value = Destination.Review(it)
         }
+    val skips = Skips(core, places, syncs, scope, quick::close)
     val repositories =
         Repositories(core, events, scope) { id, page ->
             Destination.pending.value = Destination.Repository(id, page)
@@ -71,6 +85,15 @@ class Ferry(
 
     /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
     suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
+
+    /** The texts that are open, and what was typed in them and not saved. */
+    internal val texts =
+        OpenTexts(
+            TextFiles(core),
+            Drafts(File(folders.support, "drafts"), places.state),
+            places.state,
+            scope + Dispatchers.Main.immediate,
+        )
 
     internal val readingOptions = ReadingOptions(core, scope)
     internal val readingCaches = ReadingCaches(core, events, scope, folders.caches)
@@ -111,7 +134,9 @@ class Ferry(
         device.begin()
         thumbnails.begin()
         places.begin()
+        folderMoves.begin()
         vaultFiles.begin()
+        texts.begin(events)
         readingCaches.begin()
         takenPages.begin()
         syncs.begin()

@@ -9,6 +9,7 @@
 //! | `net` | Not a store: the HTTP client and TLS setup the HTTP backends share (ARCHITECTURE §7.8) | 1 |
 //! | `drive` | Google Drive, behind the `drive` feature (ARCHITECTURE §7.5) | 1 |
 //! | `webdav` | WebDAV, on a client of its own; behind the `webdav` feature (ARCHITECTURE §7.6) | 3 |
+//! | `ssh` | A computer over SSH, behind the `ssh` feature (ARCHITECTURE §7.10) | 3 |
 //!
 //! # Adding a backend
 //!
@@ -41,5 +42,7 @@ pub mod s3;
 pub mod sim;
 #[cfg(feature = "smb")]
 pub mod smb;
+#[cfg(feature = "ssh")]
+pub mod ssh;
 #[cfg(feature = "webdav")]
 pub mod webdav;

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -29,6 +30,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.LiveRun
+import com.roadwaffle.ferry.runtime.SyncStart
+import com.roadwaffle.ferry.runtime.lockedVault
 import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.common.Drawing
 import com.roadwaffle.ferry.ui.common.EmptyState
@@ -39,12 +42,15 @@ import com.roadwaffle.ferry.ui.help.HelpLink
 import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.readable
+import com.roadwaffle.ferry.words.RunsWhen
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.SyncStatus
-import com.roadwaffle.ferry.words.ago
+import com.roadwaffle.ferry.words.line
+import com.roadwaffle.ferry.words.nextRun
 import com.roadwaffle.ferry.words.title
 import uniffi.ferry_ffi.SyncMode
 import uniffi.ferry_ffi.SyncOverview
+import uniffi.ferry_ffi.SyncStanding
 import com.roadwaffle.ferry.ui.common.Row as ListRow
 
 /** Every sync, how it is, and the one button that runs it. */
@@ -65,6 +71,7 @@ fun SyncsScreen(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val removed = stringResource(R.string.place_removed)
+    val act = rememberSyncStarter(ferry)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -93,12 +100,7 @@ fun SyncsScreen(
                 val id = sync.sync.id
                 val status = state.status(sync)
                 val live = state.live[id]
-                val title = stringResource(status.title())
-                val finished =
-                    sync.lastRun
-                        ?.endedMs
-                        ?.takeIf { status == SyncStatus.UpToDate }
-                        ?.let { ago(context, it) }
+                val start = SyncStart.of(sync, state, places)
                 var menu by remember { mutableStateOf(false) }
                 Column {
                     ListRow(
@@ -106,8 +108,17 @@ fun SyncsScreen(
                         icon = status.icon(),
                         tint = status.color(),
                         detail =
-                            foldersLine(sync, ferry.syncs.names(sync, removed)) + "\n" +
-                                if (finished == null) title else stringResource(R.string.sync_ago, title, finished),
+                            listOfNotNull(
+                                foldersLine(sync, ferry.syncs.names(sync, removed)),
+                                status.line(
+                                    context,
+                                    sync,
+                                    state.standings[id],
+                                    places.lockedVault(sync)?.vault?.name,
+                                ),
+                                runsLine(sync, state.standings[id], live != null),
+                                attentionLine(sync),
+                            ).joinToString("\n"),
                         onClick = { onOpen(id) },
                         onLongClick = { menu = true },
                         trailing = {
@@ -116,18 +127,40 @@ fun SyncsScreen(
                                     onList(id, it)
                                 }
                             }
-                            if (live != null) {
-                                SymbolButton(R.drawable.ic_stop, R.string.stop) { ferry.syncs.stop(id) }
-                            } else if (status != SyncStatus.Off && status != SyncStatus.NeedsApproval) {
-                                SymbolButton(R.drawable.ic_sync, R.string.sync_now) { ferry.quick.run(id) }
+                            if (start != SyncStart.TurnOn && start != SyncStart.Review && start.isOffered) {
+                                IconButton({ act(sync, start) }) { Symbol(start.icon, description = start.words()) }
                             }
                         },
                     )
-                    if (live != null) RunBar(live, Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp))
+                    if (live != null) {
+                        LiveProgress(live, Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp), lines = 2)
+                    }
                 }
             }
         }
     }
+}
+
+/** "Syncs in background · Next run at 02:00": a sync that is off has no next one. */
+@Composable
+internal fun runsLine(
+    sync: SyncOverview,
+    standing: SyncStanding?,
+    running: Boolean,
+): String? {
+    if (!sync.sync.settings.enabled) return null
+    val next = nextRun(LocalContext.current, standing?.nextRunMs).takeIf { !running }
+    return listOfNotNull(stringResource(RunsWhen.of(sync, standing).words), next).joinToString(" · ")
+}
+
+@Composable
+private fun attentionLine(sync: SyncOverview): String? {
+    val conflicts = sync.openConflicts.toInt()
+    val problems = sync.issues.toInt()
+    return listOfNotNull(
+        if (conflicts > 0) pluralStringResource(R.plurals.conflicts, conflicts, conflicts) else null,
+        if (problems > 0) pluralStringResource(R.plurals.problems, problems, problems) else null,
+    ).joinToString(" · ").ifEmpty { null }
 }
 
 /** What waits for a person in any sync, before the syncs themselves. */
@@ -188,6 +221,7 @@ fun RunBar(
 fun SyncStatus.icon(): Int =
     when (this) {
         SyncStatus.Off -> R.drawable.ic_pause
+        is SyncStatus.Moving -> if (isStuck) R.drawable.ic_warning else R.drawable.ic_schedule
         SyncStatus.Syncing -> R.drawable.ic_sync
         SyncStatus.NeedsApproval, SyncStatus.Problems -> R.drawable.ic_warning
         is SyncStatus.Waiting, is SyncStatus.Overdue, SyncStatus.Due, SyncStatus.NotRunYet -> R.drawable.ic_schedule
@@ -203,5 +237,6 @@ fun SyncStatus.color(): Color =
         SyncStatus.Syncing, SyncStatus.UpToDate -> MaterialTheme.colorScheme.primary
         SyncStatus.NeedsApproval, SyncStatus.Problems -> MaterialTheme.colorScheme.tertiary
         is SyncStatus.Failed -> MaterialTheme.colorScheme.error
+        SyncStatus.Moving(isStuck = true) -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }

@@ -288,6 +288,16 @@ internal fun ConnectionRecord.lines(context: Context): List<Pair<String, String>
                 )
             }
 
+            is ConnectionSettings.Ssh -> {
+                val ssh = settings.ssh
+                listOf(
+                    R.string.form_address to ssh.host,
+                    R.string.form_away to ssh.awayHost,
+                    R.string.form_port to ssh.port.toString().takeIf { it != "22" },
+                    R.string.connection_as to ssh.user,
+                )
+            }
+
             is ConnectionSettings.GoogleDrive -> {
                 return emptyList()
             }

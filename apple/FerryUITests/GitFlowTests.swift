@@ -75,17 +75,48 @@ final class GitFlowTests: FlowTestCase {
         appears(app, "git.changes")
     }
 
-    /// The repository's bar is read after the files are listed. It comes in
-    /// above them, in sight, and covers none (a fault Android had).
-    func testABarThatComesLateIsInSightAndCoversNoFile() {
-        let app = start(["-FerryBrowse", "21:"])
-        let bar = wait(app, "git.bar", "the repository's bar")
-        let first = wait(app, "item.Sources", "the first folder")
+    /// What stands above a folder's files and is read after them (a
+    /// repository's bar, the line about a sync) comes in above the first
+    /// one, in sight, and covers none (a fault Android had).
+    private func comesInSight(
+        _ identifier: String, above row: String, _ app: XCUIApplication, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let first = wait(app, row, "the first row", file: file, line: line)
+        let late = element(app, identifier)
+        XCTAssertFalse(late.exists, "\(identifier) was not late: nothing is proven", file: file, line: line)
+        Patience.rest(0.5)
+        let before = first.frame
+        // It is held back until a finger comes down, here at the empty end
+        // of the path.
+        element(app, "folder.path").coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        wait(app, identifier, "what comes late", file: file, line: line)
+        waitHittable(late, "what came late", file: file, line: line)
         Patience.rest(1)
-        attach(app, "git-bar-late")
-        waitHittable(bar, "the bar")
-        XCTAssertGreaterThanOrEqual(first.frame.minY, bar.frame.maxY - 1, "the bar covers the first row")
-        XCTAssertGreaterThan(bar.frame.minY, 0, "the bar is out of sight")
+        attach(app, "late-\(identifier)")
+        let bars = app.navigationBars.firstMatch.frame.maxY
+        XCTAssertGreaterThanOrEqual(late.frame.minY, bars - 8, "it is out of sight", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(
+            first.frame.minY, late.frame.maxY - 8, "it covers the first row", file: file, line: line)
+        XCTAssertGreaterThan(first.frame.minY, before.minY, "the rows did not make room", file: file, line: line)
+    }
+
+    func testABarThatComesLateIsInSightAndCoversNoFile() {
+        for view in [["-FerryShow", "list"], ["-FerryIcons", "YES"], ["-FerryShow", "tree"]] {
+            let app = start(["-FerryBrowse", "21:", "-FerryPreviewLate", "0.5"] + view)
+            comesInSight("git.bar", above: "item.Sources", app)
+        }
+    }
+
+    func testASyncsLineThatComesLateIsInSightAndCoversNoFile() {
+        for view in [["-FerryShow", "list"], ["-FerryIcons", "YES"], ["-FerryShow", "tree"]] {
+            let app = launch(
+                [
+                    "-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "1:Notes",
+                    "-FerryPreviewLate", "0.5",
+                ] + view)
+            comesInSight("folder.syncmark", above: "item.Empty", app)
+        }
     }
 
     func testCancelingAClone() {

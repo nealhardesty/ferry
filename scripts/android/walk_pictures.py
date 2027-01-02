@@ -244,6 +244,7 @@ def picture_in_vault():
     walk.fill("Password", "walk-the-plank")
     walk.fill("Password again", "walk-the-plank")
     walk.reach("Create Vault")
+    walk.reach("Open Vault")
     walk.see(vault)
     walk.tab("Browse")
     walk.reach("This Phone")

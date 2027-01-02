@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -70,6 +71,8 @@ import com.roadwaffle.ferry.runtime.Inbox
 import com.roadwaffle.ferry.runtime.Selection
 import com.roadwaffle.ferry.runtime.Shared
 import com.roadwaffle.ferry.runtime.carrying
+import com.roadwaffle.ferry.runtime.holds
+import com.roadwaffle.ferry.runtime.startsIn
 import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.BackButton
@@ -93,11 +96,13 @@ import com.roadwaffle.ferry.ui.drive.LeftOut
 import com.roadwaffle.ferry.ui.drive.driveWords
 import com.roadwaffle.ferry.ui.drive.isDrivePage
 import com.roadwaffle.ferry.ui.drive.withContent
+import com.roadwaffle.ferry.ui.editor.KeptInVault
 import com.roadwaffle.ferry.ui.git.RepositoryBar
 import com.roadwaffle.ferry.ui.git.rememberGitHere
 import com.roadwaffle.ferry.ui.syncs.QuickSyncItems
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
+import com.roadwaffle.ferry.ui.syncs.rememberSyncsStarter
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.vaults.VaultHere
 import com.roadwaffle.ferry.ui.vaults.VaultSigns
@@ -143,6 +148,7 @@ fun FolderScreen(
     onBack: () -> Unit,
     onOpen: (Long, String) -> Unit,
     onSync: (String) -> Unit,
+    onMirror: (String) -> Unit,
     onSearch: () -> Unit,
     onSyncScreen: (Long) -> Unit,
     /** With a folder: that one is synced once the vault is open. */
@@ -256,6 +262,13 @@ fun FolderScreen(
             )
         }
 
+    val skips by ferry.skips.state.collectAsStateWithLifecycle()
+    var skipsSeen by remember { mutableIntStateOf(skips.changes) }
+    LaunchedEffect(skips.changes) {
+        if (skips.changes != skipsSeen) model.readAgain()
+        skipsSeen = skips.changes
+    }
+
     // What was shown while its card was out says nothing of the card that is in now.
     val isAway = locationId in places.away
     var wasAway by rememberSaveable { mutableStateOf(false) }
@@ -298,7 +311,16 @@ fun FolderScreen(
                 withNetwork,
                 { onSync(item.path) },
                 { onUnlock(item.path) },
+                { onMirror(item.path) },
             )
+        },
+        onSkip = { out ->
+            val isFolder = item.kind == ItemKind.FOLDER
+            if (out) {
+                ferry.skips.start(locationId, item.path, isFolder)
+            } else {
+                ferry.skips.again(locationId, item.path, isFolder)
+            }
         },
         ticked = if (deep) null else selected?.let { item.path in it },
         onShare = { share(listOf(item)) },
@@ -454,6 +476,7 @@ fun FolderScreen(
                                 withNetwork,
                                 { onSync(path) },
                                 { onUnlock(path) },
+                                { onMirror(path) },
                             )
                         }
                         if (takesNew) {
@@ -590,6 +613,7 @@ fun FolderScreen(
                                         ),
                                     )
                                 }
+                                KeptInVault(ferry, locationId)
                                 Button({ onUnlock(null) }, Modifier.padding(horizontal = 16.dp).testTag("unlock")) {
                                     Text(stringResource(R.string.vault_unlock))
                                 }
@@ -604,8 +628,11 @@ fun FolderScreen(
                         ?.takeUnless {
                             state.isOld
                         }?.let { line(key = "drive") { DriveSignInHere(places, locationId, it, onDriveAccount) } }
-                    VaultSigns.of(state.items)?.let { signs ->
-                        line(key = "vault") { VaultHere(signs) { onUnlock(null) } }
+                    if (VaultSigns.of(state.items) != null) {
+                        val known = places.vaults.firstOrNull { places.holds(it.vault, locationId, path) }
+                        line(key = "vault") {
+                            VaultHere(state.items, known, { onOpen(it, "") }) { onUnlock(null) }
+                        }
                     }
                     syncs.carrying(places, locationId, path).firstOrNull()?.sync?.let { sync ->
                         line(key = "sync") {
@@ -709,7 +736,8 @@ fun FolderScreen(
     }
     OnKey(Key.REFRESH) { model.refresh() }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
-    OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.quick.run(it.sync.sync.id) } }
+    val startSyncs = rememberSyncsStarter(ferry)
+    OnKey(Key.SYNC) { startSyncs(syncs.startsIn(places, locationId, path)) }
     if (damaged) {
         AlertDialog(
             onDismissRequest = { damaged = false },
@@ -747,7 +775,13 @@ fun FolderScreen(
             stringResource(R.string.folder_new_create),
             firstFree(untitled, kind.ending, state.items.map { it.name }.toSet()),
             onDismiss = { newFile = null },
-            onName = model::newFile,
+            onName = { name ->
+                model.newFile(name) { made ->
+                    if (Viewer.of(made)?.isText == true) {
+                        navigator.navigate(ViewerRoute(locationId, made, editing = true))
+                    }
+                }
+            },
         )
     }
     info?.let { InfoSheet(ferry, it) { info = null } }

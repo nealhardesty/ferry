@@ -161,6 +161,13 @@ class UnattendedTest : CoreFixture() {
         val nightly = SyncTrigger.Daily(2u, 0u)
         assertEquals(usual + nightly, (usual + everyQuarter).withSchedule(nightly))
         assertEquals(usual, (usual + everyQuarter).withSchedule(null))
+        val outside = SyncTrigger.Cron("0 3 * * 1")
+        assertEquals(
+            "one set outside the app stays",
+            usual + outside + nightly,
+            (usual + outside).withSchedule(nightly),
+        )
+        assertEquals(usual + outside, (usual + outside + nightly).withSchedule(null))
         assertEquals(listOf<SyncTrigger>(SyncTrigger.Manual), usual.with(SyncTrigger.OnOpen, false))
         assertEquals(usual, usual.with(SyncTrigger.OnOpen, true))
     }

@@ -124,6 +124,76 @@ async fn a_move_inside_one_store_is_one_rename() {
     assert!(w.ops.is_favourite(w.a, "archive/docs/sub").unwrap());
 }
 
+/// A Raspberry Pi with a USB disk: two places of one location between which
+/// nothing can be renamed.
+#[tokio::test]
+async fn a_move_to_another_disk_of_one_location_is_a_copy_and_then_a_delete() {
+    for copies in [true, false] {
+        let sa = SimStore::new();
+        sa.set_ability(Ability::Copy, copies);
+        let w = World::with(sa, SimStore::new(), |_| {});
+        tree(&w.sa);
+        let before = files(&w.sa);
+        w.sa.mkdir(&p("usb")).unwrap();
+        put(&w.sa, "usb/top.txt", "the old one");
+        w.sa.set_other_disk(Some(&p("usb")));
+        w.ops.add_favourite(w.a, "docs/sub").await.unwrap();
+        w.sa.take_log();
+        let job = w
+            .ops
+            .move_items(
+                w.a,
+                strings(&["docs", "top.txt"]),
+                w.a,
+                "usb",
+                ClashPolicy::Replace,
+            )
+            .unwrap();
+        done(&w.ops, job.id).await;
+        let moved: std::collections::BTreeMap<_, _> = before
+            .into_iter()
+            .map(|(path, content)| (format!("usb/{path}"), content))
+            .collect();
+        assert_eq!(files(&w.sa), moved);
+        assert!(!w.sa.tree().contains_key(&p("docs")));
+        assert!(w.ops.is_favourite(w.a, "usb/docs/sub").unwrap());
+        // No source went before its copy had come.
+        let log = w.sa.take_log();
+        let at = |op: Op, path: &str| {
+            log.iter()
+                .position(|r| r.op == op && r.path == p(path) && r.ok())
+        };
+        let arrived = if copies { Op::Copy } else { Op::Write };
+        assert!(log.iter().any(|r| r.op == arrived && r.ok()));
+        for (from, to) in [("docs/a.txt", "usb/docs/a.txt"), ("top.txt", "usb/top.txt")] {
+            let gone = at(Op::Delete, from).unwrap();
+            let seen = log[..gone]
+                .iter()
+                .rposition(|r| r.op == Op::Stat && r.path == p(to) && r.ok());
+            assert!(seen.is_some(), "{from} went before {to} was seen");
+        }
+    }
+}
+
+/// The folder that is another disk is found only on the way, in a folder
+/// that is merged into.
+#[tokio::test]
+async fn a_move_that_meets_another_disk_on_the_way_goes_on() {
+    let w = World::new();
+    put(&w.sa, "docs/usb/a.txt", "a");
+    put(&w.sa, "docs/b.txt", "b");
+    put(&w.sa, "target/docs/usb/a.txt", "old a");
+    w.sa.set_other_disk(Some(&p("target/docs/usb")));
+    let job = w
+        .ops
+        .move_items(w.a, strings(&["docs"]), w.a, "target", ClashPolicy::Replace)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(files(&w.sa).len(), 2);
+    assert_eq!(text(&w.sa, "target/docs/usb/a.txt").as_deref(), Some("a"));
+    assert_eq!(text(&w.sa, "target/docs/b.txt").as_deref(), Some("b"));
+}
+
 #[tokio::test]
 async fn a_move_across_stores_deletes_each_source_only_after_its_copy_is_there() {
     let w = World::new();

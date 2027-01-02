@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   stores:
-    name: Real protocols (S3, SMB, WebDAV in containers)
+    name: Real protocols (S3, SMB, WebDAV, SSH in containers)
     needs: plan
     if: needs.plan.outputs.stores == 'true'
     runs-on: ubuntu-latest
@@ -98,10 +98,11 @@ jobs:
           tool: cargo-deny,cargo-audit,git-cliff
       - run: make setup-core
       - run: make stores-up test-stores
+      - run: make test-mosh
       - if: always()
         run: make stores-down
       - if: failure()
         run: >-
-          make ci-report-failure TITLE="Nightly: integration tests against the test stores failed" DETAIL="make stores-up test-stores failed."
+          make ci-report-failure TITLE="Nightly: integration tests against the test stores failed" DETAIL="make stores-up test-stores or make test-mosh failed."
         env:
           GH_TOKEN: ${{ github.token }}

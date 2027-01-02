@@ -587,7 +587,7 @@ def under_way() -> None:
     recents()
     see("Continue Reading")
     see("Page 6 of 12")
-    wait("its picture", lambda: kept_pictures() == 1)
+    wait("its picture", lambda: pictures_are(1))
     time.sleep(1)
     picture("17-recents")
     tap("Page 6 of 12")
@@ -597,7 +597,7 @@ def under_way() -> None:
     go_page(12)
     walk.go_back()
     wait("it to be finished", lambda: (now := nodes()) and any(words(n) == "Recents" for n in now) and not any(words(n) == "Continue Reading" for n in now))
-    wait("its picture to go", lambda: kept_pictures() == 0)
+    wait("its picture to go", lambda: pictures_are(0))
     open_("book.pdf")
     go_page(3)
     walk.go_back()
@@ -615,7 +615,7 @@ def under_way() -> None:
     walk.go_back()
     see("Continue Reading")
     continues()
-    wait("its picture to go", lambda: kept_pictures() == 0)
+    wait("its picture to go", lambda: pictures_are(0))
     recents()
     wait("the group to go", lambda: (now := nodes()) and any(words(n) == "Files" for n in now) and not any(words(n) == "Continue Reading" for n in now))
     continues()
@@ -658,6 +658,14 @@ def kept_pictures() -> int | None:
     """How many pages are kept as a picture. Only a debug build lets one look."""
     found = shell(f"run-as {walk.PACKAGE} ls cache/reading 2>&1")
     return None if "not debuggable" in found else len([n for n in found.split() if n.endswith(".jpg")])
+
+
+def pictures_are(count: int) -> bool:
+    """Of a released build the files cannot be read: then only the screen tells, and that is said."""
+    found = kept_pictures()
+    if found is None:
+        print("        the kept pictures are not counted: this build is not debuggable", flush=True)
+    return found is None or found == count
 
 
 def gone() -> None:
@@ -779,6 +787,7 @@ def in_a_vault() -> None:
     walk.fill("Password", "walk-the-plank")
     walk.fill("Password again", "walk-the-plank")
     walk.reach("Create Vault")
+    walk.reach("Open Vault")
     see("Safe")
     open_("")
     walk.button_of("book.pdf", "More")

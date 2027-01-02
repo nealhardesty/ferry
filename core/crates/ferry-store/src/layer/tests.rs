@@ -881,6 +881,28 @@ async fn timeout_lets_a_long_write_run_while_bytes_keep_moving() {
     assert!(started.elapsed() >= Duration::from_secs(400));
 }
 
+/// A copy the server makes by itself is one call, and as long as the file
+/// is large.
+#[cfg(feature = "ssh")]
+#[tokio::test(start_paused = true)]
+async fn timeout_lets_a_long_call_run_while_the_store_says_it_moves() {
+    let timeout = Timeout::new(erased(&SimStore::new()), SECOND);
+    let began = Instant::now();
+    let copy = |pieces: u32| async move {
+        for _ in 0..pieces {
+            tokio::time::sleep(SECOND * 9 / 10).await;
+            still_moving();
+        }
+        tokio::time::sleep(SECOND * 2).await;
+        Ok(())
+    };
+    let error = timeout.within(&p("large"), copy(20)).await.unwrap_err();
+    assert_eq!(error.reason(), Some(Reason::Timeout));
+    assert_eq!(began.elapsed(), SECOND * 19);
+    // Outside a call it is heard by nobody, and does nothing.
+    still_moving();
+}
+
 #[tokio::test(start_paused = true)]
 async fn timeout_fails_a_write_that_stalls() {
     let sim = SimStore::new();

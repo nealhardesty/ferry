@@ -27,17 +27,21 @@ marks as you pass them. All of the above but `git-stores-up` has been done under
 
 ## Where it stands, 2027-01-01
 
-**Ferry 0.12.0 for Android is on GitHub** (`apk-v0.12.0`), signed with the owner's key. New in it: rank 15. New in 0.11.0: thumbnails, the Icons view,
+**Ferry 0.13.0 for Android is on GitHub** (`apk-v0.13.0`), signed with the owner's key. New in it: ranks 16 to 23 and the PDF reader's second
+part. New in 0.12.0: rank 15. New in 0.11.0: thumbnails, the Icons view,
 the swipe to the next file, the question before a large copy on mobile data, the PDF reader, everyday file work, zips,
-one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. The PDF
-reader's second part and ranks 16 to 23 are being built since 2027-01-01, each on a branch of its own.
+one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. Being built since 2027-01-01, each on a branch of its
+own: the text editor (rank 24) and the gaps in [android-catch-up.md](android-catch-up.md) (rank 25).
+
+**0.9.0 to 0.12.0 have a fault of privacy, mended in 0.13.0:** the name of the folder last open stayed in Ferry's own storage, a
+vault's folder too. 0.13.0 removes it when it is opened.
 
 **0.10.0 has two faults of privacy, mended in 0.11.0:** an open file stayed readable after its vault locked, and a vault whose
 password was kept opened by an empty field. Whoever has 0.10.0 should update.
 
 | Area | State |
 |---|---|
-| Browse, SMB, file work, viewers | Works in the emulator, with thumbnails, icons, zips and the PDF reader. No editor |
+| Browse, SMB, file work, viewers | Works in the emulator, with thumbnails, icons, zips, the PDF reader and the text editor ([android-editor.md](android-editor.md)) |
 | Syncs, also while Ferry is closed; review, conflicts, trash, problems, options, skipped folders | Works in the emulator, with Ferry's process gone too |
 | Vaults | Works in the emulator. A kept password opens it by fingerprint, tried with the emulator's sensor |
 | App Lock, and a PIN of Ferry's own | Works in the emulator with Android 17, by screen lock, by PIN and by the emulator's finger, and with Android 12. **Not tried with a face or on a real phone** |
@@ -125,6 +129,12 @@ same name and one cleaned up the other's folder on the server (names now hold th
 took the parent's name leaving the screen for a folder opened, but the path bar keeps it there. `mobile_data` needs
 `ask_while_closed` before it, which opens Ferry again.
 
+**The release build of 0.13.0, 2027-01-01** (build 911, 1bba519, signed, `make android-publish`; Android 17, x86_64). On the very file
+that was published, all passed: 0.12.0 updated to it with a server and a sync, which synced a change before Ferry was opened; the
+standard walk but `LONG`; files; views; App Lock with a finger; the PDF reader. On debug builds only: syncs,
+places, settings, touches, panes, wide windows, Drive, help, the words and pages of a PDF. The PDF walk stopped once: it counted the kept pictures with
+`run-as`, which a released build refuses; it now says so and goes on. Not on it: GitHub and Google themselves, Android 12 to 16, a real phone.
+
 **The release build of 0.12.0, 2027-01-01** (build 798, 12eae24, signed, `make android-publish`; Android 17, x86_64): the
 standard walk but `LONG` in one go; folding; the panes; the PDF reader; file work; one-tap sync; App Lock; and 0.11.0
 updated to it with a server and a sync, which synced a change before Ferry was opened. All passed on the very file that was
@@ -184,10 +194,8 @@ Android 17 say "Ferry cannot show this file" there, because its decoder fails; t
 that holds `not-a-repository` now says which part was missing).
 
 **Waits for the owner:** signing in to Google itself (`android-drive.md` has the steps) and to GitHub; a real phone for a
-day with a schedule, since makers change when background work runs; how other people's phones get Drive (V-48); a
-second copy of the release key; and the word to begin the text editor. Its first draft was taken out, because text
-typed and not saved was lost when Android ended Ferry: an unsaved text has to be kept, and for a file in a vault
-never in the clear.
+day with a schedule, since makers change when background work runs; how other people's phones get Drive (V-48); and a
+second copy of the release key.
 
 ## What has been run before 0.9.0
 

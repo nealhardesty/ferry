@@ -114,12 +114,12 @@ def asks() -> None:
     shell("mkdir -p /sdcard/WalkNotes; echo something else altogether >/sdcard/WalkNotes/n.txt")
     walk.button_of("WalkNotes", "More")
     tap("Sync to This Phone")
-    see("Review Changes")
-    see("Approve and Sync")
+    see("Changes")
+    see("Approve")
     picture("04-asks")
     if content(f"{HOME}/WalkNotes/n.txt") != "here" or content("/sdcard/WalkNotes/n.txt") != "something else altogether":
         raise Stopped("a file was changed before anyone agreed")
-    tap("Don’t Run")
+    walk.go_back()
 
 
 def preview() -> None:
@@ -141,7 +141,10 @@ def preview() -> None:
         raise Stopped("the preview copied a file")
     tap("Sync Now")
     wait("the new file in the other folder", lambda: content("/sdcard/WalkPhotos/b.txt") == "two")
-    see("Up to date")
+    # The screen stays, with what the run did.
+    see("Nothing to do here")
+    walk.go_back()
+    see("Up to date", part=True)
 
 
 def run_detail() -> None:

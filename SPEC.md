@@ -446,7 +446,8 @@ The **Conflicts inbox** shows the two versions side by side, with a line compari
 
 ### 6.8 Trash
 
-- Each side of each pair has its own trash, at `.sync-trash/<date of run>/<original path>` under that side's root. Moving a file there is a rename inside the store, so it is fast on everything except S3.
+- Each side of each pair has its own trash, at `.sync-trash/<date of run>/<original path>` under that side's root. Moving a file there is a rename inside the store, so it is fast on everything except S3 and a folder that is another disk (below).
+- **A folder inside a side may be another disk,** such as a USB disk mounted in the home folder of a Raspberry Pi. Nothing can be renamed from there to the trash or to another folder of the side. The file is then copied, the copy checked, the original looked at once more, and only then deleted; a file that changed meanwhile stays. The copy grows under a temporary name (§6.6), and a cut in between leaves the original where it was. The free space asked for before a run (§6.17) is the top folder's disk, not the other one's.
 - On **Drive**, the store's own trash is used instead.
 - On **S3**, trash costs a copy per file. It is on by default and can be switched off per sync for buckets that keep versions.
 - Trash is never scanned or synced.
@@ -642,7 +643,14 @@ What the ID is, store by store:
 | A vault | **None** of its own | A folder inside a vault is reached only with that vault's key, so another vault at the same address does not open at all; a folder swapped for another inside the same vault is guarded as a side with no ID is |
 | WebDAV, S3, and any location whose probe (ARCHITECTURE §6.3) found that IDs are not kept | **None** | See below |
 
-**A side with no ID has nothing to be recognised by**, and Ferry writes no file to stand in for one. What protects it is §6.9 alone, and this is exactly how far that goes: a folder swapped for an empty one stops the run (`empty_side`); a folder swapped for one of other files stops it (`too_many_deletes`); a top folder that is gone ends the run with the store's error, or, where a store has no folders of its own (S3), is an empty folder and stops the run as one. **Not noticed:** a folder swapped for one holding nearly the same files, such as an older copy of itself, where what is missing is under the sync's limit. Those files are taken for deleted and go to the other side's trash (§6.8), from which they can be restored; nothing is destroyed (P1), and nothing is asked.
+**A side with no ID has nothing to be recognised by**, and Ferry writes no file to stand in for one. What protects it is §6.9 alone, and this is exactly how far that goes: a folder swapped for an empty one stops the run (`empty_side`); a folder swapped for one of other files stops it (`too_many_deletes`); a top folder that is gone ends the run with the store's error, or, where a store has no folders of its own (S3), is an empty folder and stops the run as one. **Not noticed:** a folder swapped **on the server itself**, behind an address that stayed the same, for one holding nearly the same files, such as an older copy of itself, where what is missing is under the sync's limit. Those files are taken for deleted and go to the other side's trash (§6.8), from which they can be restored; nothing is destroyed (P1), and nothing is asked. A change made **in Ferry** is always noticed, as follows.
+
+**A side that is led elsewhere in Ferry** (since 2027-01-01). What a sync remembers was learned at one place. Ferry knows when a person tells it to look at another, so that does not depend on an ID. The change and the forgetting are one transaction: the snapshot of every pair with a side there is discarded, and a sync that has run shows its plan at the next run and waits for approval, whoever or whatever starts it. That run is a first run, which never deletes (P8).
+
+- **What leads elsewhere:** on a connection, the address, the away address, the port, the user, the domain, signing in as a guest or not, the share, the folder paths begin in over SSH, a bucket, its prefix, its region, its endpoint and the access key ID, a Drive's top folder, and the account. For a Drive account, a sign-in by another person, or by one whose address Google does not tell. For a folder of the device, another path, unless the folder has an ID remembered: then the ID decides, and a folder that was only moved asks nothing. In doubt Ferry asks: a question costs a moment, the other mistake costs files. Changing only the address of the same server therefore asks once too.
+- **What does not:** the name, the password or the key signed in with, an accepted certificate or key of the server, mosh, the way a bucket's address is written, and the same address in other letters. Nothing is asked.
+- **Reached through it** means all of it: every folder on the connection, folders inside those, a vault whose files are kept there, and folders in the vault. Such a vault is locked, since unlocked it would go on using the old place. In a sync with several targets only the pairs concerned forget.
+- **A run under way** is ended first, and the change waits until it has; runs asked for meanwhile wait for the change. So nothing learned at the old place is written after it. A plan that waited for approval is gone, and an approval given before the change does not count after it. What the system was still transferring, and conflicts that were open, end with the change; the next run finds again what is still so.
 
 ### 6.20 Clarifications from building the engine
 
@@ -778,7 +786,8 @@ Every store sits behind one storage interface in the core (ARCHITECTURE §6). Th
 | Google Drive | 1 | All |
 | iCloud Drive | 2 | iPhone and iPad; a Mac later. Not Android |
 | WebDAV | 3 | All |
-| SFTP, OneDrive, Dropbox | Later | |
+| A computer over SSH (§8.12) | On request (ROADMAP §4.7) | All |
+| OneDrive, Dropbox | Later | |
 
 ### 8.1 Device folders
 
@@ -969,7 +978,7 @@ Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6
 
 ### 8.9 Credentials
 
-Passwords, tokens and keys are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks, encrypted with a passphrase (§13).
+Passwords, tokens and keys, a private key for SSH among them, are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks, encrypted with a passphrase (§13).
 
 ### 8.10 What is known about a connection
 
@@ -1038,6 +1047,43 @@ A server usually offers several shares. An SMB connection is to **all shares** (
 | Free space | Shown inside a share, for that share; the top shows none |
 | The share sheet and the one-tap sync's destination | The top is not offered, since nothing can be put there |
 
+### 8.12 A computer over SSH
+
+Any computer that lets a person in over SSH is a connection: its files (SFTP) and a terminal. The apps call it **Computer over SSH**.
+
+| Item | Rule |
+|---|---|
+| The computer's key | Before anything about the person is sent, the computer proves which one it is. Its key is shown as the fingerprint `ssh` shows, and accepted once. With no accepted key every use is refused, `store.ssh.host-key.unknown`; with another key than the accepted one, `store.ssh.host-key.changed`. Neither is tried again by itself, and a changed key at the home address does not lead to the away address. What the computer may learn first is that somebody speaks SSH: no user name, no password, no path |
+| Several keys on one computer | The accepted key's type is asked for first, so that a computer that gains a key of another type is not "changed". Certificates of computers are not asked for |
+| Signing in with a password | The password also answers a computer that asks in its own words, when it asks one hidden question. A second question is not answered: `store.ssh.sign-in.more` |
+| Signing in with a key | Ferry makes Ed25519 keys, and reads Ed25519, ECDSA and RSA keys in the forms of OpenSSH, PKCS#8 and PEM. A passphrase is asked for once, when the key is read; the key is then kept without it, as a password is (§8.9). Not read: an old PEM key that has a passphrase, unless it is RSA locked with AES-128-CBC, and an ECDSA key in PKCS#8 that spells its curve out in numbers, as the `ssh-keygen` of macOS writes it. `ssh-keygen -p -f <key>` turns both into the form of OpenSSH |
+| A way the computer does not take | The computer is asked what it takes before anything secret is sent: a password is not sent to one that takes keys only (`store.ssh.sign-in.method`) |
+| A refused sign-in | **Tried once.** Servers ban an address that tries too often. The refusal is remembered until the connection is changed, a person tests it, or the app starts again. A computer that says goodbye in place of an answer has refused. A line that merely breaks while the answer is awaited is `unreachable`, and the second time in a row counts as a refusal |
+| One connection | Everything on one computer, every location and every terminal, uses one connection and one sign-in. It is made when first needed and made again after it was lost |
+| Two addresses | Home and away, as for SMB (§8.8). Only an address that does not answer leads to the other |
+| Where paths begin | The home folder, `/`, or a folder of the person's choice. Changing it changes what every path means, so it is refused while a sync or a vault uses the connection, `connection.ssh.folder.in-use`, for the reason §8.11 gives |
+| Links | Shown, not followed (§6.3). Every folder on the way to a path is looked at first, so a path cannot leave its location by a link. The place where a location begins may itself be a link, since a person named it. Between the look and the use another program on the computer could put a link there; SFTP has no way to close that gap |
+| Writing | To a temporary file beside the real one, `.~tmp-…`, put on the disk where the server can, its size checked, then moved into place. A lost connection leaves the old file whole. A temporary file that could not be removed is removed when the connection is back |
+| Replacing a file | In one step where the server has `posix-rename` (OpenSSH has). Elsewhere the store says its writes are not atomic, and the old file is moved aside before the new one comes and removed after: never deleted first |
+| An answer that did not come | Is a failure, `unreachable`, whatever may have happened on the other side. It is never called done |
+| Permissions | A replaced file keeps its permissions. Its owner becomes the signed-in account, and special bits (setuid) are not carried over |
+| Times | Whole seconds, from 1970 to 2106 |
+| "Failure" | Is all SFTP says for a full disk, a name that is taken, a folder that is not empty, and more. Ferry then asks: what is there, how much room is left, whether the disk can be written. What it cannot find out it says it does not know |
+| Another disk of the same computer | A move there is a copy and then a delete (§9.2), and a sync's trash and renames reach over in the same way (§6.8). The mounted folder itself stays where it is |
+| Dropbear | Works as OpenSSH does, with OpenSSH's `sftp-server` beside it (Raspberry Pi, OpenWrt, some NAS). Without one there are no files, `store.ssh.no-files`, and the terminal still works |
+| Copying | By the computer itself where it can (`copy-data`, OpenSSH 9 and later), without the file crossing the line |
+| Names | Any name of up to 255 bytes that is UTF-8. Another is left out of listings; a folder that holds one cannot be deleted, because it is not empty |
+| Terminal | The account's own shell, started in the folder it was opened from. A path becomes part of a command in one place in the code, proven against real shells. A folder that is gone leaves the shell in the home folder, with the shell's own message. The account's start-up files run after that and have the last word: `/etc/csh.login` of Alpine ends in `cd`, so `tcsh` there always starts at home |
+| A terminal nobody reads | Makes the computer wait. Memory does not grow. Closing a terminal hangs up, as closing its window does |
+| mosh | A switch of the connection, off at first. With it on, a terminal is carried by `mosh`, which lives through sleep and a change of network. Ferry starts `mosh-server` over SSH, in the folder asked for, and talks to it from then on over UDP, at the address SSH reached. The client is Ferry's own (`docs/handoff/ssh-mosh.md`) |
+| mosh does not work | The same terminal goes on over SSH, and says why once; it is no error. The reasons: no `mosh-server` there, no UTF-8 locale, it did not start, or nothing came back over UDP within five seconds. What was typed meanwhile is kept and runs once |
+| mosh and silence | After six seconds without a word the terminal says since when it waits. What is typed is kept and sent later. `mosh-server` ends by itself a week after the last word, so that an app the system ended leaves no shell there for ever, and a minute after its start if no client comes |
+| mosh, what is different | No history to scroll back in: the computer sends screens. The shell's status is not known at the end. The key is used for one session, is never kept, and no session goes on after the app was ended |
+| The clipboard | A program on the computer can ask to put a text on the clipboard. Over mosh the wish reaches the app apart from what is shown; over SSH it is among the bytes. Neither is done without the app deciding it |
+| What is typed or shown | Is never logged, kept, or put in an error |
+| Secrets in memory | The password and the private key are wiped when Ferry lets go of them, and the keys the SSH library holds wipe themselves. Not wiped: the copy of the password the library makes to send it, and the copies made when a secret crosses between the app and the core |
+| File IDs, a feed of changes | SFTP has neither: a rename on the computer is found by comparing (§6.4) |
+
 ---
 
 ## 9. File operations
@@ -1064,7 +1110,7 @@ Everything the user does by hand in Browse runs through one queue in the core.
 - Two jobs run at once; the rest wait.
 - A name clash asks once: replace, keep both, or skip, with an option to apply the answer to the rest of the job.
 - A job interrupted by the app closing shows as interrupted and can be resumed. Files already copied in full are skipped by comparing size and modified time.
-- A move across stores deletes each source file only after its copy is verified.
+- A move across stores deletes each source file only after its copy is verified. So does a move to another disk of the same store, which begins as a rename and learns from the store that it cannot be one.
 
 ### 9.3 Opening and editing remote files
 
@@ -1116,6 +1162,8 @@ Thumbnails are cached on disk, keyed by location, path, size and version or modi
 **A store's own picture is never used for a file inside a vault.** What a store drew of an encrypted file is a picture of noise, and a picture it had of the plain file would be the plain file outside the vault. Whatever a vault is kept on, its thumbnails are made from content the vault decrypted, while it is unlocked; locked, every thumbnail call answers `Locked`. Drive's token is sent with a thumbnail request only to Google's own hosts, whatever the link says.
 
 **Which rows ask.** A row asks for a thumbnail when its file is of a kind the app can draw (a picture, a film, a PDF, an office document). Where the location's store makes pictures of its own files, every file asks, whatever its kind: that is how a document on Drive gets its picture, and it costs no download. A folder never asks; nor does a damaged file (§10.4), which is never read; nor does a file in iCloud Drive that is not on the device, because making its picture would bring the whole file down for a row someone scrolled past. It gets its picture once it is downloaded.
+
+**How sharp, on iPhone and iPad.** A picture fills a square, so its shorter side counts: of a phone's screenshot the 256 pixel thumbnail has 118 dots across, where a medium icon on an iPhone shows 312. In medium and large icons of a file on the device or in iCloud Drive, a picture with more than a tenth too few is therefore drawn from the 1,024 pixel one, once its cell has been on screen for a moment; while the folder is scrolled quickly the small one is enough, and it is there first. It is cut down to what the square shows before it is kept in memory. A file on a server or in a vault gets no larger one in medium icons, because that could cost a transfer. When there is no large one, the small one is shown.
 
 **On Android** the app draws pictures, films and PDFs with the system's own decoders; there is none for an office document, which shows its type icon unless its store draws it. Of a file on the device the 1,024 pixel thumbnail is asked for from medium icons on. When there is no large one, as for a large photo on a server, the small one is shown.
 
@@ -1816,7 +1864,8 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
 | Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first, then this device's places, the servers and accounts, and a Git repository last |
-| Connection detail | Addresses, sign-in, test, shares on the server, remove |
+| Connection detail | Addresses, sign-in, test, shares on the server, remove. A computer over SSH (§8.12) also shows its fingerprint, where it begins, and the public half of its key with Copy and Share |
+| Terminal | A computer over SSH, in the pane it was opened in. See below |
 | Syncs | Each sync with its last result, next run and Sync Now. Conflicts and Problems at the top when there are any |
 | New Sync | One screen: both folders, each chosen by one tap from a list that is already open, and **Start Syncing**. Everything else has an answer already and is behind Options or on the sync's screen afterwards. See below |
 | Sync detail | Status, Sync Now, Preview Changes, History, Problems, Trash, Not Synced, Reset, Edit, Remove Sync |
@@ -1840,7 +1889,20 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Lock | Shown when the app lock applies |
 | Help | The built-in manual (§22.5), with search. About, with version, build and licences |
 
-**The next file, on Android (after 0.10.0).** A swipe goes to the next file in the order of the folder, over every file Ferry can show and past none; under the name stands which of how many it is. The files are those of the folder as it was last listed, so no server is asked, and it is the same from a folder, a favorite, Recents or a search, and after the app was ended. A picture that was made larger is moved about by the finger, and a swipe goes on only from its edge. A film or a sound begins when its page has come to rest, so only one plays. A long press on a file in Favorites or Recents has Show in Folder.
+**The next file (on Android after 0.10.0, on iPhone and iPad after 0.12.0).** A swipe goes to the next file in the order of the folder, over every file Ferry can show and past none; under the name, or at the foot, stands which of how many it is. The files are those of the folder as it was last listed, with its order and its hidden files as it shows them, so no server is asked, and it is the same from a folder, a favorite, Recents, Continue Reading or a search, and after the app was ended. A picture that was made larger is moved about by the finger, and a swipe goes on only from its edge. A film or a sound begins when its page has come to rest, so only one plays. A long press on a file in Favorites or Recents has Show in Folder.
+
+| On iPhone and iPad | |
+|---|---|
+| Passed over | Folders, a damaged file, one that is not on this device, a zip; and what the editor shows (text, source code, Markdown, HTML, an SVG), which opens by itself. So it is from the folder too |
+| The folder was never listed, or not since the file came | On this device or in iCloud Drive it is read now. On a server it is not asked about: the file opens alone |
+| In an unlocked vault, whose lists are kept nowhere for longer than a minute | The vault may have to be asked for the list |
+| The list takes longer than a second | The file opens alone. The list is read while the file is asked for, so a file is not held up by it otherwise |
+| The file is gone | It says so, and offers to remove the row from Recents or Favorites |
+| It is in a locked vault, or the server does not answer | It says so, with the next step: unlock, sign in, try again |
+| Text that is not saved is open in that pane | It is asked about first |
+| A zip among the favorites | Opens as a folder, as from its folder |
+
+**Show in Folder, on iPhone and iPad (after 0.12.0).** On a file in Recents, Continue Reading and Favorites, and on a search hit, by a long press. It opens the folder in the same pane, scrolled to the file, in whichever view the folder has: however far down the file is, and with the hidden files shown on that screen if it is a hidden one (the location's switch stays as it is). The file is marked by a tinted ground and heavier letters until something is opened, and VoiceOver goes on from it. A slideshow comes to the picture; a file it does not show is shown in the list. A file that is no longer there is said so in a line. It is not offered for a file in a locked vault or in a location that is gone.
 
 **New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve. Once something was chosen or typed, a swipe or a tap beside the sheet no longer closes it; Cancel does, and an untouched one still closes either way (after 0.8.0).
 
@@ -1875,6 +1937,31 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **What it did is said at the foot of the screen**: *Syncing Photos to NAS › Photos*, with **Options** (the sync's settings) and **Cancel**, for eight seconds. Cancel stops the run and removes the sync it just made; what was already copied stays where it is, and the notice says so.
 - Command R runs the sync that carries the folder on screen (§22.8).
 - Taps from "this folder" to "it is syncing": nine in 0.4.0 (five screens, ending at a plan to approve), three in New Sync, two from a folder's menu with nothing known, **one** with a destination known.
+
+**A computer over SSH, on iPhone and iPad (§8.12).** *Add Location › Computer over SSH* asks for three things: address, user name, and a password or a key. What is typed after `ssh` works as the address too (`sam@nas.local:2222`, `ssh://…`, `ssh -p 2222 sam@nas.local`): what it says besides the host goes into the fields it belongs in when the field is left, and a password in it is refused. Under **Options**: port, away address, where it begins (the home folder, the whole computer, another folder), and mosh. Computers that announce SSH on the network are offered like file servers; one that offers both has a row for each, saying which it is.
+
+- **The fingerprint comes first.** Before a name or a password is sent, Ferry shows which computer answered, in words for somebody who never saw a fingerprint, with the line to type on that computer to compare. Connect goes on with what was asked for: after Add, the location is added with no second tap.
+- **Another fingerprint than before** stops everything. The sheet shows both, names the harmless reasons (its system was installed anew; the address now belongs to another computer) and the other one, and Connect stays unavailable until *I know why it changed* is switched on. Wherever it is met (a folder, a terminal, the connection's screen) the way there is **Compare Fingerprints…**, never Sign In.
+- **Keys.** Make a New Key; Choose a Key File; Paste, with the system's own button, which reads the clipboard only when it is tapped. A passphrase is asked for when there is one, and not kept. The public half can be copied and shared at any time, and **Copy the Line That Adds It** gives one line to paste into a terminal on a Mac or a Linux computer. The private half is never shown. The public half of a key given by mistake is named as that.
+- **A terminal and no files.** When the computer takes the sign-in and gives no files, the form says so, with what to switch on, and offers **Add It for the Terminal**. Its folder then says the same and leads on with **Open Terminal**.
+
+**The terminal, on iPhone and iPad (§8.12).**
+
+| Thing | What it does |
+|---|---|
+| Opening | **Open Terminal** in a location's menu, **Open Terminal Here** in a folder's "…" menu: only on a computer over SSH. It opens in the pane the person is in, over the folder, so a folder and a terminal, or two terminals, stand side by side |
+| Going back | Leaves it running. Open Terminal leads back to it; New Terminal, in its menu, begins another, and the menu lists the others that run. Close Terminal asks once while it is connected, for what runs in it ends |
+| Keys | A row under the terminal, in each pane its own: esc, tab, ctrl, the arrows, and <code>&#124;</code> `~` `/` `-`. Ctrl is for the next key; two taps lock it. An arrow repeats while it is held. Show Keys in the menu hides the row, for a hardware keyboard, which has Control, Option as Meta and the arrows itself |
+| Text | As large as the system's footnotes until it is pinched or changed in the menu, 7 to 32 points, one size for all terminals. Two sets of colors, for light and dark, each readable on its background |
+| Pasting | Several lines are shown before they are sent, unless the program asked to be told of pasted text. One line is sent without its line end, so that nothing runs by itself |
+| Links | Opened after asking, with the whole address: `http`, `https` and `mailto`, and nothing else |
+| The clipboard | A program on the computer can neither read it nor change it: a wish to change it (OSC 52) is asked about, and a refusal holds for that terminal |
+| Title | The one the program sets, cut to one plain line of 80 letters; until then the location's name |
+| The end | The screen stays and can be read and copied. Under it stands why, in words, and **Connect Again**, which goes on below what was there |
+| Leaving Ferry | iOS stops an app, and with it its SSH connections, soon after it is left. Ferry asks for the short time iOS gives. Ended by that, the terminal says so, and the first time names tmux |
+| mosh | When nothing is heard from the computer: one quiet line, "No word from the computer for 12 seconds", and the session goes on. When the connection asks for mosh and the computer does not answer it, or UDP does not get through, also after it began, the terminal uses SSH and says so in a line a tap takes away. Off until it is switched on, in the form or by **Use mosh**: that is offered once for a connection, in a quiet line, when a terminal was opened on a computer that has mosh, and counts from the next terminal on. Where it is switched on it says that mosh sends the screen and not what went before it, and that tmux keeps the history: there is no scrolling back |
+| Privacy | Nothing typed or shown is logged, kept, or part of what a window remembers. App Lock covers it like everything else, in the app switcher too, and behind the lock no key reaches the computer |
+| VoiceOver | The screen is one element whose value is its text; what a command prints is spoken once it is quiet |
 
 ### 16.3 Sync status as shown
 
@@ -1963,6 +2050,7 @@ Actions appear in three places with the same names: a long-press menu, the selec
 | Delete | Any selection | Confirms with the count |
 | New Folder, New File | A folder | New File offers text, Markdown and HTML |
 | Compress, Extract | Selection; zip files | |
+| Open Terminal · Open Terminal Here | A location, and a folder, on a computer over SSH | A terminal on that computer, in the same pane (§16.2). Not offered anywhere else, nor in a vault |
 | Get Info | One item | Size, dates, kind, full path with copy, sync state, and a checksum on request |
 | Add to Favorites | Folders and files | |
 | Mirror to On My iPhone… (or iPad) | Remote folders | Creates a mirror sync to the device with default triggers and conditions, and asks one question: where to put it |
@@ -2077,12 +2165,13 @@ Every setting lives in the core's database and travels in a configuration export
 | Security | App Lock; lock after | Off; immediately |
 | Security | App Lock fallback: device passcode or a PIN | Device passcode |
 | Security | Lock vaults after | 10 minutes |
-| Recents | Keep recents; how many | On; 20 files and 10 folders |
+| Recents | Keep recents; how many. Off, nothing is listed: what was noted before is hidden, not erased | On; 20 files and 10 folders |
 | Recents | Locations left out | None. Vaults are always left out |
 | Reading | The layout a PDF not read before opens in: the one last chosen (`reading.layout`). Not on the Settings screen | Continuous Scroll |
 | Reading | The paper of PDFs: White, Sepia, Gray, Black, Automatic (`reading.paper`: `white`, `sepia`, `gray`, `black`, `auto`), chosen in the reader | White |
 | Reading | Tap the Edges to Turn (`reading.tap_edges`); Text Size of Show as Text in percent (`reading.text_size`, 60 to 300); the speed of Scroll by Itself, in thousandths of the pane's height a second (`reading.scroll_speed`, 5 to 200); the speed of Read Aloud in percent (`reading.speech_rate`, 50 to 200). All chosen in the reader | On; 100; 30; 100 |
 | Files and transfers | Continue Reading (`reading.continue`), under Keep recents and only with it | On |
+| Terminal | Text size; Show Keys. Both chosen in the terminal, and kept on the device alone: they are not in a configuration export | The system's; on |
 | Thumbnails | Remote thumbnails | On Wi-Fi only |
 | Thumbnails | Cache size | 500 MB |
 | Sharing | Port; HTTPS; plain HTTP | 8443; on; off |
@@ -2147,7 +2236,7 @@ Platform requirements in this section were checked against Apple's documentation
 
 Push notifications are not needed.
 
-**Declared**, read from `apple/Ferry/Resources/Info.plist`, `Ferry.entitlements` and the two extensions' files on 2026-12-26: the local network description and the `_smb._tcp` service type; the Face ID description; the location when-in-use description (§19.3); the background modes `fetch` and `processing` and the three permitted task identifiers of §19.4; `NSSupportsLiveActivities`; the link scheme `ferry` (§21.3); file sharing and open in place; the export-compliance key; the public iCloud container; the capabilities App Groups, Keychain Sharing, iCloud Documents and Access Wi-Fi Information; the privacy manifest; the exported type `com.roadwaffle.ferry.items`; the three quick actions; several windows on iPad. In the widget extension: the WidgetKit extension point, the export-compliance key, the app group and a privacy manifest. The Shortcuts actions (§21.1) need no key: the build writes their description into the bundle (`Metadata.appintents`).
+**Declared**, read from `apple/Ferry/Resources/Info.plist`, `Ferry.entitlements` and the two extensions' files on 2026-12-26: the local network description and the service types `_smb._tcp`, `_ssh._tcp` and `_sftp-ssh._tcp`; the Face ID description; the location when-in-use description (§19.3); the background modes `fetch` and `processing` and the three permitted task identifiers of §19.4; `NSSupportsLiveActivities`; the link scheme `ferry` (§21.3); file sharing and open in place; the export-compliance key; the public iCloud container; the capabilities App Groups, Keychain Sharing, iCloud Documents and Access Wi-Fi Information; the privacy manifest; the exported type `com.roadwaffle.ferry.items`; the three quick actions; several windows on iPad. In the widget extension: the WidgetKit extension point, the export-compliance key, the app group and a privacy manifest. The Shortcuts actions (§21.1) need no key: the build writes their description into the bundle (`Metadata.appintents`).
 
 **Deliberately not declared.** Push (no `aps-environment`, no `remote-notification` mode): every notification and every Live Activity update is made on the device. Time Sensitive notifications. An always-location description. `LSApplicationQueriesSchemes`: Ferry opens `tailscale://` without asking first (§8.8).
 
@@ -2254,7 +2343,7 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 | Check | Why |
 |---|---|
 | The version is `VERSION` and the build number is the commit count | §24; a build number may never repeat |
-| The Face ID and local-network descriptions are present, and `_smb._tcp` is among the Bonjour types | Without them the first use ends the app or finds nothing |
+| The Face ID and local-network descriptions are present, and `_smb._tcp`, `_ssh._tcp` and `_sftp-ssh._tcp` are among the Bonjour types | Without them the first use ends the app or finds nothing |
 | `ITSAppUsesNonExemptEncryption` is present and `NO` | §19.7 |
 | A launch screen, all four orientations on iPad, and an app icon | App Store validation refuses a build without them |
 | The privacy manifest names a reason for each required-reason API the binary actually imports | Read from the binary with `nm`, not from memory |
@@ -2360,6 +2449,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Copying out of and into other apps | Files are shared through the system's sheet, and other apps can share files to Ferry, which asks where they go |
 | Settings | The accent color is the wallpaper's, and has no setting. The theme is set as the system's night mode for the app, so it holds from the first frame after a restart. The device name begins as the maker and model. Each kind of notification (§21.4) has a channel of its own: Ferry's switch decides whether Ferry says it, Android's whether it is shown, and a row whose channel is off says so and leads there. With Keep recents off nothing is listed; what was noted before is hidden and not erased. Show Vaults' Encrypted Files is not there, since the list of places leaves those out |
 | Help | Pages of its own on files on the phone, on reading, and on what differs from the iPhone; none on Shortcuts, iCloud Drive or sharing on your network (§22.5) |
+| Editor | The keyboard neither corrects nor takes dictation there, and a file with mixed line endings is saved with the one most lines have (§22.2) |
 | Reading a PDF | As §22.10. Android's renderer draws the pages and gives the words. **Chapters, pictures, links and new documents come from Ferry's own reading of the file**, written from ISO 32000 (`ui/viewers/pdf/file/`), since Android gives no table of contents and passes over many links; where that cannot read a file there are no chapters, and pages cannot be saved. Search, selecting, Show as Text, Read Aloud and opening with a password need Android 15, or Android 12 to 14 with Google's update of the system (extension 13); where they are missing they are not offered, and a file with a password says that this Android cannot open it and offers another app. A held web link selects its words; the card is for links inside the document. Chapters offer the other pane only while two are shown. **Not there:** Recognize Text (the recognizer Google offers reports its use to Google and cannot be told not to), Notes Beside It (no editor yet), a selection over more than one page, and Read Aloud from Here in Show as Text |
 | Git on the phone's storage | A clone can go to **`Ferry/Repositories/`**, which other apps can see, or to Ferry's own storage. Android's shared storage has no symbolic links and no executable bit, takes `Readme` and `README` for one file, and cannot exchange two files in one step. Git keeps a link as a small text file there, and links and executable files stay what they are on the server |
 
@@ -2540,6 +2630,16 @@ Sora Editor's licence obliges Ferry to let users replace that library. On Androi
 - A remote file saves by §9.3, including the check that the remote copy has not changed.
 - An unsaved buffer is kept on disk if the app is closed, and offered back on next launch.
 - A file inside a synced folder is picked up by the next run. If the sync has the on-change trigger, that run starts a few seconds after saving.
+
+**On Android.**
+
+- One file that is open in two panes is one text. The second pane follows it and says that it is being edited in the other; Edit there takes the typing over.
+- Whoever leaves a changed text by the sidebar loses nothing: it is kept, with its Undo, and a short message says so.
+- The unsaved text of a file in a vault is kept in memory only, never on disk (§10.5). It comes back when the vault is unlocked, and goes when Ferry is closed.
+- A file with mixed line endings is saved with the one that most of its lines have.
+- A line of more than 4,000 characters is shown in pieces and without colors. The file keeps it whole.
+- A page of a large file has no line numbers, since nobody knows yet which line of the file it begins with.
+- The keyboard writes what was typed and corrects nothing, which costs dictation and the keyboard's emoji. Whoever has a keyboard for a language that is composed, such as Japanese, Chinese, Korean or Hindi, keeps the ordinary field, and the keyboard may correct there.
 
 ### 22.3 First launch and permissions
 
@@ -2760,7 +2860,7 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 
 **Selected words** have the system's own menu (copy, look up, translate, share), and Find in Document and Read Aloud from Here.
 
-**Save or Print Pages** takes pages by their numbers ("3, 8–12"), at first those on screen.
+**Save or Print Pages** saves up to 256 MB, and takes pages by their numbers ("3, 8–12"), at first those on screen.
 
 - **Save as a New PDF**: beside the document, or into the other pane's folder. It never writes over a file. A link among these pages leads to the right one; a link to a page left out goes, and so does every action that is not a link. Of a document with a password the new one opens without, and that is said before.
 - **Print**, with the system's sheet; for a vault the job is called "Ferry". **Copy as a Picture**, for one page; from a vault not to the person's other devices.
@@ -2940,6 +3040,7 @@ The repository is public from the first commit (D-11). `make secrets-check` and 
 |---|---|
 | Passwords, tokens, access keys of any real service | The Keychain or Keystore on a device; a keyring or environment variables for the command-line tool |
 | Google client IDs | Made and handed over by each user in the Google Drive wizard (D-10, §8.5) |
+| Private keys for SSH, those of test computers and of tests too | Made when they are needed: a container makes its own when it starts, a test makes its own when it runs |
 | The Android release keystore and its passwords | Offline, and encoded as a CI secret |
 | The iOS distribution certificate, provisioning profiles and App Store Connect API key | CI secrets |
 | `apple/Config/Signing.xcconfig` (the team ID) | Each developer's machine. `Signing.xcconfig.example` shows the form |
@@ -2973,6 +3074,12 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2027-01-01 | OpenSSH 9.8 and later shut out an address for a while after a few refused sign-ins or connections that break off (`PerSourcePenalties`, on by default). Every further attempt then fails as if the computer were down. One more reason to try a password once | The test container's own server, until the tests switched it off. |
+| 2027-01-01 | One folder on a computer can hold two disks, and SFTP answers a rename from one to the other with "Failure" and nothing more. Only the numbers `statvfs` gives the two folders' disks tell it from a refusal. A sync's trash is at the top of its folder, so for files on the second disk every deletion meets this | OpenSSH 10.0 and Dropbear 2025.88 with a second file system in the home folder: `a_place_on_another_disk_is_said_to_be`, `a_second_disk_in_a_folder_is_no_obstacle`. |
+| 2027-01-01 | Dropbear with no `sftp-server` beside it says yes to a request for files and then ends the channel, where OpenSSH with none set up says no. Both have to become "gives no files", or it looks like a line that broke and is tried again | Dropbear 2025.88 on Alpine 3.22: `a_server_without_files_says_so_and_still_gives_a_terminal`. |
+| 2027-01-01 | The SSH library `russh` 0.67 answers "refused" both when the computer refuses a password and when the line breaks while the answer is awaited. Taken as it stands, a tunnel without signal would read "wrong password". Ferry looks whether the connection is closed and whether a goodbye came | An SSH server of our own that hangs up in the middle of the sign-in (`ssh_faults.rs`). |
+| 2027-01-01 | SFTP as OpenSSH speaks it says "Failure" for a full disk, a taken name and a folder that is not empty alike, and a plain rename refuses an existing name while `posix-rename` replaces it | OpenSSH on Alpine 3.22 with an 8 MB disk. |
+| 2027-01-01 | The `ssh-keygen` of macOS locks a key in the form PKCS#8 with PBKDF2 and SHA-1, and writes the curve of an ECDSA key as its numbers, not its name. The first needs an option in the library that reads keys; the second it cannot read | Keys made with macOS 27.3's `ssh-keygen`, read by `russh` 0.67. |
 | 2026-12-30 | PDFKit gives the text of an Arabic page in the order it is drawn, words and letters turned round. Vision reads a picture of the same page in the right order. | A page made with the system's own text drawing, read by both on macOS 27.3 (`PDFWords.swift`). |
 | 2026-12-30 | A page copied into a new `PDFDocument` keeps its links, and those to a page that is not there lead to the first page once it is written. | Two of three pages saved, and the link read again, on macOS 27.3. |
 | 2026-12-30 | The first text recognition after a start took 17 and 31 seconds, for one page each in two languages; the next pages 0.1 to 0.2. The model is loaded then. A progress line must not look stuck there. | Vision on a Mac with an M4 Pro. On a phone it was not measured. |
@@ -2992,7 +3099,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-28 | A background shell command given a time limit is killed at the limit, and `xcodebuild` under it lives on with nowhere to write: the run finishes and its log stops at the kill. Long runs are started with no limit, and their result is read from the result bundle (`scripts/ios/test-failures.sh`) when the log is short | Three runs whose logs ended mid-compile while the tests went on |
 | 2026-12-28 | An SMB server's list of shares says nothing about who may use them. Samba lists every browseable share to every account, a guest included: asked as a guest, the test server offered four shares and admitted the guest to one. The only way to know is to open each (a tree connect), which costs one round trip and is refused with `STATUS_ACCESS_DENIED`. The share list itself is read over the `IPC$` pipe, which works on an encrypted session as well as a plain one | `a_guest_sees_only_the_shares_that_admit_guests` and `a_share_the_account_cannot_open_is_left_out_of_the_list` in `ferry-store/tests/smb.rs`, printing what was offered beside what was listed |
 | 2026-12-28 | One SMB session carries any number of open shares, and the `smb2` client allows it: `connect_share` again on the same client, and a `Connection` for each tree. Sixteen listings across two shares ran side by side on one TCP connection. Each share has its own volume serial number (`0xcc06e10e` and `0x4342ea8c` on two shares of one Samba), so file IDs of different shares of one server do not collide there | `shares_are_opened_when_first_used_on_one_connection`, counting connections and tree connects |
-| 2026-12-28 | The operations queue treats a move inside one location as a rename and has no other way: if the store's rename fails, the move fails. So a store that spans things a rename cannot cross (the shares of a server) has to carry out such a move itself, as a copy and a delete; refusing with "not the same device" would have made moving a file from one share to another an error | Reading `ferry-ops/src/queue/copy.rs` (`rename_whole`) before deciding what `SmbServer::rename` answers between shares |
+| 2026-12-28 | (**No longer so** since 2027-01-01: a store may answer that the place is on another disk, and the queue then copies and deletes.) The operations queue treats a move inside one location as a rename and has no other way: if the store's rename fails, the move fails. So a store that spans things a rename cannot cross (the shares of a server) has to carry out such a move itself, as a copy and a delete; refusing with "not the same device" would have made moving a file from one share to another an error | Reading `ferry-ops/src/queue/copy.rs` (`rename_whole`) before deciding what `SmbServer::rename` answers between shares |
 | 2026-12-28 | The timeout layer times a rename, a copy and a delete as one call each: thirty seconds for all of it, where a read or a write is timed by its progress. So a store must never do long work inside one of those calls. A move between two shares done inside `rename` was cut off after the allowance however well it was going, and the retry layer then ran it again over what the first try had left at the destination. Work that is as long as the files are belongs above the layers, made of their reads and writes | `under_the_layers_a_long_move_between_shares_is_done_above_them` in `ferry-store`, on a paused clock: six slow files under a one-second allowance fail as a `rename` under the layers and arrive when moved above them |
 | 2026-12-28 | A sheet goes with the view that presents it. The list of what is syncing was presented by the status strip; the strip is removed when the last run ends, and the sheet vanished at that moment, whatever the person was doing in it. A sheet that must outlive what opened it is presented from the app's root, by a flag in a session object. And a stand-in whose sample run is finite makes every interface test that looks at "what is running" a race against it: the test passes on a fast machine and fails on a slow one. `-FerryPreviewPace <ms>` sets the sample's pace, so such a test says how long the run lasts | CI failed `testTheStatusStripSitsAboveTheTabBarAndCoversNothing` after three local passes. A probe test opened the sheet and waited: the sample run ended 19 s later and the sheet, its Done and its Show All Syncs were gone in the same instant |
 | 2026-12-28 | An App Intent's identity in Shortcuts is its Swift type name (`persistentIdentifier` defaults to it), a parameter's is its property name, and an enum case's is its raw value. The title, the parameter summary and the phrases are only words: changing them leaves a person's existing shortcuts working. What the system reads is `Ferry.app/Metadata.appintents/extract.actionsdata`, JSON written by the build, with `actions`, `entities`, `enums` and `autoShortcuts` | Renaming "Run Sync" to "Sync Now": `IntentIdentityTests` reads that file from the built app and compares it with the list before the rename |
@@ -3259,3 +3366,8 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-01 | A Compose layout that says it is taller than its room is put in the middle of it, so a page made larger landed in the wrong place | `PdfCanvas.kt` |
 | 2027-01-01 | The system's bar over a selection is in no `uiautomator` dump: a walk has to press it by its place | `walk_pdf_words.py` |
 | 2027-01-01 | A trailing block goes to the last parameter of a Compose function, also to a new one. One more parameter at the end of `EmptyState` made four screens do at once, while drawing, what their button was for: no error, and no unit test saw it | `Common.kt`; found by walking the joined app |
+| 2027-01-02 | **Google's keyboard corrects although it is asked not to.** With `TYPE_TEXT_FLAG_NO_SUGGESTIONS` it still made "recieve" into "receive" in a text that was edited. In a field for a visible password it writes what was typed. `adb shell input text` goes past the keyboard and hides it: the keys themselves have to be tapped | Gboard, Android 17 emulator |
+| 2027-01-02 | Compose's `mutableStateOf` drops a new object that `equals` the old one, and Sora's texts are equal when their words are. So the text of an empty file never took its place, and nothing typed in a new file was noticed. Such a state needs `referentialEqualityPolicy` | `OpenText.content`, and its test |
+| 2027-01-02 | A `WebView` in Compose needs `MATCH_PARENT`, or the page is told that it is 0 high (`100vh`) and what is as high as the window is gone | An SVG's preview was empty |
+| 2027-01-02 | Of three ways to show 5 MB of text on Android, Sora Editor opened it in 0.16 s with 26 MB, `EditText` in 6.8 s with 120 MB, and a Compose text field not within 90 s. One line of 5 MB ended Sora, out of memory | Release build, emulator, 192 MB of heap |
+| 2027-01-02 | Sora's `isEditable` is false while it lays out its lines, and its Undo joins a replacement of nothing with the deletion before it | `EditorView.kt`, `FoldedText.kt` |

@@ -1371,6 +1371,19 @@ impl Shared {
         sync_id: i64,
         options: RunOptions,
     ) -> Result<Arc<SyncRun>, FerryError> {
+        let asked_at = self.syncs.gates.changes();
+        self.spawn_run_asked_at(sync_id, options, asked_at)
+    }
+
+    /// As [`Shared::spawn_run`]. `asked_at` is how many changes of where
+    /// sides lead there had been when the run was asked for or approved:
+    /// after another one, what was approved then is asked again.
+    fn spawn_run_asked_at(
+        self: &Arc<Self>,
+        sync_id: i64,
+        options: RunOptions,
+        asked_at: u64,
+    ) -> Result<Arc<SyncRun>, FerryError> {
         let engine = self.engine()?.clone();
         // Refuse here what the engine would refuse later, so that the
         // caller hears it from the call and not from `wait()`.
@@ -1393,6 +1406,14 @@ impl Shared {
             let _ = is_listed.await;
             // Taken out of the list however this ends, a panic included.
             let _unlist = Unlist(Arc::clone(&core), job.id());
+            // Until this run has ended, no side of its sync is led
+            // elsewhere (SPEC §6.19).
+            let _entered = core.syncs.gates.enter(sync_id).await;
+            let options = if core.syncs.gates.changes() == asked_at {
+                options
+            } else {
+                options.with_approval(Approval::Ask)
+            };
             // ARCHITECTURE §9.4: a run and the system never write the
             // same sync's files at once. What the system holds is taken
             // back first, and the run does not start until it is.
@@ -1812,6 +1833,9 @@ impl Core {
     /// `Conflict`, code `sync.not_stopped`, when that run is not the
     /// sync's stopped run any more.
     pub fn approve_run(&self, run_id: i64) -> Result<Arc<SyncRun>, FerryError> {
+        // Read before the plan that waits, which a change of where a side
+        // leads removes before it counts itself.
+        let asked_at = self.shared.syncs.gates.changes();
         let run = self.shared.db.run(RunId(run_id))?;
         let pending = read_approvals(&self.shared)
             .remove(&run.sync_id.0.to_string())
@@ -1829,7 +1853,8 @@ impl Core {
         let options = self
             .shared
             .run_options(RunTrigger::Manual, Approval::Guards(guards));
-        self.shared.spawn_run(run.sync_id.0, options)
+        self.shared
+            .spawn_run_asked_at(run.sync_id.0, options, asked_at)
     }
 
     /// The run of a sync that is waiting for approval, if there is one.
@@ -2200,6 +2225,9 @@ impl Core {
                 ConflictChoice::KeepTarget => ferry_engine::ConflictChoice::KeepTarget,
                 ConflictChoice::KeepBoth => ferry_engine::ConflictChoice::KeepBoth,
             };
+            let pair = shared.db.conflict(ConflictId(conflict_id))?.pair_id;
+            let sync = shared.db.pair(pair)?.sync_id;
+            let _entered = shared.syncs.gates.enter(sync.0).await;
             let settled = shared
                 .engine()?
                 .resolve_conflict(ConflictId(conflict_id), choice)
@@ -2300,7 +2328,8 @@ impl Core {
             {
                 make_folders(&*store, &parent).await?;
             }
-            store.rename(&from, &to).await?;
+            let cancel = ferry_store::CancelToken::new();
+            ferry_engine::move_file(&store, &from, &to, &cancel).await?;
             shared.db.forget_trash(&[entry.id])?;
             let folder = to.parent().unwrap_or_default();
             shared.folder_written(location.0, folder.as_str(), false);

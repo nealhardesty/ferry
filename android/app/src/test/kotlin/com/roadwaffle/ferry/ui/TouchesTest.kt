@@ -89,8 +89,10 @@ class TouchesTest {
     }
 
     @Test
-    fun `no two keys are the same`() {
-        assertEquals(Key.entries.size, Key.entries.distinctBy { it.code to it.modifiers }.size)
+    fun `no two keys are the same, in a text or outside one`() {
+        for (keys in Key.entries.partition { it in Key.TEXT }.toList()) {
+            assertEquals(keys.size, keys.distinctBy { it.code to it.modifiers }.size)
+        }
     }
 
     @Test

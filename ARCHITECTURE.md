@@ -115,7 +115,8 @@ flowchart BT
     git[ferry-git] --> store
     serve[ferry-serve] --> store
     serve --> db
-    ffi[ferry-ffi] --> vault & engine & ops & git & serve
+    mosh[ferry-mosh]
+    ffi[ferry-ffi] --> vault & engine & ops & git & serve & mosh
     cli[ferry-cli] --> ffi
     apps([iOS and Android apps]) -.-> ffi
 ```
@@ -129,6 +130,7 @@ flowchart BT
 | `ferry-ops` | Copy, move, delete, archive, search, thumbnails, the transfer queue | `ferry-store`, `ferry-db` | 2 |
 | `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-store`, for its HTTPS client | 5 |
 | `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
+| `ferry-mosh` | A mosh client of Ferry's own, for a terminal that lives through sleep and changes of network. Knows nothing of SSH or files | (nothing in the workspace) | SSH |
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
 | `ferry-cli` | Command-line build over the same API | `ferry-ffi` | 1 |
 
@@ -256,18 +258,18 @@ In code the record is `Entry`. It is built with `Entry::file`, `Entry::folder` a
 
 **The engine chooses its method from these flags and never from the store's name.** "Probed" means it varies by server or volume, so Ferry tests it when the location is added and stores the answer.
 
-| Ability | Device | SMB | S3 | Google Drive | WebDAV |
-|---|---|---|---|---|---|
-| Set modified time | Yes | Yes | No | Yes | Probed |
-| Version tag | No | No | Yes (ETag) | Yes (head revision) | Usually (ETag) |
-| Content hash without reading | No | No | Sometimes | Yes (MD5) | Rarely |
-| Stable ID | Yes | Probed (⚠ V-17) | No | Yes | No |
-| Rename in one step | Yes | Yes | No: copy then delete | Yes | Yes |
-| Copy inside the store | Yes | Probed | Yes | Yes | Yes |
-| Change feed | While Ferry runs | Later | No | Yes | No |
-| Empty folders | Yes | Yes | No | Yes | Yes |
-| Case-sensitive names | Probed | Probed | Yes | Yes, and allows duplicates | Probed |
-| A write appears only when complete | No: needs a temporary name | No: needs a temporary name | Yes | Yes | Probed; a temporary name is used |
+| Ability | Device | SMB | S3 | Google Drive | WebDAV | SSH |
+|---|---|---|---|---|---|---|
+| Set modified time | Yes | Yes | No | Yes | Probed | Yes, whole seconds |
+| Version tag | No | No | Yes (ETag) | Yes (head revision) | Usually (ETag) | No |
+| Content hash without reading | No | No | Sometimes | Yes (MD5) | Rarely | No |
+| Stable ID | Yes | Probed (⚠ V-17) | No | Yes | No | No |
+| Rename in one step | Yes | Yes | No: copy then delete | Yes | Yes | Yes |
+| Copy inside the store | Yes | Probed | Yes | Yes | Yes | Where the server has `copy-data` |
+| Change feed | While Ferry runs | Later | No | Yes | No | No |
+| Empty folders | Yes | Yes | No | Yes | Yes | Yes |
+| Case-sensitive names | Probed | Probed | Yes | Yes, and allows duplicates | Probed | Probed |
+| A write appears only when complete | No: needs a temporary name | No: needs a temporary name | Yes | Yes | Probed; a temporary name is used | Where the server has `posix-rename`, through a temporary name |
 
 A vault inherits the abilities of the location under it, with two changes: it never has a content hash, and its names are limited by the vault format. iCloud Drive has stable IDs and is otherwise like a device folder whose files may not be downloaded (§7.2).
 
@@ -418,7 +420,7 @@ As built (`ferry_store::backend::smb`):
 
 - **One share, or all of them** (SPEC §8.11). `SmbStore` is one share or a folder of one. `SmbServer` is every share the account can open, as folders at its top; it routes each path to the `SmbStore` of its share, and `SmbServer::share_store` hands out that store for any folder of any share. The registry keeps one `SmbServer` for each connection to all shares and opens every location on the connection from it: the top as the server, and a folder inside a share (which is what a sync's side always is) as that share's plain `SmbStore`. So the engine never sees a path with a share in it, and a sync on `media/photos` of an all-shares connection runs on exactly the store a connection to `media` would give it.
 - **One connection per server, shared by every store on it**, carrying many requests at once. It signs in once; each share is opened (a tree connect) when first used and kept, by a name folded to lower case. A location's listings, reads and writes interleave on it; the concurrency limit of §6.4 decides how many. The volume serial number is asked of the share's top folder, so it is the same whichever folder of the share a location is rooted at.
-- **Between two shares `SmbServer` does the work itself**: a copy is a read and an "only if absent" write, a move is that and a delete, files before folders, nothing deleted before everything is copied. The operations queue takes a move inside one location for a rename and has no fallback, so refusing would have been an error for the person (SPEC §27, 2026-12-28). Under the layers of §6.4 that work is done *above* them, by `SmbServer::above_layers`, which the registry puts round the layered store: the timeout layer gives a rename one allowance, and a move between shares is as long as its files, so it has to be made of reads and writes the layers time one by one. Such a move reports no progress while it runs: see [`docs/handoff/core-allshares.md`](docs/handoff/core-allshares.md).
+- **Between two shares `SmbServer` does the work itself**: a copy is a read and an "only if absent" write, a move is that and a delete, files before folders, nothing deleted before everything is copied. When this was made the operations queue took a move inside one location for a rename and had no fallback, so refusing would have been an error for the person (SPEC §27, 2026-12-28); since 2027-01-01 it has one, for a store that answers `Reason::AnotherDisk`. Under the layers of §6.4 that work is done *above* them, by `SmbServer::above_layers`, which the registry puts round the layered store: the timeout layer gives a rename one allowance, and a move between shares is as long as its files, so it has to be made of reads and writes the layers time one by one. Such a move reports no progress while it runs: see [`docs/handoff/core-allshares.md`](docs/handoff/core-allshares.md).
 - **`SmbServer` declares what is true of every share**: what an SMB share usually can, less free space, and names case-blind. Its probe signs in and writes nothing. A sync's folder is probed as its own share's store when it is chosen.
 - **Signing is always on for an account**; the library refuses a server that will not sign. **Encryption has three settings** (SPEC §8.3): when offered (the default, which tries an encrypted session first and falls back to a signed one only when the server cannot encrypt), required, and only when the server demands it. The session reports which it got, and the probe notes it.
 - **A guest session is never mistaken for an account.** Many servers answer a failed sign-in with a guest session. The library refuses that, and Ferry reports `Auth`, so a mistyped user name cannot quietly show the guest's view. A guest who is refused the one share a connection names is also `Auth`, so the app asks for credentials; on a connection to all shares the same refusal is `Permission`, because the sign-in stands and the other shares are in use (SPEC §8.11). Guest sessions are unsigned and unencrypted: the protocol gives them no key.
@@ -536,6 +538,24 @@ The cryptography provider is aws-lc-rs, which is what `reqwest`'s `rustls` featu
 - **Discarded files** are commits under `refs/ferry/discarded/<time>`, which nothing pushes.
 - **No refspec forces a push.** The only `+` is on the refspec that records what the server has.
 - **GitHub is asked with plain REST over the same client, not with `octocrab`.** Ferry uses thirteen addresses. `octocrab` would bring a second HTTP stack with its own certificates and retries, for types that are mostly unused. The cost is that the answers are read by structures of our own, tested against a stand-in written from GitHub's published descriptions.
+
+### 7.10 A computer over SSH
+
+`ferry_store::backend::ssh`, behind the feature `ssh`, on `russh` 0.67 (SSH) and `russh-sftp` 4 (SFTP version 3), both Apache-2.0. What it does is SPEC §8.12.
+
+| Part | How |
+|---|---|
+| `SshServer` | One computer: one connection, signed in to once, behind every `SshStore` (a location) and every terminal. `ferry-ffi` keeps one for each connection, as it does for SMB, and does not depend on `russh` itself |
+| Order of connecting | TCP; the key exchange, in which the library checks that the computer holds its key; our comparison with the accepted key; only then `none`, which asks what the computer takes; then the one try |
+| Coming back | As SMB (§7.3): the call that notices fails as `Unreachable`, the next one connects, and only the retry layer repeats. Silence ends the whole connection; a file channel that ends alone is opened again alone. Callers waiting for the same attempt share its answer |
+| The raw SFTP session | And not the library's file objects: it lets many requests be under way and shows the server's own answer. Its queue has no limit, so the store bounds what it puts there: up to 4 MiB of one file, less when answers take longer than three seconds, because a request waiting behind others would look unanswered |
+| Another disk | SFTP says only "Failure". `statvfs` of the two folders tells whether their disks differ; where the computer cannot say, it is taken for that, because the way around is safe either way. The store answers `Reason::AnotherDisk` and moves nothing: a call as long as a file is large belongs above the layers. The queue (`ferry-ops`) and the engine (`move_file`, also for putting back from trash) then copy and delete. A device folder and SMB answer the same |
+| A long copy | `copy-data` is asked for in pieces of 8 MiB and put on the disk every 64 MiB, and after each piece the store says that it still moves (`layer::still_moving`), which begins the time limit of §6.4 anew. Otherwise a large file on a slow disk would be cut off after 30 s, however well it went |
+| What the server lacks | Is known once the channel for files is open, from the extensions it names, and `abilities()` is corrected then |
+| Breaking a broken line apart from a refusal | The library answers "refused" in both cases. The connection being closed by then, and whether the computer sent a goodbye, tell them apart |
+| Commands | Built in `quote.rs` and nowhere else: `exec /bin/sh -c '…'`, with every byte of a path that is not plain written as an octal number for `printf`. The command `mosh-server` is to run is itself written so, inside the first |
+| Terminal | `SshServer::terminal` gives two halves, output and input. `ferry-ffi` joins them to a `TerminalSession` through a seam that knows nothing of SSH, so that mosh can be another carrier |
+| mosh | `SshServer::start_mosh` runs `mosh-server` with one command and reads the port and the key from what it prints, which is never shown, not even by Debug. `ferry-ffi` (`ssh/mosh.rs`) gives both to `ferry-mosh` at once, and `ssh/carry.rs` decides between it and SSH. Nothing is taken from the session's input before mosh answered, so the change to SSH loses nothing; nor before the probe of widths says that it is done (`Client::probed`, five seconds at most), because it reads the same terminal. The SSH connection is not needed after the start |
 
 ---
 
@@ -670,7 +690,7 @@ How a folder is known again, which protects a snapshot from being applied to the
 - **Queued operations return the job at once**; everything after that arrives as events. Rename, new folder and new file are immediate and return the new item.
 - **The merged list is one call with an overlay.** The engine says what it knows about a folder (marks, and placeholders for what is elsewhere); `ferry-ffi` passes that to `list` as plain data. `ferry-ops` never calls the engine (§4).
 - **Errors are one record**: the kind of §5.1, a stable code (`conflict.already_exists`), the path, the location, whether a retry can help, and a message for the log. A cancelled call is an error of kind `Cancelled`.
-- **Content crosses as paths.** `open_file` gives a path in app storage (or the file's own path on the device); thumbnails are files in the cache folder. The exceptions are files up to 1 MB (`read_small`, `write_small`, `new_file`) and vault thumbnails, which are bytes because they may not touch the disk.
+- **Content crosses as paths.** `open_file` gives a path in app storage (or the file's own path on the device); thumbnails are files in the cache folder. The exceptions are files up to 1 MB (`read_small`, `write_small`), a new file the app has in memory (`new_file`, up to 256 MB: pages taken out of a PDF, which for one in a vault may not touch the disk) and vault thumbnails, which are bytes because they may not touch the disk.
 - **Thumbnails are made outside.** `ferry-ffi` installs one `ThumbnailProvider` that sends a request to the system thumbnail service (device files) or to Drive's thumbnail link; the core schedules, caches and evicts. Dropping a `thumbnail` call cancels it.
 - **The network and the settings decide the width.** `set_files_at_once` with the setting for the network in use (SPEC §9.7, SPEC §18): at start, whenever the environment is reported, and whenever a setting changes. `ferry-ffi`'s `network.rs` is the one place that says what counts as mobile data and what follows from it.
 - **Archives are the `zip` crate** (MIT) with DEFLATE through `flate2`'s pure-Rust backend, bridged to the asynchronous stores on the blocking pool: reading through ranged reads, writing as a stream that is the body of one store write.
@@ -763,6 +783,7 @@ What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method o
 |---|---|---|
 | Lifecycle | `Core.start`, `stop`, `is_stopped`, `config`, `start_report`, `subscribe`, `report_environment`, `environment`, `report_app_lock`, `is_app_locked`, `prepare_for_suspend`; the free function `build_info` | `ferry-ffi` |
 | Connections | `backends`, `connections`, `connection`, `add_connection`, `update_connection`, `remove_connection`, `test_connection`, `test_connection_draft`, `test_connection_edit`, `connection_shares`, `fetch_certificate`; `accounts`, `add_account`, `remove_account` | `ferry-store`, `ferry-db` |
+| A computer over SSH | `ssh_host_key`, `ssh_make_key`, `ssh_read_key`, `ssh_fingerprint` (free), `terminal_support`, `open_terminal`, which gives a `TerminalSession` | `ferry-store` |
 | Google Drive | `drive_callback_scheme` (free), `begin_drive_sign_in`, `complete_drive_sign_in`, `cancel_drive_sign_in`, `resume_drive_sign_in`, `drive_sign_out`, `drive_needs_sign_in`, `drive_account_info` | `ferry-store` |
 | Locations | `locations`, `location`, `add_location`, `rename_location`, `location_use`, `remove_location`, `probe_location`, `location_usage`, `location_bookmark`, `update_location_bookmark`, `add_sync_folder`, `sync_folders` | `ferry-store`, `ferry-db` |
 | Vaults | `vault_notices` (free), `detect_vault`, `create_vault`, `add_vault`, `vaults`, `vault`, `unlock_vault`, `lock_vault`, `lock_all_vaults`, `update_vault`, `remove_vault`, `location_skips_unreadable` | `ferry-vault` |
@@ -1110,7 +1131,7 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 | Unit tests | Each crate's parts in isolation | `core-test` |
 | Property tests of the planner | The engine's promises hold for thousands of generated folder trees and edit sequences | `core-test`, `test-scenarios` |
 | A simulated store | An in-memory backend whose abilities can be switched, and which fails on command (§7.7) | `core-test` |
-| Real protocols | S3, SMB and WebDAV servers in containers on the build machine | `test-stores` |
+| Real protocols | S3, SMB, WebDAV and SSH servers in containers on the build machine | `test-stores` |
 | Google Drive | A test account, run by hand because it needs a sign-in | `test-drive` |
 | Vault fixtures | Vaults made by the official apps read correctly; vaults Ferry writes are read by a second implementation | `core-test` |
 | Git | Local bare repositories stand in for remotes. A test or a script that runs git gives it `-c gc.auto=0 -c maintenance.auto=false` and checks how every command ended, also in its setup (SPEC §27) | `core-test` |
@@ -1141,7 +1162,7 @@ The engine is killed in these tests by a wrapper around the simulated store that
 
 ### 13.2 Local test stores
 
-`make stores-up` starts four servers in containers (`scripts/stores/compose.yml`) on the loopback address, on high ports, with throwaway credentials that are published in that file on purpose. It needs a running Docker; data lives in named volumes and `make stores-down` deletes it.
+`make stores-up` starts its servers in containers (`scripts/stores/compose.yml`) on the loopback address, on high ports, with throwaway credentials that are published in that file on purpose. It needs a running Docker; data lives in named volumes and `make stores-down` deletes it.
 
 | Server | Image | Address | What it offers |
 |---|---|---|---|
@@ -1149,16 +1170,25 @@ The engine is killed in these tests by a wrapper around the simulated store that
 | WebDAV | rclone `serve webdav` | `http://127.0.0.1:18080` | Basic sign-in |
 | SMB | Samba | `127.0.0.1`, port 11445 | The share `ferry`; the same folder again read-only (`ferry-ro`) and with encryption required (`ferry-enc`); and `ferry-guest`, which admits guests |
 | SMB, old | Samba held to SMB 2.1 | `127.0.0.1`, port 11446 | The `ferry` share with no encryption and the older signing, as an old NAS serves it |
+| SSH | OpenSSH on Alpine, built from `scripts/stores/ssh/` | `127.0.0.1`, port 11022 | One account for each of five login shells (bash, zsh, fish, tcsh, dash), and `mosh-server`. `disks/usb` in the home folder is a second disk. |
+| SSH, plain | The same, with every OpenSSH addition to SFTP switched off | port 11023 | What a server of another make may lack: no replacing in one step, no copying, no free space |
+| SSH, files only | The same, with `internal-sftp` forced | port 11024 | No shell |
+| SSH, full | The same, its home folder a disk of 8 MB | port 11025 | A disk that fills |
+| SSH, asking | The same, asking for the password in its own words only | port 11026 | Keyboard-interactive |
+| SSH, Dropbear | Dropbear in place of OpenSSH, with OpenSSH's `sftp-server` and `mosh-server` | port 11027 | What small systems use. Every SSH test runs a second time with it in the place of 11022 |
+| SSH, no files | Dropbear with no `sftp-server` | port 11028 | A terminal and no files |
 
 `scripts/stores/env.sh` prints their settings as `FERRY_TEST_*` exports, and the test scripts read them from it, so nothing has to be set by hand.
 
-**The tests live with the backend**, one file for each in `core/crates/ferry-store/tests/`: `s3.rs`, `webdav.rs`, `smb.rs`, `drive.rs`. Each backend is a cargo feature of `ferry-store` that the workspace build leaves off. Every test that needs a server is ignored in a plain `cargo test`, so `make core-test` passes with no container; the targets below switch the feature on and run them.
+**The tests live with the backend**, one file for each in `core/crates/ferry-store/tests/`: `s3.rs`, `webdav.rs`, `smb.rs`, `ssh.rs`, `drive.rs`. Each backend is a cargo feature of `ferry-store` that the workspace build leaves off. Every test that needs a server is ignored in a plain `cargo test`, so `make core-test` passes with no container; the targets below switch the feature on and run them.
 
 | Target | Runs | Needs |
 |---|---|---|
-| `test-stores` | `s3.rs`, `webdav.rs` and `smb.rs` against the containers, one test at a time. `BACKENDS="s3 webdav"` runs some of them. A server that does not answer fails the run, naming itself, before any test starts | `make stores-up` |
+| `test-stores` | `s3.rs`, `webdav.rs`, `smb.rs` and `ssh.rs` against the containers, one test at a time, and with SSH a sync through the engine and the boundary's own calls. `BACKENDS="s3 webdav"` runs some of them. A server that does not answer fails the run, naming itself, before any test starts | `make stores-up` |
 | `test-smb` | `smb.rs` alone: against the two Samba containers, or against a server of your own named by `FERRY_TEST_SMB_HOST` and `FERRY_TEST_SMB_SHARE`. With a server of your own, the tests that want a read-only, encrypted or guest share or an SMB 2 server run only if their own variable is set, and say so when it is not | `make stores-up`, or a server |
 | `smb-test` | The SMB backend's unit and documentation tests | Nothing |
+| `test-ssh` | The same for SSH alone | `make stores-up` |
+| `ssh-test` | The SSH backend's unit tests, and `ssh_faults.rs`: a computer made for the test, in the same process, that writes down everything it is told and dies before or after each single request in turn. `core-test` runs them too | Nothing |
 | `drive-test` | The Drive backend against a fake Drive written for the purpose (`tests/drive/`): no account and no network | Nothing |
 | `test-drive` | `drive.rs` against a real test account, by hand, after `make drive-login`. With no client or no sign-in it tests nothing and says so loudly, naming what is missing (§13.4) | A Desktop-type Google client and a sign-in (SPEC §8.5) |
 | `test-git` | `ferry-git` against Gitea over HTTPS, in a container with a certificate it signed itself: the pinned and the untrusted certificate, a wrong token, sync, conflict and the way out, a push in pieces, shallow and deepened | `make git-stores-up` |
@@ -1214,6 +1244,7 @@ The chosen parts. Versions were checked on 2026-12-22 (git2 on 2026-12-28), and 
 | WebDAV and Google Drive clients | Ferry's own (§7.6, §7.5) on `reqwest` 0.13, with `quick-xml` 0.42 for WebDAV | MIT or Apache-2.0; `quick-xml` MIT |
 | Zip archives | `zip` 9 with DEFLATE only, through `flate2`'s pure-Rust backend (SPEC §9.1) | MIT; `flate2` MIT or Apache-2.0 |
 | SMB | `smb2` 0.44 | MIT or Apache-2.0 |
+| SSH | `russh` 0.67, with `aws-lc-rs`, and `russh-sftp` 4 for SFTP version 3 (§7.10) | Apache-2.0 |
 | Vault primitives | RustCrypto crates | MIT or Apache-2.0 |
 | Vault second opinion (tests only) | `oxcrypt` | MPL-2.0 |
 | Git | `git2` 0.22 over libgit2, vendored, without TLS or SSH (§7.9) | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
@@ -1225,11 +1256,12 @@ The chosen parts. Versions were checked on 2026-12-22 (git2 on 2026-12-28), and 
 | Database | SQLite | Public domain |
 | iOS editor | Runestone 0.5.2, pinned exactly in `apple/project.yml`; it brings tree-sitter 0.20.9 | MIT |
 | iOS editor's grammars | TreeSitterLanguages 0.1.10, pinned exactly: Bash, C, C++, CSS, Go, HTML, Java, JavaScript, JSON, Markdown, Python, Rust, Swift, TOML, TypeScript, YAML. SQL and Ruby are left out for their size (25 MB and 14 MB of generated source) | MIT, each grammar checked; some highlighting queries come from nvim-treesitter, Apache-2.0 |
+| iOS terminal | SwiftTerm 1.99.8, pinned exactly | MIT |
 | Android background work | WorkManager 2.12.0 | Apache-2.0 |
 | Android sound and video | Media3 1.11.2, `exoplayer` and `ui`, over the core's loopback player | Apache-2.0 |
-| Android editor, not in the app yet | Sora Editor | LGPL 2.1 (SPEC §22.2) |
+| Android editor | Sora Editor, `io.github.rosemoe:editor` 0.24.7, unchanged, no native code. `scripts/android/notices.py` knows it by name and allows no other library of that licence | LGPL 2.1 (SPEC §22.2) |
 
-**Swift packages** are the same kind of decision as crates: a name, an exact version (`exactVersion` in `apple/project.yml`, never a range), a licence and a reason, in the table above. The two there are the only ones. Runestone was chosen over writing an editor because line numbers, a gutter, structural colouring and a find bar over a five-megabyte file are a year of work that already exists under MIT; it is used through one file (`Features/Editor/CodeTextView.swift`), and the languages through another (`EditorLanguages.swift`), so replacing it touches two files. Their notices ship in the app (`Resources/Acknowledgements.txt`, shown in About), and `make ios-release-check` fails if they are missing: a package added to `project.yml` adds its notice there. The crates' notices do not ship yet.
+**Swift packages** are the same kind of decision as crates: a name, an exact version (`exactVersion` in `apple/project.yml`, never a range), a licence and a reason, in the table above. The three there are the only ones. Runestone was chosen over writing an editor because line numbers, a gutter, structural colouring and a find bar over a five-megabyte file are a year of work that already exists under MIT; it is used through one file (`Features/Editor/CodeTextView.swift`), and the languages through another (`EditorLanguages.swift`), so replacing it touches two files. SwiftTerm was chosen for the same reason: escape sequences, wide letters, selection, input methods and hardware keyboards are years of work. Tried on 2027-01-01 before it was taken, in a small app built for release: 3.4 MB without symbols, 1.3 MB compressed; 64 MB of colored text taken in at 440 MB a second in the simulator, 306 with a second terminal open beside it, the main thread held up 7 ms at most, 44 with two; memory 32 MB before and 44 after with 10,000 lines kept; it links public frameworks only, and nothing in its source reaches for a private one. It is used through two files (`Features/Terminal/TerminalSurface.swift`, `TerminalModel.swift`). Its package runs a build plug-in, which reads its own git state and writes two Swift files; `scripts/ios/common.sh` allows plug-ins, and Xcode asks once. Its clipboard protocols (OSC 52 and kitty's) are refused or asked about by Ferry (SPEC §16.2). Their notices ship in the app (`Resources/Acknowledgements.txt`, shown in About), and `make ios-release-check` fails if they are missing: a package added to `project.yml` adds its notice there. The crates' notices do not ship yet.
 
 **The notices ship in the app.** Most of these licences ask that their text go wherever the binary goes, and the app links some 250 crates. `make ios-notices` (`scripts/ios/notices.sh`, run before every build of the app) has cargo-about read `core/Cargo.lock` for exactly what `ferry-ffi` links on the two iOS targets, without build or development dependencies, and writes `apple/Ferry/Resources/CoreAcknowledgements.json`: each crate with its version, the licence chosen where it offered several, where its source is, and its licence's text, each distinct text once. The file is generated and not in git. [`core/about.toml`](core/about.toml) says which licences may appear, MIT first where a crate offers a choice; it must list exactly what `deny.toml` allows, and the script fails when the two differ, so a licence is still decided in one place. The script also fails on a crate with no text, an empty text, a licence of the GPL family, or an MPL-2.0 crate with no source address: MPL-2.0 (UniFFI's runtime) asks that whoever receives the binary be told where the source is, and the screen says so beside the link. Settings, About, Acknowledgements shows them, one row a crate, searchable by name or licence, after the hand-written notices of the two Swift packages. `make ios-release-check` refuses a bundle without the file or with a half-made one (SPEC §19.8). The Android app will need the same file from the same script.
 
@@ -1243,6 +1275,7 @@ Nothing in the list is GPL without an exception, so the project can take any lic
 |---|---|
 | Pure-Rust SMB is unproven on phones | `smb2` builds for iOS and passes every test against Samba (§7.3); it has still to run on a phone against the NAS (⚠ V-01). The `smb` crate was tried and ruled out, so the fallback is libsmb2, behind the same interface |
 | One young library carries SMB | Everything Ferry needs of it is pinned by tests that run against a real server (`make test-smb`), so an upgrade that changes behaviour fails loudly |
+| `russh` changes its interface between releases, and its answers blur a refusal and a broken line | One folder touches it (`backend/ssh/`), and `make ssh-test` and `make test-ssh` pin what Ferry needs of it |
 | libgit2 with TLS is awkward to cross-compile | HTTPS only at first; solved: libgit2 is built without TLS and its HTTP goes over the core's client (§7.9) |
 | UniFFI changes between releases | Pin the version; keep the boundary small |
 

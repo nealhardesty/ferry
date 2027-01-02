@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Text files: reading them, editing them, and what becomes of unsaved changes (SPEC §22.2). -->
+    <string name="editor_edit">Edit</string>
+    <string name="editor_stop">Stop Editing</string>
+    <string name="editor_undo">Undo</string>
+    <string name="editor_redo">Redo</string>
+    <string name="editor_preview">Preview</string>
+    <string name="editor_source">Source</string>
+    <string name="editor_too_large">Too large to edit</string>
+    <string name="editor_too_large_page">Too large to edit · Page %1$d of %2$d</string>
+    <string name="editor_previous_page">Previous Page</string>
+    <string name="editor_next_page">Next Page</string>
+    <string name="editor_unsaved">Not saved yet</string>
+    <string name="editor_elsewhere">Being edited in the other pane</string>
+
+    <string name="editor_find">Find</string>
+    <string name="editor_replace">Find and Replace</string>
+    <string name="editor_replace_with">Replace with</string>
+    <string name="editor_replace_one">Replace</string>
+    <string name="editor_replace_all">Replace All</string>
+    <string name="editor_found_more">%1$d of more than %2$d</string>
+    <string name="editor_go_to">Go to Line</string>
+    <string name="editor_go_to_menu">Go to Line…</string>
+    <string name="editor_go_to_range">1 to %1$d</string>
+    <string name="editor_numbers">Line Numbers</string>
+    <string name="editor_wrap">Wrap Lines</string>
+    <string name="editor_revert">Revert to Saved</string>
+
+    <!-- The row of keys above the keyboard. -->
+    <string name="editor_key_tab">Tab</string>
+    <string name="editor_key_outdent">Outdent</string>
+    <string name="editor_key_indent">Indent</string>
+    <string name="editor_key_hide">Hide Keyboard</string>
+    <string name="editor_sign_brace_open">Opening brace</string>
+    <string name="editor_sign_brace_close">Closing brace</string>
+    <string name="editor_sign_bracket_open">Opening bracket</string>
+    <string name="editor_sign_bracket_close">Closing bracket</string>
+    <string name="editor_sign_paren_open">Opening parenthesis</string>
+    <string name="editor_sign_paren_close">Closing parenthesis</string>
+    <string name="editor_sign_quote">Double quote</string>
+    <string name="editor_sign_apostrophe">Apostrophe</string>
+    <string name="editor_sign_equals">Equals</string>
+    <string name="editor_sign_slash">Slash</string>
+    <string name="editor_sign_less">Less than</string>
+    <string name="editor_sign_greater">Greater than</string>
+    <string name="editor_sign_underscore">Underscore</string>
+    <string name="editor_sign_number">Number sign</string>
+    <string name="editor_sign_bar">Vertical bar</string>
+    <string name="editor_sign_and">Ampersand</string>
+
+    <!-- Saving, and what stands in its way. -->
+    <string name="editor_changed">“%1$s” changed while you were editing</string>
+    <string name="editor_changed_advice">Keep Both saves your version beside theirs as a conflict copy. Nothing is lost.</string>
+    <string name="editor_replace_theirs">Replace Their Version</string>
+    <string name="editor_discard_mine">Discard My Changes</string>
+    <string name="editor_gone">“%1$s” is no longer there</string>
+    <string name="editor_gone_advice">It was moved or deleted while you were editing. Your text is still here.</string>
+    <string name="editor_save_again">Save It Again</string>
+    <string name="editor_not_saved">Not saved. Your changes are still here.</string>
+    <string name="editor_saved_as">Saved beside the original as “%1$s”.</string>
+    <string name="editor_save_question">Save changes to “%1$s”?</string>
+    <string name="editor_keep_editing">Keep Editing</string>
+    <string name="editor_copy_too_much">That is too much to copy at once. Select less, or share the file.</string>
+
+    <!-- What was kept of unsaved changes. -->
+    <string name="editor_kept">Your changes to “%1$s” are kept. Open it again to go on.</string>
+    <string name="editor_offer">Unsaved changes from %1$s were kept.</string>
+    <string name="editor_offer_advice">Restoring puts your text back; nothing is saved until you save.</string>
+    <string name="editor_offer_older">The file has changed since then. Restoring puts your text back; nothing is saved until you save.</string>
+    <string name="editor_restore">Restore</string>
+    <string name="editor_discard_kept">Discard the Kept Changes</string>
+    <string name="editor_missing">This file is no longer there. These are the changes that were not saved.</string>
+    <string name="editor_launch">Unsaved changes to “%1$s”</string>
+    <string name="editor_launch_advice">Ferry kept what you had typed in %1$s when it was last closed. Open the file to get it back.</string>
+    <string name="editor_discard">Discard</string>
+    <string name="editor_later">Later</string>
+    <string name="editor_vault_kept">A file in it has unsaved changes. They are kept until Ferry is closed.</string>
+
+    <!-- The heading over an open text's keys, in the system's list of them. -->
+    <string name="key_text">In a text file</string>
+    <string name="editor_notes">Notes Beside It</string>
+</resources>

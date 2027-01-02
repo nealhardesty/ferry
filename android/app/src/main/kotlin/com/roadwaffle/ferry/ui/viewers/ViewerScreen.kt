@@ -63,6 +63,7 @@ import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.editor.rememberNotes
 import com.roadwaffle.ferry.ui.viewers.pdf.OnPaper
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfContents
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfFindBar
@@ -117,6 +118,7 @@ fun ViewerScreen(
     }
     val shell = LocalShell.current
     val area = LocalArea.current ?: shell.active
+    val notes = if (archive == null) rememberNotes(ferry, shell, area, locationId, at) else null
     // A phone on its side, or the lower of two panes.
     var isLow by remember { mutableStateOf(false) }
     val low = with(LocalDensity.current) { LOW.roundToPx() }
@@ -172,6 +174,12 @@ fun ViewerScreen(
                                 Entry(R.string.viewer_previous_file, R.drawable.ic_arrow_back) {
                                     onDone()
                                     scope.launch { pager.animateScrollToPage(now - 1) }
+                                }
+                            }
+                            if (notes != null) {
+                                Entry(R.string.editor_notes, R.drawable.ic_edit_note) {
+                                    onDone()
+                                    notes()
                                 }
                             }
                             if (!shell.two) {
@@ -293,7 +301,7 @@ private fun OptionsButton(onClick: () -> Unit) {
 }
 
 /** Hears of every touch, and takes none. */
-private fun Modifier.touched(onTouch: () -> Unit) =
+internal fun Modifier.touched(onTouch: () -> Unit) =
     pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
@@ -323,13 +331,13 @@ internal fun Page(
     onOther: () -> Unit,
 ) {
     var problem by remember { mutableStateOf<Problem?>(null) }
-    val viewer = Viewer.of(path)
+    val content = Viewer.of(path)?.content
     val space = Modifier.fillMaxSize()
     val failed = problem
     // What cannot be shown has its time like the rest, and a slideshow goes on.
     LaunchedEffect(failed, rests, slides) { if (failed != null && rests) slides?.seen = path }
     when {
-        failed != null || viewer == null -> {
+        failed != null || content == null -> {
             // Whatever Ferry cannot show can still go to another app.
             EmptyState(
                 R.drawable.ic_error,
@@ -341,12 +349,12 @@ internal fun Page(
             )
         }
 
-        viewer == Viewer.MEDIA && !rests -> {
+        Viewer.of(path) == Viewer.MEDIA && !rests -> {
             Box(space, Alignment.Center) { Symbol(symbolOf(path), Modifier.size(64.dp)) }
         }
 
         else -> {
-            viewer.content(
+            content(
                 Viewed(ferry, locationId, path, archive, chrome.takeIf { rests }, slides.takeIf { rests }, onOther) {
                     problem =
                         it

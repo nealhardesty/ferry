@@ -360,6 +360,7 @@ def finger_opens_vault() -> None:
     reach("Keep the Password on This Phone")
     see("Use It for Syncs While Ferry Is Closed")
     reach("Create Vault")
+    reach("Open Vault")
     see("LockVault")
     walk.tab("Browse")
     walk.button_of("LockVault", "More")

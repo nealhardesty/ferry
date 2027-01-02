@@ -1,0 +1,5 @@
+Sora Editor, Copyright (C) 2020-2026 Rosemoe
+
+Ferry's text editor is built on Sora Editor, which is free software under the GNU Lesser General Public License, version 2.1. Ferry uses it as it is published and has changed nothing in it. Its source is at the address above.
+
+You may change Sora Editor and use Ferry with your own version of it. All of Ferry's source is public, at https://github.com/nealhardesty/ferry. Put your version in android/gradle/libs.versions.toml in the place of Ferry's, and build the app as android/README.md says. You may take Ferry apart to find out why your version does not work with it.

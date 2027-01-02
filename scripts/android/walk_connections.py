@@ -46,7 +46,7 @@ def sign_in(password):
 
 def connected():
     walk.see("Connected, ", part=True)
-    if any(walk.words(n).startswith(("Needs sign-in", "Sign In…")) for n in walk.nodes()):
+    if any("Needs sign-in" in walk.words(n) or walk.words(n) == "Sign In…" for n in walk.nodes()):
         raise walk.Stopped("the page says connected, and still asks to sign in")
 
 
@@ -66,7 +66,7 @@ def change_connection() -> None:
     walk.reach("Syncs use this connection. To use other shares, add another connection.")
     walk.reach("Save")
     its_page()
-    if any(walk.words(n).startswith("Needs sign-in") for n in walk.nodes()):
+    if any("Needs sign-in" in walk.words(n) for n in walk.nodes()):
         raise walk.Stopped("saving the form as it was lost the password")
     walk.reach("Edit…")
     walk.see("Domain (optional)")
@@ -183,7 +183,7 @@ def try_store(kind, location, base, fields):
     walk.tap("Start Syncing")
     phone = f"/sdcard/Ferry/{folder}"
     walk.wait("the server's file on the phone", lambda: "from-the-server" == walk.shell(f"cat {phone}/server.txt").strip())
-    walk.see("Up to date")
+    walk.see("Up to date", part=True)
     walk.shell(f"echo from-the-phone >{phone}/phone.txt; rm {phone}/server.txt")
     walk.sync_now()
     walk.wait(

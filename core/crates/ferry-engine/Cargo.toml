@@ -26,9 +26,10 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
-# The real SMB store, for the test of SPEC §6.19 against a server
-# (`tests/identity_smb.rs`, which skips, loudly, with no server named).
-ferry-store = { path = "../ferry-store", features = ["smb"] }
+# The real SMB and SSH stores, for the tests against a server
+# (`tests/identity_smb.rs`, `tests/sync_ssh.rs`), which skip, loudly, with no
+# server named.
+ferry-store = { path = "../ferry-store", features = ["smb", "ssh"] }
 cap.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }

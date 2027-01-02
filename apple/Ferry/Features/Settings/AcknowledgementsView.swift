@@ -93,15 +93,19 @@ enum LibGit2Notice {
 
 /// The notices of the open-source work in the app, as their licences ask
 /// (SPEC §19.8): the editor's Swift packages, written by hand in
-/// `Resources/Acknowledgements.txt` (ARCHITECTURE §14), and the core's
+/// `Resources/Acknowledgements.txt` (ARCHITECTURE §14), the terminal's, and the core's
 /// Rust crates, generated.
 ///
 /// A list, each row opening its own text: one `Text` of a quarter of a
 /// million characters lays out slowly and cannot be searched.
 struct AcknowledgementsView: View {
     /// The editor's packages, written by hand.
-    static var text: String {
-        guard let url = Bundle.main.url(forResource: "Acknowledgements", withExtension: "txt"),
+    static var text: String { notice("Acknowledgements") }
+    /// SwiftTerm's licence file, unchanged. A new version brings a new copy.
+    static var terminalText: String { notice("Acknowledgements-SwiftTerm") }
+
+    private static func notice(_ name: String) -> String {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),
             let text = try? String(contentsOf: url, encoding: .utf8)
         else { return "" }
         return text
@@ -125,6 +129,17 @@ struct AcknowledgementsView: View {
                     }
                 }
                 .accessibilityIdentifier("about.acknowledgements.editor")
+                NavigationLink {
+                    NoticeTextView(title: "The Terminal", text: Self.terminalText)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("The Terminal")
+                        Text(verbatim: "SwiftTerm")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("about.acknowledgements.terminal")
                 NavigationLink {
                     CrateNoticeView(crate: LibGit2Notice.crate, texts: LibGit2Notice.text().map { [$0] } ?? [])
                 } label: {

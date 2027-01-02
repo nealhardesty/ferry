@@ -73,11 +73,11 @@ struct WindowView: View {
     /// also a file, once no pane at the foot shows anything else: the bar
     /// serves both, so half of it is never behind a film.
     private var barIsAway: Bool {
-        if !deck.showsBoth { return deck.inUse.hidesBar }
+        if !deck.showsBoth { return deck.inUse.isWithoutBar }
         if deck.plan.arrangement == .stacked, let last = deck.order.last {
-            return deck[last].hidesBar || deck[last].viewer != nil
+            return deck[last].isWithoutBar || deck[last].viewer != nil
         }
-        return deck.order.contains { deck[$0].hidesBar } || deck.order.allSatisfy { deck[$0].viewer != nil }
+        return deck.order.contains { deck[$0].isWithoutBar } || deck.order.allSatisfy { deck[$0].viewer != nil }
     }
 
     private var showsBar: Bool { !hasSidebar && !barIsAway }

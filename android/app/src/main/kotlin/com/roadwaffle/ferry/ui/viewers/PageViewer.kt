@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -12,87 +14,34 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.SymbolButton
-import com.roadwaffle.ferry.ui.common.Waiting
-import com.roadwaffle.ferry.words.lastName
-import com.roadwaffle.ferry.words.unreadable
 
-/** Markdown and HTML as the page they make, with the source one tap away (SPEC §22.1). */
+/** What a page from a file may do. Nothing of it is remembered. */
 @Composable
-fun PageViewer(
-    file: Viewed,
-    modifier: Modifier = Modifier,
-) {
-    val markdown = file.path.substringAfterLast('.').lowercase() in setOf("md", "markdown")
-    val text by file.text()
-    var source by rememberSaveable(file.path) { mutableStateOf(false) }
-    // For this file, this time: what it was allowed is not remembered.
-    var may by remember(file.path) { mutableStateOf(PageMay()) }
-    val shown = text ?: return Waiting(modifier)
-    Column(modifier) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SingleChoiceSegmentedButtonRow {
-                for ((index, words) in listOf(R.string.page_page, R.string.page_source).withIndex()) {
-                    SegmentedButton(
-                        selected = source == (index == 1),
-                        onClick = { source = index == 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index, 2),
-                    ) { Text(stringResource(words)) }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (!markdown && !source) {
-                Box {
-                    var opens by remember { mutableStateOf(false) }
-                    SymbolButton(R.drawable.ic_settings, R.string.page_may) { opens = true }
-                    DropdownMenu(opens, { opens = false }) {
-                        Allowed(R.string.page_scripts, may.scripts) { may = may.withScripts(it) }
-                        Allowed(R.string.page_internet, may.internet) { may = may.withInternet(it) }
-                    }
-                }
-            }
-        }
-        val space = Modifier.weight(1f).fillMaxWidth()
-        if (source) {
-            Lines(shown, space)
-        } else {
-            val html = remember(shown) { if (markdown) MarkdownPage.page(shown, lastName(file.path)) else shown }
-            // Another view for each answer: nothing a page began under one goes on under the other.
-            key(html, may) {
-                Page(html, may, plain = markdown, space) { file.onProblem(unreadable) }
-            }
-        }
+internal fun PageMayButton(
+    may: PageMay,
+    onMay: (PageMay) -> Unit,
+) = Box {
+    var opens by remember { mutableStateOf(false) }
+    SymbolButton(R.drawable.ic_settings, R.string.page_may) { opens = true }
+    DropdownMenu(opens, { opens = false }) {
+        Allowed(R.string.page_scripts, may.scripts) { onMay(may.withScripts(it)) }
+        Allowed(R.string.page_internet, may.internet) { onMay(may.withInternet(it)) }
     }
 }
 
@@ -114,7 +63,7 @@ private fun Allowed(
  */
 @SuppressLint("SetJavaScriptEnabled") // Only when the person switches it on for this file.
 @Composable
-private fun Page(
+internal fun PageView(
     html: String,
     may: PageMay,
     /** Ferry's own page, in the app's colors. One from elsewhere is drawn for white paper. */
@@ -126,6 +75,8 @@ private fun Page(
     AndroidView(
         factory = { context ->
             WebView(context).apply {
+                // One that wraps its page tells the page a height of zero, and whatever is as high as the view is gone.
+                layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                 settings.apply {
                     javaScriptEnabled = may.scripts
                     javaScriptCanOpenWindowsAutomatically = false
@@ -143,17 +94,13 @@ private fun Page(
                 }
                 setBackgroundColor(if (plain) Color.TRANSPARENT else Color.WHITE)
                 webViewClient = Fence(may.internet, onGone)
-                loadDataWithBaseURL(
-                    null,
-                    if (may.internet) html else PageFence.sealed(html),
-                    "text/html",
-                    "utf-8",
-                    null,
-                )
             }
         },
         modifier = modifier.testTag("page"),
-        update = { it.settings.textZoom = zoom },
+        update = {
+            it.settings.textZoom = zoom
+            (it.webViewClient as Fence).load(it, if (may.internet) html else PageFence.sealed(html))
+        },
         onRelease = { it.destroy() },
     )
 }
@@ -162,6 +109,35 @@ private class Fence(
     private val internet: Boolean,
     private val onGone: () -> Unit,
 ) : WebViewClient() {
+    private var shown: String? = null
+    private var scrolled = 0
+
+    /** A text that is typed in beside its page is loaded again and again, and the page stays where it was. */
+    fun load(
+        view: WebView,
+        html: String,
+    ) {
+        if (html == shown) return
+        scrolled = if (shown == null) 0 else view.scrollY
+        shown = html
+        view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
+    override fun onPageFinished(
+        view: WebView,
+        url: String?,
+    ) {
+        // Its height is known only with the next picture of it.
+        if (scrolled > 0) view.postVisualStateCallback(0, Back(view, scrolled))
+    }
+
+    private class Back(
+        private val view: WebView,
+        private val to: Int,
+    ) : WebView.VisualStateCallback() {
+        override fun onComplete(requestId: Long) = view.scrollTo(0, to)
+    }
+
     override fun shouldOverrideUrlLoading(
         view: WebView,
         request: WebResourceRequest,

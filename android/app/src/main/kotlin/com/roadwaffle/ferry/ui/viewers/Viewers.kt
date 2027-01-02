@@ -39,7 +39,8 @@ class ViewerChrome {
  */
 enum class Viewer(
     vararg extensions: String,
-    val content: @Composable (Viewed, Modifier) -> Unit,
+    /** None for a text, which has a screen of its own (`EditorScreen`). */
+    val content: (@Composable (Viewed, Modifier) -> Unit)? = null,
 ) {
     IMAGE(
         "jpg",
@@ -70,7 +71,9 @@ enum class Viewer(
         "wav",
         content = { file, modifier -> MediaViewer(file, modifier) },
     ),
-    PAGE("md", "markdown", "html", "htm", content = { file, modifier -> PageViewer(file, modifier) }),
+
+    /** A text that is a page or a picture when it is read, with its source one tap away. */
+    PAGE("md", "markdown", "mdown", "html", "htm", "svg"),
     TEXT(
         "txt",
         "log",
@@ -111,16 +114,54 @@ enum class Viewer(
         "tex",
         "gitignore",
         "syncignore",
-        content = { file, modifier -> TextViewer(file, modifier) },
+        "vtt",
+        "ics",
+        "env",
+        "fish",
+        "jsx",
+        "tsx",
+        "cc",
+        "m",
+        "mm",
+        "scss",
+        "less",
+        "lua",
+        "pl",
+        "r",
+        "dart",
+        "mk",
+        "cmake",
+        "dockerfile",
+        "gitattributes",
+        "lock",
+        "plist",
+        "xcconfig",
+        "bib",
+        "diff",
+        "patch",
     ),
     ;
 
     private val extensions = extensions.toSet()
 
+    val isText get() = this == PAGE || this == TEXT
+
     companion object {
         fun of(path: String): Viewer? {
-            val extension = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
-            return entries.firstOrNull { extension in it.extensions }
+            val name = path.substringAfterLast('/').lowercase()
+            val extension = name.substringAfterLast('.', "")
+            return if (extension.isEmpty()) {
+                TEXT.takeIf { name in NAMES }
+            } else {
+                entries.firstOrNull {
+                    extension in
+                        it.extensions
+                }
+            }
         }
+
+        /** Texts that are known by their whole name. */
+        private val NAMES =
+            setOf("dockerfile", "makefile", "readme", "license", "licence", "changelog", "authors", "copying", "todo")
     }
 }

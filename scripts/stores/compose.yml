@@ -14,6 +14,11 @@
 #           account (user other / other-test-secret)
 #   SMB 2   127.0.0.1 port 11446     the same "ferry" share from a server
 #           held to SMB 2.1: no encryption, older signing, as an old NAS
+#   SSH     127.0.0.1 port 11022     OpenSSH, user ferry / ferry-test-secret
+#           port 11023  the same without the extensions OpenSSH adds to SFTP
+#           port 11024  files only: a shell is refused
+#           port 11025  a disk of 8 MB
+#           port 11026  asks for the password in its own words (PAM)
 #
 # These are conveniences for a build machine, not the measure of
 # compatibility: rclone's S3 server is a small subset of S3, and Samba is
@@ -21,6 +26,20 @@
 # backend must also be proven against.
 
 name: ferry-stores
+
+# One image for every SSH server below (ARCHITECTURE §7.10); each has its own
+# options. Nothing is kept: a new container has a new host key.
+x-ssh: &ssh
+  image: ferry-stores-ssh
+  build: ./ssh
+  # A second disk inside the home folder, as a Raspberry Pi has one on USB.
+  tmpfs:
+    - /home/ferry/disks/usb:size=256m,uid=1000,gid=1000,mode=0755
+  healthcheck:
+    test: ["CMD", "nc", "-z", "127.0.0.1", "22"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
 
 services:
   init:
@@ -173,6 +192,64 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+
+  ssh:
+    <<: *ssh
+    command: []
+    ports:
+      - "127.0.0.1:11022:22"
+      # mosh-server takes the first free port from 60001 and says which. The
+      # other servers have none open, which is a firewall to it.
+      - "127.0.0.1:60001-60020:60001-60020/udp"
+
+  # Like a server that is not OpenSSH: none of the additions to SFTP.
+  ssh-plain:
+    <<: *ssh
+    command: ["-o", "Subsystem=sftp internal-sftp -P posix-rename,copy-data,statvfs,fstatvfs,fsync,limits,hardlink,lsetstat,expand-path,users-groups-by-id"]
+    ports:
+      - "127.0.0.1:11023:22"
+
+  ssh-files:
+    <<: *ssh
+    command: ["-o", "ForceCommand=internal-sftp"]
+    ports:
+      - "127.0.0.1:11024:22"
+
+  ssh-full:
+    <<: *ssh
+    command: []
+    ports:
+      - "127.0.0.1:11025:22"
+    tmpfs:
+      - /home/ferry:size=8m,uid=1000,gid=1000,mode=0755
+
+  ssh-ask:
+    <<: *ssh
+    command: ["-o", "UsePAM=yes", "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=yes"]
+    ports:
+      - "127.0.0.1:11026:22"
+    environment:
+      MOSH: "no"
+
+  ssh-dropbear:
+    <<: *ssh
+    command: []
+    ports:
+      - "127.0.0.1:11027:22"
+      - "127.0.0.1:60021-60040:60021-60040/udp"
+    environment:
+      SERVER: dropbear
+      MOSH: "60021:60040"
+
+  # OpenWrt as it comes: a terminal, and no file server.
+  ssh-nofiles:
+    <<: *ssh
+    command: []
+    ports:
+      - "127.0.0.1:11028:22"
+    environment:
+      SERVER: dropbear
+      SFTP: "no"
 
 volumes:
   s3:

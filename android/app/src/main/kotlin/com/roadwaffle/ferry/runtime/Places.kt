@@ -391,6 +391,15 @@ class Places(
             core.addLocation(deviceDraft(storage.hiddenName(folder), path, create = true)).also { reload() }
         }
 
+    /** What a move could not take back stays where it can be found: a folder only Ferry sees needs a place for that. */
+    suspend fun keepHidden(folder: File) {
+        if (folder.parentFile != folders.hidden) return
+        adding.withLock {
+            if (core.locations().any { it.path == folder.path }) return
+            core.addLocation(deviceDraft(storage.hiddenName(folder.name), folder.path, create = false))
+        }
+    }
+
     fun isHiddenFromOthers(location: LocationRecord): Boolean =
         location.kind == LocationKind.DEVICE && location.path.startsWith(folders.hidden.path)
 

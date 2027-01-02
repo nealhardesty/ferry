@@ -117,6 +117,7 @@ impl Ops {
                             resumed,
                             started_at,
                             litter: Litter::default(),
+                            other_disk: std::sync::atomic::AtomicBool::new(false),
                         },
                         Vec::new(),
                     ));

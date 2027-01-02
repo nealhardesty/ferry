@@ -14,6 +14,7 @@
                 BackendInfo(kind: .s3, built: true),
                 BackendInfo(kind: .webDav, built: true),
                 BackendInfo(kind: .googleDrive, built: true),
+                BackendInfo(kind: .ssh, built: true),
             ]
         }
 
@@ -56,6 +57,11 @@
                     before.share.lowercased() != after.share.lowercased(), used
                 {
                     throw PreviewSetup.error(.conflict, "connection.smb.share.in-use")
+                }
+                if case .ssh(let before) = old.settings, case .ssh(let after) = draft.settings,
+                    (before.folder ?? "") != (after.folder ?? ""), used
+                {
+                    throw PreviewSetup.error(.conflict, SshCode.folderInUse)
                 }
                 if let secret = draft.secret { state.secrets[id] = secret.isEmpty ? nil : secret }
                 let record = PreviewSetup.connection(
@@ -528,6 +534,8 @@
                 throw PreviewSetup.error(.unsupported, "connection.s3.bucket.empty")
             case .webDav(let dav) where dav.url.isEmpty:
                 throw PreviewSetup.error(.unsupported, "connection.webdav.url.empty")
+            case .ssh(let ssh) where ssh.host.isEmpty:
+                throw PreviewSetup.error(.unsupported, "connection.ssh.host.empty")
             default:
                 break
             }
@@ -647,6 +655,33 @@
                     ok: true, state: .ok, summary: "Connected to \(target): 8 entries at the top.",
                     lines: lines + [line("Sign-in", "Digest"), line("Listing", "8 entries at the top")],
                     shares: [], failure: nil, millis: 344)
+
+            case .ssh(let ssh):
+                let target = "\(ssh.user)@\(ssh.host)"
+                let lines = [line("Kind", "SSH")]
+                if ssh.host == PreviewSetup.offlineHost {
+                    return failed(
+                        target, lines, PreviewSetup.error(.unreachable, "store.unreachable"),
+                        "the computer did not answer")
+                }
+                let key = ssh.host == PreviewTerminal.changedHost ? PreviewTerminal.newHostKey : PreviewTerminal.hostKey
+                guard ssh.hostKey == key.key else {
+                    let code = ssh.hostKey == nil ? SshCode.hostKeyUnknown : SshCode.hostKeyChanged
+                    return failed(
+                        target, lines, PreviewSetup.error(.auth, code), "the computer shows another key")
+                }
+                if refused || (draft.secret ?? "").isEmpty {
+                    return failed(
+                        target, lines, PreviewSetup.error(.auth, "store.auth", message: "no method was accepted"),
+                        "the computer refused the name, the password or the key")
+                }
+                return ConnectionReport(
+                    ok: true, state: .ok, summary: "Connected to \(target): 6 entries at the top.",
+                    lines: lines + [
+                        line("Host key", key.fingerprint), line("Sign-in", ssh.signIn == .key ? "key" : "password"),
+                        line("Listing", "6 entries at the top"),
+                    ],
+                    shares: [], failure: nil, millis: 187)
 
             case .googleDrive:
                 return ConnectionReport(

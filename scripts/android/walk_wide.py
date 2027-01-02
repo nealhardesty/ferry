@@ -196,7 +196,7 @@ def a_sync() -> None:
     picture("05-new-sync")
     tap("Start Syncing")  # nothing is asked about the network
     wait("the copy", lambda: "note-60.txt" in shell(f"ls '{HOME}/Holiday 2/Photos/2026' 2>/dev/null"))
-    see("Up to date")
+    see("Up to date", part=True)
     picture("06-sync")
     row(device())
     enter("Ferry")
@@ -409,6 +409,7 @@ def damaged() -> None:
     walk.fill("Password", "walk-the-plank")
     walk.fill("Password again", "walk-the-plank")
     walk.reach("Create Vault")
+    walk.reach("Open Vault")
     wait("the vault", lambda: "vault.cryptomator" in shell(f"ls {HOME}/Safe"))
     wait("the vault in the sidebar", lambda: shown("Unlocked"))
     send("flour and water", "SUBJECT", "Cut")

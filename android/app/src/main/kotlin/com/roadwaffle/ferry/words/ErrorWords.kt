@@ -16,6 +16,8 @@ data class Problem(
     val code: String,
     /** Whether trying the same again can help. */
     val retryable: Boolean = false,
+    /** What the advice names: files, folders. */
+    val names: List<String> = emptyList(),
 )
 
 fun Throwable.asFerry(): FerryException =
@@ -64,10 +66,14 @@ private val inUse = R.string.error_in_use to R.string.error_in_use_advice
 private val notFolder = R.string.error_not_folder to R.string.error_not_folder_advice
 private val untrusted = R.string.error_untrusted to R.string.error_untrusted_advice
 
+/** The folder of this sync is between two places. */
+internal const val MOVING = "app.folder-move.busy-sync"
+
 /** The refusals that have a reason of their own, by their code. */
 private val byCode: Map<String, Pair<Int, Int>> =
     mapOf(
         "files.ferry-own" to (R.string.error_ferry_own to R.string.error_ferry_own_advice),
+        MOVING to (R.string.moving_refused to R.string.moving_refused_advice),
         "location.hidden" to (R.string.error_belongs to R.string.error_belongs_advice),
         "store.corrupt.damaged" to (R.string.error_damaged to R.string.error_damaged_advice),
         "files.exists" to exists,

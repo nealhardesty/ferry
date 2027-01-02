@@ -9,14 +9,12 @@ Tap a file and Ferry shows it, wherever it is. Swipe sideways for the next file 
 | Pictures | Shows them, and zooms in |
 | Films and sound | Plays them from where they are, without copying them first |
 | PDF | Opens its reader, see below |
-| Markdown and HTML | Shows the page. **Source** shows the text it is made of |
-| Text and code | Shows the text |
+| Markdown, HTML and SVG | Shows the page or the picture. **Source** shows the text it is made of |
+| Text and code | Shows the text, and changes it. See below |
 
 Anything else opens in another app. **Open in Another App** is there for every file.
 
 A web page from a file cannot reach the internet and runs no scripts. **What This Page May Do** allows either, for that file.
-
-> **Note:** Ferry cannot change a text file yet. Open it in another app to edit it.
 
 ## Reading a PDF
 
@@ -31,6 +29,7 @@ Tap the page to hide everything else, and tap again to bring it back. Tap the pa
 - After a jump, **Back to Page 12** takes you back.
 - A PDF with a password asks for it each time. Ferry does not keep it.
 - **Next File** and **Previous File** go through the folder.
+- **Notes Beside It** opens a text file for your notes next to the PDF. It is kept in the same folder, as `Lease notes.md` for `Lease.pdf`.
 
 Ferry remembers the page, the layout and the margins for each document.
 
@@ -57,3 +56,14 @@ Ferry remembers the page, the layout and the margins for each document.
 ### Save or print some pages
 
 **Save or Print Pages** takes the pages you name, such as `3, 8-12`. It makes a new PDF beside the document, or prints them. It never writes over a file. What the document's author does not allow is not offered.
+
+## Edit text
+
+A text opens for reading. Tap **Edit** to change it, and **Save** when you are done. **Edit** is also in the menu of a file in a folder.
+
+- Ferry never writes over a change that somebody else made meanwhile. It asks: **Keep Both**, **Replace Their Version** or **Discard My Changes**.
+- What you type is kept on the phone until you save it. If Ferry is closed before that, it offers your text the next time. Text from a vault is kept only until Ferry is closed, and is never written outside the vault.
+- The menu has **Find**, **Find and Replace**, **Go to Line…**, **Line Numbers** and **Wrap Lines**. **Revert to Saved** takes back everything since the last save.
+- A file keeps its encoding and its line endings.
+- A file larger than 5 MB can be read, page by page, and not changed.
+- In two panes a file can be open twice. You edit it in one, and the other shows what you type.
