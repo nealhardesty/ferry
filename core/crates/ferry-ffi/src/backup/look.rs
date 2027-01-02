@@ -472,10 +472,11 @@ impl Shared {
                 .flatten();
             let names: Vec<String> = ids.iter().map(|id| here.place_name(*id, "")).collect();
             let needs: BTreeSet<String> = ids.iter().map(|id| here.key_of_place(*id)).collect();
+            let arrow = if sync.mode == "two_way" { '⇄' } else { '→' };
             look.items.push(BackupItem {
                 detail: names
                     .split_first()
-                    .map(|(hub, targets)| format!("{hub} → {}", targets.join(", "))),
+                    .map(|(hub, targets)| format!("{hub} {arrow} {}", targets.join(", "))),
                 needs: needs.into_iter().collect(),
                 new_name: new_name.clone(),
                 ..item(
