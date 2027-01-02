@@ -14,6 +14,7 @@
 #   app.sh help-walk [APK]  every page of Help, its search and links; needs no server
 #   app.sh files-walk [APK] everyday work with files; needs no server
 #   app.sh files-more-walk [APK] names, paste, search, sharing in, transfers; needs no server
+#   app.sh files-far-walk [APK] transfers over a network, other apps, vaults, films; needs `make stores-up`
 #   app.sh views-walk [APK] the Tree view, slideshows, links and automation; needs no server
 #   app.sh syncs-walk [APK] one tap, previews and runs; the last step needs `make stores-up`
 #   app.sh settings-walk [APK] every screen of Settings; needs no server

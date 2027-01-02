@@ -132,10 +132,26 @@ def press(node: ET.Element) -> None:
     time.sleep(1)
 
 
+def screen(shown: list[ET.Element]) -> tuple[int, int] | None:
+    """How wide and high the screen is as it is held now; nothing while it cannot be read."""
+    places = [list(map(int, re.findall(r"\d+", n.get("bounds", "")))) for n in shown]
+    return (max(p[2] for p in places), max(p[3] for p in places)) if places else None
+
+
+def column(shown: list[ET.Element], wide: int, high: int) -> int:
+    """Where a finger scrolls: the middle, or on a wide screen that of what scrolls last, since a menu is narrow there."""
+    lists = [n for n in shown if n.get("scrollable") == "true"]
+    if wide < high or not lists:
+        return wide // 2
+    left, _, right, _ = map(int, re.findall(r"\d+", lists[-1].get("bounds", "")))
+    return (left + right) // 2
+
+
 def reach(text: str) -> None:
     """Scrolls down until the words are on the screen, then taps them."""
     end = time.time() + WAIT
     before, still, place, again = None, 0, None, False
+    wide, high, x = 1080, 2400, 540
     while time.time() < end:
         shown = nodes()
         match = [n for n in shown if words(n) == text]
@@ -155,11 +171,13 @@ def reach(text: str) -> None:
             # Once more from the top: the first look may have been at a screen still opening, and the row passed by.
             again, before, still = True, None, 0
             for _ in range(4):
-                shell("input swipe 540 900 540 1700 150")
+                shell(f"input swipe {x} {high * 3 // 8} {x} {high * 7 // 10} 150")
             time.sleep(1)
             continue
         before = now
-        shell("input swipe 540 1700 540 900 400")
+        wide, high = screen(shown) or (wide, high)
+        x = column(shown, wide, high)
+        shell(f"input swipe {x} {high * 7 // 10} {x} {high * 3 // 8} 400")
         time.sleep(1)
     raise Stopped(f"“{text}” is nowhere on the form")
 
@@ -189,9 +207,10 @@ def fill(label: str, text: str, clear: int = 0) -> None:
 
 def all_places() -> None:
     """Where something goes is asked in the folder it is in now; this is the list of every place."""
-    wait("the folder it is in", lambda: [n for n in nodes() if n.get("resource-id", "").endswith("use-folder")])
+    here = lambda shown: any(words(n).endswith(" Here") for n in shown)  # "Copy Here", "Save Here"
+    wait("the folder it is in", lambda: here(nodes()))
     tap("Locations")
-    wait("the list of places", lambda: [n for n in nodes() if n.get("resource-id", "").endswith("destinations")])
+    wait("the list of places", lambda: (lambda shown: shown and not here(shown))(nodes()))
 
 
 def launch() -> None:

@@ -182,7 +182,10 @@ def swipes() -> None:
     swipe_row("letter.txt", left=True)
     if len([n for n in nodes() if words(n) == "Move"]) != 1:
         raise Stopped("two rows stand open")
-    shell("input keyevent BACK")
+    go_back()
+    gone("Move")
+    if not shown("letter.txt"):
+        raise Stopped("Back left the folder instead of closing the row")
     work()
 
 

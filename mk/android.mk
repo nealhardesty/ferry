@@ -70,6 +70,10 @@ android-drive-walk: ## Google Drive on a fresh install in an emulator, against a
 android-walk-files-more: ## Names, paste, search, swipes, Favorites, destinations, sharing in and Transfers, on a fresh install in an emulator (DEVICE=<serial> APK=<file> ONLY=<steps>)
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh files-more-walk $(APK)
 
+.PHONY: android-walk-files-far
+android-walk-files-far: ## Transfers over a network that fails, in from other apps, vaults, films, right to left and wide, in an emulator; needs `make stores-up` (DEVICE=<serial> APK=<file> ONLY=<steps>)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh files-far-walk $(APK)
+
 .PHONY: android-walk-help
 android-walk-help: ## Help in an emulator: every page, its search, its links, dark, large and wide (DEVICE=<serial> APK=<file> ONLY=<steps>; uninstalls Ferry there)
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh help-walk $(APK)
