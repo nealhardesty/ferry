@@ -403,7 +403,9 @@ impl Rig {
         }
         let core = &self.core;
         let errors = [
-            core.list(self.there, String::new(), ListRequest::default()).await.err(),
+            core.list(self.there, String::new(), ListRequest::default())
+                .await
+                .err(),
             core.create_folder(self.there, "new".into()).await.err(),
             core.rename(self.there, "file-01".into(), "x".into())
                 .await
