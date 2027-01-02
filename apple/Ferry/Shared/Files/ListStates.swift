@@ -170,11 +170,11 @@ extension FerryError {
     /// answering).
     var offlineReason: LocalizedStringResource {
         switch kind() {
-        case .unreachable where !SshCode.isOtherWay(code): "The server is not answering. Showing what was here last time."
-        case .auth where SshCode.isHostKey(code):
-            "The computer shows another fingerprint. Showing what was here last time."
         case _ where SshCode.isOtherWay(code):
             "This computer no longer gives its files as before. Showing what was here last time."
+        case .unreachable: "The server is not answering. Showing what was here last time."
+        case .auth where SshCode.isHostKey(code):
+            "The computer shows another fingerprint. Showing what was here last time."
         case .auth: "The sign-in was not accepted. Showing what was here last time."
         case .locked: "This is locked. Showing what was here last time."
         default: "This could not be refreshed. Showing what was here last time."
