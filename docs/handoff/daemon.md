@@ -223,7 +223,8 @@ notes of `SPEC.md` and in the lists of exports of `ferry-engine`.
 - **A hidden copy stayed for a day.** A file on its way to another disk of the
   same store (the trash of a mounted drive) is copied and then deleted. When
   the store went away in between, the copy could not be removed, and nobody
-  remembered its name. Since 41e916f4, in no release. Its name is now written
+  remembered its name. Since 41e916f4, so in 0.13.0 and 0.13.1 (the
+  message of 68b68f29 says "in no release", which is wrong). Its name is now written
   down before the first byte (`hidden.rs`, in the table `meta`, so without a
   new migration). It was never the only copy: the original goes last.
 - **Two devices on one drive** could write under one hidden name, when their

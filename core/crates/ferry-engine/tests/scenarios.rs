@@ -2941,6 +2941,12 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         "`Docs` lost its last file, and the run was killed before it removed the folder: the \
          empty one kept the name, and `docs/s.txt` was not copied (SPEC §6.5)",
     ),
+    (
+        1_798_886_052,
+        Cut::Outage { side: 0, calls: 24 },
+        "a file went to the trash on another disk, and the hub went away in between: the copy \
+         under its hidden name stayed, remembered by nobody (SPEC §6.13)",
+    ),
 ];
 
 /// The seeds in [`ONCE_FAILED`] still hold.
