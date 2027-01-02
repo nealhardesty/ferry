@@ -43,6 +43,12 @@ struct ErrorState: View {
         return setup?.location(locationId)?.connectionId
     }
 
+    /// The computer over SSH whose files come in another way now.
+    private var changed: Int64? {
+        guard SshCode.isOtherWay(error.code), let locationId else { return nil }
+        return setup?.location(locationId)?.connectionId
+    }
+
     /// The connection to name one share in, when the server does not list
     /// them (SPEC §8.11).
     private var unlisted: Int64? {
@@ -73,6 +79,13 @@ struct ErrorState: View {
                 Button("Compare Fingerprints…") { comparesComputer = true }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("list.compare")
+            } else if let changed {
+                OtherWayButton(connectionId: changed) { retry?() }
+                    .buttonStyle(.borderedProminent)
+                if let retry {
+                    Button("Try Again", action: retry)
+                        .accessibilityIdentifier("list.retry")
+                }
             } else if let openTerminal, givesTerminalOnly {
                 Button("Open Terminal", action: openTerminal)
                     .buttonStyle(.borderedProminent)
@@ -157,9 +170,11 @@ extension FerryError {
     /// answering).
     var offlineReason: LocalizedStringResource {
         switch kind() {
-        case .unreachable: "The server is not answering. Showing what was here last time."
+        case .unreachable where !SshCode.isOtherWay(code): "The server is not answering. Showing what was here last time."
         case .auth where SshCode.isHostKey(code):
             "The computer shows another fingerprint. Showing what was here last time."
+        case _ where SshCode.isOtherWay(code):
+            "This computer no longer gives its files as before. Showing what was here last time."
         case .auth: "The sign-in was not accepted. Showing what was here last time."
         case .locked: "This is locked. Showing what was here last time."
         default: "This could not be refreshed. Showing what was here last time."

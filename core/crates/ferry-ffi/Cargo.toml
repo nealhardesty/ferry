@@ -89,5 +89,7 @@ bytes.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["tokio"] }
+# A computer over SSH in the test's own process.
+russh.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "process"] }
 tempfile.workspace = true

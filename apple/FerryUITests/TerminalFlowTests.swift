@@ -283,4 +283,41 @@ final class TerminalFlowTests: FlowTestCase {
         button(app, "Select")
         XCTAssertFalse(app.buttons["Open Terminal Here"].exists)
     }
+
+    // MARK: Files in another way
+
+    /// A computer no longer gives its files as before: its folder says so
+    /// and leads on in one tap, and the connection then says how.
+    func testTheOtherWayToTheFilesIsOfferedInTheFolder() {
+        let app = start()
+        reach(app, "home.location.Old NAS", "the location").tap()
+        wait(app, "list.error", "why there are no files")
+        attach(app, "ssh-other-way-folder")
+        tap(app, "other-way", "Use the Other Way")
+        waitGone(element(app, "list.error"), "the error, once the other way is taken")
+        wait(app, "item.Drawings", "a folder of the computer")
+    }
+
+    func testTheOtherWayToTheFilesIsOfferedInTheDetails() {
+        let app = start(["-FerrySettings", "connection:32"])
+        let files = reach(app, "connection.detail.files", "the line about the files")
+        eventually("the details do not say what has changed") { files.label.contains("no longer gives") }
+        attach(app, "ssh-other-way-details")
+        tapStill(reach(app, "other-way", "Use the Other Way"))
+        eventually("the details do not say how the files are reached") {
+            self.element(app, "connection.detail.files").label.contains("own commands")
+        }
+        attach(app, "ssh-files-details")
+    }
+
+    /// A sync that stopped for it goes on as a first run, which asks.
+    func testTheOtherWayToTheFilesIsOfferedInTheSync() {
+        let app = start(["-FerrySyncs", "9"])
+        wait(app, "syncdetail.other-way", "why the sync stopped")
+        attach(app, "ssh-other-way-sync")
+        tap(app, "other-way", "Use the Other Way")
+        wait(app, "syncdetail.review", "Review Changes", timeout: 30)
+        XCTAssertFalse(element(app, "other-way").exists, "it is still offered")
+        attach(app, "ssh-other-way-review")
+    }
 }

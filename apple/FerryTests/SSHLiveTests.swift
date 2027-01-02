@@ -235,7 +235,7 @@ struct SSHLiveTests {
         await model.trustComputer(try #require(model.ssh.question, "no fingerprint was shown"))
         #expect(model.saved == nil, "a computer without files was added without a word")
         #expect(
-            model.report?.failure?.headline.key == "This computer allows a terminal only, and no files.",
+            model.report?.failure?.headline.key == "This computer gives no way to its files.",
             "\(String(describing: model.report))")
         #expect(model.hasTerminalOnly && model.canSaveForLater)
         await model.save(forLater: true)

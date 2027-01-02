@@ -332,6 +332,7 @@ fn settings_from(args: &Args) -> Result<(ConnectionSettings, bool), Failure> {
                         )));
                     }
                 },
+                files: None,
             };
             // The key it signs in with is read from its file.
             let needs = ssh.sign_in == SshSignIn::Password;

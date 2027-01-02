@@ -467,6 +467,30 @@ impl Db {
         self.write(|tx| put_connection(tx, id, spec, now))
     }
 
+    /// Changes a connection by what it is at that moment, in one
+    /// transaction: what Ferry keeps in it by itself and what a person saves
+    /// must not undo each other. `change` returns `None` to leave it. As
+    /// [`Db::update_connection`], never for a change that may lead to
+    /// another place.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] if there is none with this ID.
+    pub fn change_connection(
+        &self,
+        id: ConnectionId,
+        now: UnixMillis,
+        change: impl FnOnce(&Connection) -> Option<ConnectionSpec>,
+    ) -> Result<Connection> {
+        self.write(|tx| {
+            let before = get_connection(tx, id)?;
+            match change(&before) {
+                Some(spec) => put_connection(tx, id, &spec, now),
+                None => Ok(before),
+            }
+        })
+    }
+
     /// Records the outcome of talking to a connection. [`ConnectionState::Ok`]
     /// also sets the time of last success.
     ///
@@ -590,6 +614,25 @@ mod tests {
             (c.name.as_str(), c.state, c.updated_at),
             ("NAS", ConnectionState::Unreachable, 70)
         );
+
+        // What is there at that moment is what the change is given.
+        let same = db
+            .change_connection(c.id, 80, |now| {
+                assert_eq!(now.name, "NAS");
+                None
+            })
+            .unwrap();
+        assert_eq!(same, c, "nothing was written");
+        let changed = db
+            .change_connection(c.id, 90, |now| {
+                let mut spec = now.spec.clone();
+                spec.settings["files"] = "sftp".into();
+                Some(spec)
+            })
+            .unwrap();
+        assert_eq!(changed.settings["files"], "sftp");
+        assert_eq!((changed.name.as_str(), changed.updated_at), ("NAS", 90));
+        assert_eq!(db.connection(c.id).unwrap(), changed);
 
         db.create_connection(&ConnectionSpec::new(ConnectionKind::S3, "archive"), 6)
             .unwrap();

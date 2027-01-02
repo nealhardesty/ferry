@@ -10,7 +10,7 @@ SSH_CARGO := -p ferry-store --features ssh --locked
 ssh-test: ## The SSH backend's tests that need no server
 	$(call say,Testing the SSH backend without a server)
 	@$(CARGO) test $(CARGO_MANIFEST) $(SSH_CARGO) $(CARGO_PROFILE_FLAG) --lib backend::ssh
-	@$(CARGO) test $(CARGO_MANIFEST) $(SSH_CARGO) $(CARGO_PROFILE_FLAG) --test ssh_faults
+	@$(CARGO) test $(CARGO_MANIFEST) $(SSH_CARGO) $(CARGO_PROFILE_FLAG) --test ssh_faults --test ssh_shell
 
 .PHONY: ssh-lint
 ssh-lint: ## Clippy on the SSH backend with warnings as errors

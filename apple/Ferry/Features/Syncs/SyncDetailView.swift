@@ -58,6 +58,7 @@ struct SyncDetailView: View {
                 if let live = syncs.live[syncId] {
                     LiveProgress(run: live, names: syncs.names(sync))
                 }
+                if status != .syncing, status != .off { otherWay(sync) }
                 statusActions(sync, status)
             }
 
@@ -204,6 +205,32 @@ struct SyncDetailView: View {
         }
     }
 
+    /// A computer no longer gives its files as before. Once the other way is
+    /// taken the sync runs, as a first run, which asks.
+    @ViewBuilder
+    private func otherWay(_ sync: SyncOverview) -> some View {
+        let computers = syncs.otherWays(of: sync, in: setup)
+        if !computers.isEmpty {
+            let failed = computers.contains { setup?.connection($0)?.stateCode == SshCode.filesFailed }
+            let code = sync.lastRun?.errorCode
+            let error = FerryError.Unsupported(
+                detail: ErrorDetail(
+                    code: failed || code == SshCode.filesFailed ? SshCode.filesFailed : SshCode.filesAnotherWay,
+                    retryable: false, path: nil, message: nil))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(error.headline).font(.subheadline.weight(.semibold))
+                Text(error.advice).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("syncdetail.other-way")
+            ForEach(computers, id: \.self) { id in
+                OtherWayButton(connectionId: id, name: computers.count > 1 ? setup?.connection(id)?.name : nil) {
+                    Task { await syncs.run(syncId) }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func statusActions(_ sync: SyncOverview, _ status: SyncStatus) -> some View {
         switch status {
@@ -270,7 +297,7 @@ struct SyncDetailView: View {
                     .accessibilityIdentifier("syncdetail.unlock-normally")
                 }
             }
-            if case .failed(let code) = status {
+            if case .failed(let code) = status, syncs.otherWays(of: sync, in: setup).isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: SyncReason.failure(code: code)).font(.subheadline)
                     if let code { Text(verbatim: code).font(.footnote.monospaced()).foregroundStyle(.secondary) }

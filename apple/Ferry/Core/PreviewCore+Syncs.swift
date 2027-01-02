@@ -606,6 +606,24 @@
                     item("Notes/Tide tables.csv", .record, nil, 0, "same_content", change: false),
                 ])
 
+            // Only with the ssh scenario: a computer whose files come in
+            // another way now.
+            if have.contains(33) {
+                let stopped = run(
+                    id: 900, sync: 9, trigger: .onOpen, started: now - 3 * hour, took: 800, result: .failed,
+                    error: SshCode.filesAnotherWay)
+                state.runs.append(stopped)
+                add(
+                    9, draft("Drawings to Old NAS", hub: 1, [33], .twoWay),
+                    targets: [
+                        target(pair: 91, sync: 9, location: 33, position: 0, firstRun: false, last: stopped)
+                    ])
+                state.plans[91] = Plan(
+                    summary: summary(toTarget: 1, bytesToTarget: 18_220, hubFiles: 2, targetFiles: 1),
+                    guards: [guardRecord("first_run")],
+                    items: [item("Drawings/Parts list.csv", .copy, .target, 18_220, "new_on_hub")])
+            }
+
             // 2. Photos to NAS: running, two targets.
             let photos = [
                 "Harbour at dawn.png", "Lighthouse.png", "Gulls.png", "Ferry deck.png", "Old pier.png", "Fog.png",

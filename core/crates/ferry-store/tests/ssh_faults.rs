@@ -290,6 +290,16 @@ impl russh::server::Handler for Guest {
         Ok(())
     }
 
+    /// It runs no commands.
+    async fn exec_request(
+        &mut self,
+        id: ChannelId,
+        _command: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_failure(id)
+    }
+
     async fn subsystem_request(
         &mut self,
         id: ChannelId,

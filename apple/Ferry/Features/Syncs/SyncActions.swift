@@ -94,6 +94,16 @@ extension SyncsSession {
         return found
     }
 
+    /// The computers over SSH of this sync whose files come in another way
+    /// now, as its last run or the connection itself found.
+    func otherWays(of sync: SyncOverview, in setup: SetupSession?) -> [Int64] {
+        let met = SshCode.isOtherWay(sync.lastRun?.errorCode)
+        return connections(of: sync).filter { id in
+            guard let connection = setup?.connection(id), connection.kind == .ssh else { return false }
+            return met || SshCode.isOtherWay(connection.stateCode)
+        }
+    }
+
     /// Shows screens of a sync from anywhere in the app.
     func show(_ routes: [SyncRoute]) {
         let pane = deck.inUse
