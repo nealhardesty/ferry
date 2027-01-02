@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use ferry_ffi::{
     ConflictRule, ConnectionSettings, DriveSettings, S3Settings, SmbSettings, SmbSignIn,
-    SshSettings, SshSignIn, SyncMode, SyncTrigger, WebDavSettings,
+    SshSettings, SshSignIn, SshTerminal, SyncMode, SyncTrigger, WebDavSettings,
 };
 use serde::{Deserialize, Serialize};
 use toml_edit::{Document, Item, TableLike};
@@ -664,7 +664,14 @@ impl<'a> Reader<'a> {
                     public_key: self.text(fields, "public_key"),
                     host_key: self.text(fields, "host_key"),
                     folder: self.text(fields, "folder"),
-                    mosh: self.switch(fields, "mosh", false),
+                    terminal: self.choice(
+                        fields,
+                        "terminal",
+                        crate::setup::TERMINALS,
+                        SshTerminal::default(),
+                    ),
+                    // The core finds it and keeps it (SPEC §8.12).
+                    files: None,
                 },
             },
             _ => {
@@ -688,7 +695,7 @@ impl<'a> Reader<'a> {
                     "public_key",
                     "host_key",
                     "folder",
-                    "mosh",
+                    "terminal",
                     "account",
                 ]);
                 return None;

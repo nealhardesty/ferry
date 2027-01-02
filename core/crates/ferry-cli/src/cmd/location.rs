@@ -59,6 +59,13 @@ pub(crate) const COMMAND: Command = Command {
             rename
         ),
         action!(
+            "pick",
+            "<location> <folder>",
+            "pick the folder on this machine for a location that came from a backup",
+            PICK,
+            pick
+        ),
+        action!(
             "probe",
             "<location>",
             "find out again what the location can do",
@@ -81,6 +88,11 @@ pub(crate) const COMMAND: Command = Command {
         ),
     ],
 };
+
+const PICK: &[Flag] = &[Flag::switch(
+    "create",
+    "create the folder if it is not there",
+)];
 
 const LIST: &[Flag] =
     &[Flag::switch("all", "also the folders inside locations that syncs join").short('a')];
@@ -121,6 +133,13 @@ fn describe(location: &LocationRecord) -> String {
     }
     if !location.path.is_empty() {
         text.push_str(&format!("path      {}\n", location.path));
+    }
+    if location.waits_to_be_picked {
+        let was = location.was.as_deref().unwrap_or("not known");
+        text.push_str(&format!(
+            "waits     its folder was not picked on this machine: 'ferry location pick'\n\
+             was       {was}\n"
+        ));
     }
     if let Some(vault) = location.vault_id {
         text.push_str(&format!("vault     #{vault}\n"));
@@ -224,7 +243,11 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
                         (None, Some(vault)) => format!("vault #{vault}"),
                         (None, None) => String::new(),
                     },
-                    location.path.clone(),
+                    if location.waits_to_be_picked {
+                        "(to be picked)".to_owned()
+                    } else {
+                        location.path.clone()
+                    },
                 ]
             })
             .collect();
@@ -252,6 +275,21 @@ async fn rename(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let renamed = core.rename_location(location.id, name).await?;
     app.record(change).await?;
     app.out.result(&renamed, |_| String::new());
+    Ok(())
+}
+
+async fn pick(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let location = app.location(&args.next("<location>")?).await?;
+    let folder = args.next("<folder>")?;
+    args.done()?;
+    let path = app.folder_path(&folder)?;
+    let change = app.changes_setup().await?;
+    let core = app.core().await?;
+    let picked = core
+        .pick_location_folder(location.id, path, None, args.has("create"))
+        .await?;
+    app.record(change).await?;
+    app.out.result(&picked, describe);
     Ok(())
 }
 

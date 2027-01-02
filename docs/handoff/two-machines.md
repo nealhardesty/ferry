@@ -56,14 +56,12 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 | A folder on an SD card or a USB drive can be synced without a pulled card reading as deletions | Android shows cards and drives since 2027-01-01, and keeps every sync off them: pulled out in the middle of a scan, one can give a shorter list with no error, which looks like files the person deleted (SPEC §7). Needed: (1) the app gives each location on the device the ID of its volume, and can say whether the same one is still mounted; the ID stands for the identity of the top folder (SPEC §6.19). (2) That is asked before and after each scan; without the volume the run waits and makes no plan. (3) Before anything is removed or replaced because a volume that can be taken out does not list it, scan once more after about 2 s with the volume still there, as §6.23 does. (4) `keeps_file_numbers` is false for FAT and exFAT. In the Android app `PlacesState.isOnCard` is then the one thing to take out | Not begun |
 | An S3 server's own certificate can be trusted, as a WebDAV server's can | `S3Settings` has no pinned certificate. Add one, optional, and give it to `S3Config.with_tls(TlsOptions::new().with_pinned(..))` in `ferry-ffi/src/backends.rs`. It changes a record that Swift makes too, so it is for the Mac to add. Android's form says meanwhile that it cannot trust one | Not begun. Both apps then ask the same question as for WebDAV |
 | A copy that is cancelled while its card is out leaves nothing behind | `.name.~tmp-jobN` stayed on the card and nothing was seen to take it away (Android, 2027-01-01). The Android app pauses such a copy instead, so it is met only when a person cancels it meanwhile | Not begun. Small |
-| The configuration can be exported | SPEC §13, and nothing of it is built: `exportConfiguration` in `LiveCore+Setup.swift` throws `NotBuilt`, so the button in the iPhone's Diagnostics fails today (read in the code on the PC, 2027-01-01). Wanted: one call, such as `export_configuration(destination, passphrase: Option<String>)`; passwords only with a passphrase, sealed with `age`; without one the file says what was left out. Android shows no button until then | **Built, on branch `config-backup`** (2027-01-02), not on `master` yet: see below the table |
+| The configuration can be exported | The core can do it, and import too: `docs/handoff/config-backup.md` has the calls in order, and the codes. Passwords without a passphrase are allowed (the owner, 2027-01-01). To do on each side: the screens, the folder, the copies made by themselves. iPhone and iPad have them: [ios-backup.md](ios-backup.md) | Core, iPhone and iPad: done. Android: open |
 | The setting `reading.dark_pages` can go | Android reads `reading.paper` since 2027-01-01, and nothing in `apple/` names the old one. It is declared in `ferry-db/src/settings.rs`; the migration `0011_reading_on.sql`, which carries an old value over, stays | Not begun. Small |
 
-**For the Windows machine, 2027-01-02: the configuration backup.** The core's half is on the branch `config-backup`, and Android can begin.
-- Merge `config-backup` into your own branch. The calls, in order, with every error code, are in `docs/handoff/config-backup.md` there; what the iPhone does and
-  what Android owes is in `ios-backup.md` and `parity.md` there.
-- Its core passed 1,855 tests on `c2e5c56c`; one small core commit after that (`fdc57bfd`) has run only its own tests. The iPhone screens are being tested.
-- **Do not bring it to `master`:** the Mac does that when the iPhone app has passed. Android's half comes after it, or together with it.
+**For the Windows machine, 2027-01-02: the configuration backup.** Android can begin.
+- Merge `master` into your own branch: the core and the iPhone's screens are there. The calls, in order, with every error code, are in
+  [config-backup.md](config-backup.md); what the iPhone does and what Android owes is in [ios-backup.md](ios-backup.md) and [parity.md](parity.md).
 - The owner's word: the passphrase is offered and on to begin with, and may be skipped with passwords in the file. Never refuse that, never ask twice; one plain line says what it means.
 - To be learned on a real phone (the last two open questions of `ROADMAP.md` there): time and memory of the encryption in the background, and whether a Google sign-in from an iPhone's file works on Android.
 
@@ -75,7 +73,9 @@ The screen can be tried now (L-11): `docs/handoff/daemon.md` on `daemon`. Findin
 
 **For the Windows machine, 2027-01-01: connections over SSH are in `master` with 0.13.0,** with your cases for `ConnectionKind.SSH` merged as you
 wrote them. What Android owes, with the calls, is in `parity.md`; the design is `ssh.md`, and what the iPhone app does is `ios-ssh.md`.
-- Run `make stores-up` again: the SSH tests need new containers, on ports 11022 to 11028.
+- Run `make stores-up` again: the SSH tests need new containers, on ports 11022 to 11028, and those for tmux on 11041 to 11043.
+- Files on computers without SFTP (2027-01-02) add ports 11050 to 11053, and 11028 is another container now. Run `make stores-up` again.
+  The calls are in `ssh-shell-files.md`.
 - The terminal view has to be in application cursor mode for mosh (`ssh-mosh.md`).
 - A program for a computer's terminal (ROADMAP §4.4, a daemon and a text screen) is being built on the branch `daemon`. It
   needs nothing from Android. **Its trials on Linux and in WSL2 are the Windows

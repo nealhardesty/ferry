@@ -174,6 +174,9 @@ enum AppDestination: Equatable, Sendable {
     /// outside: a link, a QR code read by the Camera app, a file opened in
     /// Ferry or shared to it (SPEC §8.5). Shown there, never used unasked.
     case driveSetup(GoogleClientID)
+    /// A backup was opened in Ferry from another app (SPEC §13): a copy of
+    /// it, among the temporary files.
+    case restore(URL)
     /// A file was opened in Ferry as a client ID and holds none.
     case noClientID
 }

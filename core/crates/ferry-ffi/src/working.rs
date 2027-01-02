@@ -60,6 +60,11 @@ pub struct FileVersion {
     pub modified_ms: Option<i64>,
     /// The store's version tag.
     pub version: Option<String>,
+    /// [`crate::LocationRecord::place_number`] of its location when it was
+    /// read. With another number a save answers `changed`, however alike
+    /// the two files look. Keep it with the rest; `None` is not checked.
+    #[uniffi(default = None)]
+    pub place: Option<i64>,
 }
 
 impl From<FileStamp> for FileVersion {
@@ -68,6 +73,7 @@ impl From<FileStamp> for FileVersion {
             size: stamp.size,
             modified_ms: stamp.modified,
             version: stamp.version,
+            place: stamp.place,
         }
     }
 }
@@ -78,6 +84,7 @@ impl From<FileVersion> for FileStamp {
             size: version.size,
             modified: version.modified_ms,
             version: version.version,
+            place: version.place,
         }
     }
 }
@@ -160,13 +167,16 @@ pub struct SaveResult {
     pub version: Option<FileVersion>,
 }
 
-impl From<ferry_ops::SaveOutcome> for SaveResult {
-    fn from(outcome: ferry_ops::SaveOutcome) -> Self {
+impl SaveResult {
+    /// `place`: the location's number from before the save began, so that
+    /// one led elsewhere meanwhile is asked about at the next.
+    pub(crate) fn of(outcome: ferry_ops::SaveOutcome, place: i64) -> Self {
         use ferry_ops::SaveOutcome;
         let version = |item: &ferry_ops::Item| FileVersion {
             size: item.size,
             modified_ms: item.modified,
             version: item.version.clone(),
+            place: Some(place),
         };
         match outcome {
             SaveOutcome::Saved(item) => Self {
@@ -319,7 +329,10 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.ensure_running()?;
-            Ok(shared.ops.save_working_copy(&id, mode.into()).await?.into())
+            let location = shared.ops.working_copy(&id).await?.location;
+            let place = shared.db.location(location)?.place_number;
+            let saved = shared.ops.save_working_copy(&id, mode.into()).await?;
+            Ok(SaveResult::of(saved, place))
         })
         .await
     }
@@ -406,17 +419,13 @@ impl Core {
         runtime::run(async move {
             shared.ensure_running()?;
             shared.refuse_ferry_own(location_id, &path)?;
-            Ok(shared
+            let location = LocationId(location_id);
+            let place = shared.db.location(location)?.place_number;
+            let saved = shared
                 .ops
-                .write_small(
-                    LocationId(location_id),
-                    &path,
-                    bytes,
-                    &opened.into(),
-                    mode.into(),
-                )
-                .await?
-                .into())
+                .write_small(location, &path, bytes, &opened.into(), mode.into())
+                .await?;
+            Ok(SaveResult::of(saved, place))
         })
         .await
     }

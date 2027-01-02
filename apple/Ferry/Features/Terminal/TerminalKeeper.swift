@@ -65,14 +65,15 @@ final class TerminalKeeper {
         if let running = terminals.last(where: { $0.place.locationId == location.id && $0.isLive && !isShown($0) }) {
             return show(running, in: pane)
         }
-        start(location, folder: nil, in: pane)
+        start(location, .goOn, folder: nil, in: pane)
     }
 
-    /// Open Terminal Here, or a new one: in this folder of the location.
-    func start(_ location: LocationRecord, folder: String?, in pane: BrowsePane) {
+    /// A terminal in this folder of the location. Where the computer has
+    /// tmux, `start` says which of its sessions.
+    func start(_ location: LocationRecord, _ start: TerminalStart, folder: String?, in pane: BrowsePane) {
         guard let connection = computers[location.id] else { return }
-        var mosh = false
-        if case .ssh(let ssh) = connection.settings { mosh = ssh.mosh }
+        var chosen = SshTerminal.automatic
+        if case .ssh(let ssh) = connection.settings { chosen = ssh.terminal }
         // The location may itself begin further down than its connection.
         let path = FileNames.join(location.path, folder ?? "")
         let made = TerminalModel(
@@ -80,24 +81,9 @@ final class TerminalKeeper {
             place: TerminalPlace(
                 connectionId: connection.id, locationId: location.id, name: location.name,
                 folder: path.isEmpty ? nil : path),
-            prefersMosh: mosh)
+            start: start, chosen: chosen)
         terminals.append(made)
         show(made, in: pane)
-    }
-
-    /// Has the terminals of a connection go over mosh, from the next one on.
-    /// The one that runs is left alone.
-    func useMosh(for terminal: TerminalModel) async throws {
-        let id = terminal.place.connectionId
-        guard let record = computers.values.first(where: { $0.id == id }), case .ssh(var ssh) = record.settings
-        else { return }
-        ssh = SshSettings(
-            host: ssh.host, awayHost: ssh.awayHost, port: ssh.port, user: ssh.user, signIn: ssh.signIn,
-            publicKey: ssh.publicKey, hostKey: ssh.hostKey, folder: ssh.folder, mosh: true)
-        let new = try await core.updateConnection(
-            id: id, draft: ConnectionDraft(name: record.name, settings: .ssh(ssh: ssh), secret: nil, accountId: nil))
-        for (location, old) in computers where old.id == id { computers[location] = new }
-        terminal.moshIsOn()
     }
 
     func show(_ terminal: TerminalModel, in pane: BrowsePane) {
@@ -145,6 +131,7 @@ final class TerminalKeeper {
     private func left() {
         guard terminals.contains(where: \.isLive) else { return }
         background.begin { [weak self] in self?.terminals.forEach { $0.appStopped() } }
+        terminals.forEach { $0.appLeft() }
     }
 
     private func cameBack() {

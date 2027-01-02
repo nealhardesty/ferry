@@ -1,23 +1,25 @@
 //! One terminal: what the app holds, and the seam to what carries it.
 //!
-//! [`TerminalSession`] knows nothing of SSH or of mosh. It is a queue of
+//! [`TerminalSession`] knows nothing of SSH, mosh or tmux. It is a queue of
 //! output with a limit, a queue of input, a size and a state. Whatever
 //! carries the terminal has the other ends of those, a [`Line`], and is one
-//! `async` function over it: plain SSH is one, mosh is to be another.
+//! `async` function over it: plain SSH is one, mosh another, tmux the third.
+//! What only tmux can do is behind [`Sessions`].
 //!
 //! **Output has a limit.** An app that does not read fills the queue; the
 //! carrier then stops taking from the connection, and the computer waits.
 //! Memory does not grow.
 
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError, Weak};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, PoisonError, Weak};
 
 use serde::Serialize;
 use tokio::sync::{Mutex, Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{ErrorKind, FerryError};
+use crate::runtime;
 
 /// The size of a terminal, in characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -46,10 +48,117 @@ pub struct TerminalSupport {
     /// files only does not.
     pub shell: bool,
     /// Whether the computer has `mosh-server`, whatever
-    /// [`SshSettings::mosh`](crate::SshSettings) is, so that an app can offer
-    /// mosh while the switch is off. Whether UDP gets through shows only
-    /// when a session is opened.
+    /// [`SshSettings::terminal`](crate::SshSettings) is. Whether UDP gets
+    /// through shows only when a session is opened.
     pub mosh: bool,
+    /// Whether it has a `tmux` that works, whatever that setting is.
+    pub tmux: bool,
+}
+
+/// Which session a terminal begins with where tmux carries it
+/// ([`Core::open_terminal`](crate::Core::open_terminal)). Without tmux every
+/// terminal is a new one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum TerminalStart {
+    /// Open Terminal: the session last used that nobody has open, or a new
+    /// one.
+    #[default]
+    GoOn,
+    /// Open Terminal Here: the one Ferry made for this folder, unless
+    /// somebody has it open, or a new one.
+    InFolder,
+    /// New Terminal: a new one.
+    New,
+    /// The one a terminal had ([`TerminalTmux::key`]), whoever has it open.
+    /// Is it gone, a new one, and [`TerminalDetails::notice`] says so.
+    Session {
+        /// Its key.
+        key: String,
+    },
+}
+
+/// What carries a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum TerminalWay {
+    /// SSH alone: what runs in it ends with the connection.
+    Ssh,
+    /// mosh: it lives through sleep and another network.
+    Mosh,
+    /// tmux, over SSH: what runs in it goes on without a connection, and a
+    /// terminal comes back to it.
+    Tmux,
+}
+
+/// A tmux session on the computer.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalTmuxSession {
+    /// Which one, for as long as it lives, whatever it is called.
+    pub key: String,
+    /// Its name, as `tmux ls` has it.
+    pub name: String,
+    /// How many windows it has.
+    pub windows: u32,
+    /// When somebody last opened it or typed in it, in Unix milliseconds by
+    /// the computer's clock. What its programs print does not count.
+    pub used_ms: i64,
+    /// Whether Ferry made it.
+    pub made_by_ferry: bool,
+    /// Whether another terminal has it open: on another computer, or in
+    /// another pane.
+    pub open_elsewhere: bool,
+    /// Whether it is the one this terminal shows.
+    pub shown_here: bool,
+}
+
+/// The session a terminal shows.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalTmux {
+    /// Which one: for [`TerminalStart::Session`].
+    pub key: String,
+    /// Its name.
+    pub name: String,
+    /// Whether another terminal had it open when this one came to it.
+    pub open_elsewhere: bool,
+    /// Whether its windows have the size of this terminal. If not, they keep
+    /// the size they have elsewhere, and this one shows the part around the
+    /// cursor.
+    pub fits: bool,
+    /// Whether [`TerminalSession::fit`] can change that: tmux 3.2 and later.
+    /// Before, a session open in two places is as small as the smaller
+    /// (to 3.0) or as the one last typed in (3.1).
+    pub can_fit: bool,
+}
+
+/// What is known of how a terminal is carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalDetails {
+    /// What carries it. `None` until that is known.
+    pub way: Option<TerminalWay>,
+    /// Why the ways that were to be tried first do not carry it: codes with
+    /// words of their own ([`error_words`](crate::error_words)), to be said
+    /// once and quietly. Nothing is wrong: the terminal works.
+    pub not_used: Vec<String>,
+    /// The session, over tmux.
+    pub session: Option<TerminalTmux>,
+    /// Something to be said once, a code like those above:
+    /// `terminal.tmux.was-gone`, `terminal.tmux.folder-gone`,
+    /// `terminal.typed-lost`.
+    pub notice: Option<String>,
+    /// The terminal has ended and its session has not: it was left, and can
+    /// be gone back to.
+    pub left_running: bool,
+}
+
+/// What a terminal can do with sessions. Only tmux has them.
+#[async_trait::async_trait]
+pub(crate) trait Sessions: Send + Sync {
+    async fn list(&self) -> Result<Vec<TerminalTmuxSession>, FerryError>;
+    async fn switch_to(&self, key: &str) -> Result<(), FerryError>;
+    async fn make(&self) -> Result<(), FerryError>;
+    async fn end(&self, key: &str) -> Result<(), FerryError>;
+    async fn fit(&self, fit: bool) -> Result<(), FerryError>;
+    /// Asks which session is shown now, while there is a connection.
+    async fn look(&self);
 }
 
 /// Where a terminal is.
@@ -64,6 +173,15 @@ pub enum TerminalState {
     Waiting {
         /// When the computer was last heard, in Unix milliseconds.
         since_ms: i64,
+    },
+    /// The connection was lost, and what runs there goes on (tmux only):
+    /// Ferry connects again by itself and is then in the same session.
+    Reconnecting {
+        /// When the connection was lost, in Unix milliseconds.
+        since_ms: i64,
+        /// Whether it still tries by itself. After a minute it stops, and
+        /// [`TerminalSession::network_changed`] has it try again.
+        trying: bool,
     },
     /// Over.
     Ended {
@@ -100,9 +218,13 @@ const ANSWER: usize = 4 * PIECE;
 struct Pane {
     state: watch::Sender<TerminalState>,
     size: watch::Sender<TerminalSize>,
-    over_mosh: AtomicBool,
-    /// Why mosh was wanted and does not carry it.
-    not_over_mosh: OnceLock<&'static str>,
+    details: watch::Sender<TerminalDetails>,
+    /// What only tmux can do, while it carries the terminal.
+    sessions: std::sync::Mutex<Option<Arc<dyn Sessions>>>,
+    /// Lines to scroll that the computer has not been asked for yet: back
+    /// when more than nothing.
+    scroll: AtomicI32,
+    scrolled: Notify,
     /// Told when the network may be another.
     moved: Arc<Notify>,
     /// Cancelled when the app ends the session or lets go of it.
@@ -160,13 +282,19 @@ impl Line {
     }
 
     /// Says what carries the session.
-    pub(crate) fn carried_by_mosh(&self, mosh: bool) {
-        self.pane.over_mosh.store(mosh, Ordering::SeqCst);
+    pub(crate) fn carried_by(&self, way: TerminalWay) {
+        self.stater().change(|details| details.way = Some(way));
     }
 
-    /// Says why mosh does not carry the session, though it was to.
-    pub(crate) fn not_over_mosh(&self, code: &'static str) {
-        let _ = self.pane.not_over_mosh.set(code);
+    /// Says why a way that was to be tried first does not carry it.
+    pub(crate) fn not_used(&self, code: &'static str) {
+        self.stater()
+            .change(|details| details.not_used.push(code.to_owned()));
+    }
+
+    /// Gives the session what only tmux can do, or takes it away.
+    pub(crate) fn with_sessions(&self, sessions: Option<Arc<dyn Sessions>>) {
+        *locked(&self.pane.sessions) = sessions;
     }
 
     /// Told each time the network may be another.
@@ -211,26 +339,80 @@ impl Stater {
     pub(crate) fn say(&self, state: TerminalState) {
         say(&self.pane, state);
     }
+
+    /// Changes what is known of how the session is carried.
+    pub(crate) fn change(&self, change: impl FnOnce(&mut TerminalDetails)) {
+        self.pane.details.send_if_modified(|now| {
+            let before = now.clone();
+            change(now);
+            *now != before
+        });
+    }
+
+    /// Waits for lines to scroll, and takes them all.
+    pub(crate) async fn scroll(&self) -> i32 {
+        loop {
+            let lines = self.pane.scroll.swap(0, Ordering::SeqCst);
+            if lines != 0 {
+                return lines;
+            }
+            self.pane.scrolled.notified().await;
+        }
+    }
+}
+
+fn locked<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The sessions that are open, for what concerns them all.
 #[derive(Debug, Default)]
-pub(crate) struct Terminals(std::sync::Mutex<Vec<Weak<TerminalSession>>>);
+pub(crate) struct Terminals {
+    open: std::sync::Mutex<Vec<Weak<TerminalSession>>>,
+    #[cfg(feature = "ssh")]
+    pub(crate) seats: super::tmux::Seats,
+    /// The computers that mosh did not get through to, and when that was
+    /// seen: a terminal does not wait for it each time.
+    #[cfg(feature = "ssh")]
+    silent: std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, std::time::Instant>>,
+}
 
 impl Terminals {
     #[cfg_attr(not(feature = "ssh"), allow(dead_code))]
     pub(crate) fn keep(&self, session: &Arc<TerminalSession>) {
-        let mut sessions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut sessions = locked(&self.open);
         sessions.retain(|session| session.strong_count() > 0);
         sessions.push(Arc::downgrade(session));
     }
 
     /// The device reported another network.
     pub(crate) fn network_changed(&self) {
-        let sessions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        for session in sessions.iter().filter_map(Weak::upgrade) {
+        #[cfg(feature = "ssh")]
+        locked(&self.silent).clear();
+        for session in locked(&self.open).iter().filter_map(Weak::upgrade) {
             session.network_changed();
         }
+    }
+
+    /// Notes whether mosh got through to this address.
+    #[cfg(feature = "ssh")]
+    pub(crate) fn mosh_answered(&self, address: std::net::IpAddr, answered: bool) {
+        let mut silent = locked(&self.silent);
+        if answered {
+            silent.remove(&address);
+        } else {
+            silent.insert(address, std::time::Instant::now());
+        }
+    }
+
+    /// Whether mosh did not get through to this address within the last
+    /// hour, on the network there is.
+    #[cfg(feature = "ssh")]
+    pub(crate) fn mosh_is_silent(&self, address: std::net::IpAddr) -> bool {
+        const HOLDS: std::time::Duration = std::time::Duration::from_secs(3_600);
+        locked(&self.silent)
+            .get(&address)
+            .is_some_and(|when| when.elapsed() < HOLDS)
     }
 }
 
@@ -264,8 +446,10 @@ pub(crate) fn pair(size: TerminalSize, parent: &CancellationToken) -> (Arc<Termi
     let pane = Arc::new(Pane {
         state: watch::Sender::new(TerminalState::Connecting),
         size,
-        over_mosh: AtomicBool::new(false),
-        not_over_mosh: OnceLock::new(),
+        details: watch::Sender::default(),
+        sessions: std::sync::Mutex::default(),
+        scroll: AtomicI32::new(0),
+        scrolled: Notify::new(),
         moved: Arc::default(),
         done: parent.child_token(),
     });
@@ -323,6 +507,11 @@ impl TerminalSession {
         if self.pane.done.is_cancelled() || self.pane.state.borrow().is_ended() {
             return Err(ended());
         }
+        // Lines that still wait to be scrolled would be scrolled after this
+        // and hide what it does. All text comes through here: keys, pasted
+        // text, dictation. A new size drops nothing: who looks back then
+        // goes on looking back.
+        self.pane.scroll.store(0, Ordering::SeqCst);
         self.input.send(bytes).await.map_err(|_| ended())
     }
 
@@ -337,7 +526,8 @@ impl TerminalSession {
     }
 
     /// Ends the session: the shell on the computer is hung up on, as when a
-    /// terminal window is closed. Safe to call again.
+    /// terminal window is closed. Over tmux what runs there goes on
+    /// ([`end_session`](Self::end_session) ends it). Safe to call again.
     pub fn end(&self) {
         self.pane.done.cancel();
     }
@@ -362,20 +552,118 @@ impl TerminalSession {
         }
     }
 
-    /// Whether mosh carries the session. Known once it is open.
+    /// How the session is carried, as far as it is known now.
     #[must_use]
-    pub fn over_mosh(&self) -> bool {
-        self.pane.over_mosh.load(Ordering::SeqCst)
+    pub fn details(&self) -> TerminalDetails {
+        self.pane.details.borrow().clone()
     }
 
-    /// Why SSH carries the session although the connection is set to use
-    /// mosh: a code with words of its own
-    /// ([`error_words`](crate::error_words)), to be said once and quietly.
-    /// Nothing is wrong: the terminal works. `None` when mosh carries it, or
-    /// was not wanted. Known once it is open.
-    #[must_use]
-    pub fn not_over_mosh(&self) -> Option<String> {
-        self.pane.not_over_mosh.get().map(|&code| code.to_owned())
+    /// Waits until that is another than `known`, and returns it.
+    pub async fn next_details(&self, known: TerminalDetails) -> TerminalDetails {
+        let mut details = self.pane.details.subscribe();
+        match details.wait_for(|details| *details != known).await {
+            Ok(details) => details.clone(),
+            // The sender lives as long as this object: not reached.
+            Err(_) => self.details(),
+        }
+    }
+
+    /// The notice was read: it is not said again.
+    pub fn notice_was_read(&self) {
+        self.stater().change(|details| details.notice = None);
+    }
+
+    /// The tmux sessions on the computer, the one last used first.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported`, code `terminal.tmux.not-used`, when tmux does not carry
+    /// this terminal; otherwise as using the connection fails. So do the
+    /// four below.
+    pub async fn tmux_sessions(&self) -> Result<Vec<TerminalTmuxSession>, FerryError> {
+        let sessions = self.sessions()?;
+        runtime::run(async move { sessions.list().await }).await
+    }
+
+    /// Shows another session here. The one before goes on without this
+    /// terminal. One that another computer has open stays there, and keeps
+    /// its size where tmux can do that ([`TerminalTmux::fits`]).
+    ///
+    /// # Errors
+    ///
+    /// Also `NotFound`, code `terminal.tmux.gone`, when it has ended.
+    pub async fn switch_to(&self, key: String) -> Result<(), FerryError> {
+        let sessions = self.sessions()?;
+        runtime::run(async move { sessions.switch_to(&key).await }).await
+    }
+
+    /// Makes a new session in the folder the terminal was opened in, and
+    /// shows it here. The one before goes on.
+    ///
+    /// # Errors
+    ///
+    /// As [`tmux_sessions`](Self::tmux_sessions).
+    pub async fn new_session(&self) -> Result<(), FerryError> {
+        let sessions = self.sessions()?;
+        runtime::run(async move { sessions.make().await }).await
+    }
+
+    /// Ends a session **and every program in it**: ask first. When it is the
+    /// one shown here, this terminal ends as well. One that is gone is no
+    /// error.
+    ///
+    /// # Errors
+    ///
+    /// As [`tmux_sessions`](Self::tmux_sessions).
+    pub async fn end_session(&self, key: String) -> Result<(), FerryError> {
+        let sessions = self.sessions()?;
+        runtime::run(async move { sessions.end(&key).await }).await
+    }
+
+    /// Gives the session's windows the size of this terminal, or leaves them
+    /// the one they have elsewhere. Does nothing without
+    /// [`TerminalTmux::can_fit`].
+    ///
+    /// # Errors
+    ///
+    /// As [`tmux_sessions`](Self::tmux_sessions).
+    pub async fn fit(&self, fit: bool) -> Result<(), FerryError> {
+        let sessions = self.sessions()?;
+        runtime::run(async move { sessions.fit(fit).await }).await
+    }
+
+    /// Scrolls in the session: back by so many lines when they are more than
+    /// nothing, towards the end when less. In a program that fills the
+    /// screen it is the arrow keys. What is typed next goes to the end
+    /// first. For a finger on the terminal; does nothing without tmux.
+    ///
+    /// Not needed, and not to be used, while a program there asks for the
+    /// mouse: it then wants the wheel itself.
+    pub fn scroll(&self, lines: i32) {
+        if self.pane.details.borrow().session.is_none() {
+            return;
+        }
+        let limit = 5_000;
+        let _ = self
+            .pane
+            .scroll
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |now| {
+                Some(now.saturating_add(lines).clamp(-limit, limit))
+            });
+        self.pane.scrolled.notify_one();
+    }
+
+    /// The app goes to the back, and the system may end its connections at
+    /// any moment: notes which session is shown, which a person can have
+    /// changed in tmux itself. Does nothing without tmux.
+    pub async fn app_left(&self) {
+        if let Ok(sessions) = self.sessions() {
+            let _ = runtime::run(async move {
+                sessions.look().await;
+                Ok(())
+            })
+            .await;
+        }
     }
 
     /// Waits for a text that a program on the computer wants on the
@@ -383,7 +671,7 @@ impl TerminalSession {
     /// person, to do it or to ignore it is for the app to decide; nobody has
     /// to call this.
     ///
-    /// Over mosh only. Over SSH such a wish is among the bytes of
+    /// Over mosh only. Over SSH and tmux such a wish is among the bytes of
     /// [`next_output`](Self::next_output) (`OSC 52`), and the app's terminal
     /// view must not act on it by itself either.
     pub async fn next_clipboard(&self) -> Option<String> {
@@ -393,9 +681,25 @@ impl TerminalSession {
     /// The app came back to the front: the computer is spoken to at once, on
     /// whatever network there is now. A change of network that is reported
     /// with [`Core::report_environment`](crate::Core::report_environment)
-    /// does this by itself. Does nothing over SSH.
+    /// does this by itself. Over tmux a line that is dead is found out
+    /// within seconds, and made again. Does nothing over SSH alone.
     pub fn network_changed(&self) {
         self.pane.moved.notify_one();
+    }
+}
+
+impl TerminalSession {
+    fn stater(&self) -> Stater {
+        Stater {
+            pane: Arc::clone(&self.pane),
+        }
+    }
+
+    fn sessions(&self) -> Result<Arc<dyn Sessions>, FerryError> {
+        locked(&self.pane.sessions).clone().ok_or_else(|| {
+            FerryError::new(ErrorKind::Unsupported, "terminal.tmux.not-used")
+                .with_message("tmux does not carry this terminal")
+        })
     }
 }
 

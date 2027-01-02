@@ -6,11 +6,15 @@ import Foundation
 enum FerryLink {
     static let scheme = "ferry"
 
-    /// A file opened in Ferry from another app (SPEC §19.2: the one
-    /// document type Ferry declares is a property list). It is read for a
-    /// Google client ID and for nothing else, and is neither copied nor
-    /// kept.
+    /// A file opened in Ferry from another app (SPEC §19.2: Ferry declares
+    /// a property list, and a file protected with age). A property list is
+    /// read for a Google client ID and for nothing else, and is neither
+    /// copied nor kept. A backup is copied to the temporary files, and
+    /// shown before anything is done with it.
     static func fileDestination(for url: URL) -> AppDestination? {
+        if BackupFolder.looksLikeBackup(url.lastPathComponent) {
+            return (try? BackupFolder.fetch(url)).map { .restore($0) }
+        }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), let found = GoogleClientID(file: data)

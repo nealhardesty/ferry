@@ -60,7 +60,7 @@ enum ShareInboxFiler {
         var filed = 0
         for parcel in parcels {
             guard let destination = parcel.manifest.destination,
-                locations.contains(where: { $0.id == destination.locationId && $0.kind != .vault })
+                locations.contains(where: { destination.isStill(in: $0) && $0.kind != .vault })
             else { continue }
             let files = parcel.files
             guard !files.isEmpty else { continue }

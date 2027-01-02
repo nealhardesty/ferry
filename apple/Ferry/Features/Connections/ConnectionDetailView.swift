@@ -17,6 +17,8 @@ struct ConnectionDetailView: View {
     @State private var edits = false
     /// The form opens with One Share chosen.
     @State private var editsToOneShare = false
+    /// Why a computer over SSH gives no files, or not as before.
+    @State private var filesError: FerryError?
 
     private var record: ConnectionRecord? { setup.connection(connectionId) }
     private var locations: [LocationRecord] { setup.locations.filter { $0.connectionId == connectionId } }
@@ -33,6 +35,7 @@ struct ConnectionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .removeInToolbar(.connection(connectionId), title: "Remove Connection…") { dismiss() }
         .problemAlert($problem)
+        .task(id: connectionId) { await lookForFiles() }
     }
 
     private func content(_ record: ConnectionRecord) -> some View {
@@ -106,7 +109,12 @@ struct ConnectionDetailView: View {
                         Text(drive.rootFolderId == nil ? "My Drive" : "A folder in the Drive")
                     }
                 case .ssh(let ssh):
-                    SSHDetailRows(ssh: ssh, hasSecret: record.hasSecret)
+                    SSHDetailRows(
+                        connectionId: connectionId, ssh: ssh, hasSecret: record.hasSecret, filesError: filesError
+                    ) {
+                        filesError = nil
+                        report = nil
+                    }
                 }
                 if record.kind != .googleDrive, record.kind != .ssh {
                     LabeledContent(record.kind == .s3 ? "Secret key" : "Password") {
@@ -220,12 +228,31 @@ struct ConnectionDetailView: View {
         }
     }
 
+    /// Asks a computer over SSH for the way to its files. Whatever else
+    /// fails is the connection's state, and Test's to say.
+    private func lookForFiles() async {
+        guard let record, record.kind == .ssh, record.state != .needsSignIn else { return }
+        do {
+            _ = try await setup.core.sshFiles(connectionId: connectionId)
+            filesError = nil
+            await setup.refresh()
+        } catch {
+            keep(FerryError.from(error))
+        }
+    }
+
+    private func keep(_ failure: FerryError?) {
+        let code = failure?.code
+        filesError = code == SshCode.noFiles || SshCode.isOtherWay(code) ? failure : nil
+    }
+
     private func test() async {
         isTesting = true
         defer { isTesting = false }
         do {
             let run = try await setup.core.testConnection(id: connectionId)
             report = try await run.wait()
+            keep(report?.failure)
             await setup.refresh()
         } catch {
             problem = Problem(FerryError.from(error))
@@ -243,8 +270,12 @@ struct ConnectionDetailView: View {
 
 /// The settings of a computer over SSH, in the detail's list.
 private struct SSHDetailRows: View {
+    let connectionId: Int64
     let ssh: SshSettings
     let hasSecret: Bool
+    let filesError: FerryError?
+    /// The other way to the files was taken.
+    let otherWayTaken: @MainActor () -> Void
 
     var body: some View {
         LabeledContent(ssh.awayHost == nil ? "Address" : "Home address") { Text(verbatim: ssh.host) }
@@ -262,7 +293,22 @@ private struct SSHDetailRows: View {
             case let folder: Text(verbatim: folder)
             }
         }
-        LabeledContent("Terminal") { Text(ssh.mosh ? "Over mosh where the computer has it" : "Over SSH") }
+        if let filesError {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Files")
+                Text(filesError.headline).font(.subheadline)
+                Text(filesError.advice).font(.footnote).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("connection.detail.files")
+            if SshCode.isOtherWay(filesError.code) {
+                OtherWayButton(connectionId: connectionId, done: otherWayTaken)
+            }
+        } else if let files = ssh.files {
+            LabeledContent("Files") { Text(files.name) }
+                .accessibilityIdentifier("connection.detail.files")
+        }
+        LabeledContent("Terminal") { Text(ssh.terminal.name) }
         if let line = ssh.hostKey, let shown = HostKeyShown(line: line) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Fingerprint")

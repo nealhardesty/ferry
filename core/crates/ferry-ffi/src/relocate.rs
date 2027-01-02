@@ -212,6 +212,40 @@ mod tests {
         assert_eq!(moved("/a/x", "", "/b"), None);
     }
 
+    /// Until 0.13.0 a working copy lay in the caches, which the system may
+    /// clear (SPEC §9.3).
+    #[test]
+    fn working_copies_leave_the_caches_at_the_first_start() {
+        let dir = tempfile::tempdir().unwrap();
+        runtime::block_on(async {
+            let core = start(dir.path()).await;
+            let folder = dir.path().join("Documents");
+            let id = core
+                .add_location(device_draft("Files", &folder, true))
+                .await?
+                .id;
+            core.stop().await;
+            let old = dir.path().join("Library/Caches/ops/working/0a");
+            std::fs::create_dir_all(&old).unwrap();
+            std::fs::write(old.join("a.txt"), "my own words").unwrap();
+            let about = format!(
+                r#"{{"location":{id},"path":"a.txt","name":"a.txt","opened_at":0,"local_size":1,"local_modified":1}}"#
+            );
+            std::fs::write(old.join(".ferry-copy.json"), about).unwrap();
+
+            let core = start(dir.path()).await;
+            let copies = core.working_copies().await;
+            assert_eq!(copies.len(), 1);
+            assert!(copies[0].edited);
+            let lasting = dir.path().join("Library/Application Support/Working/0a");
+            assert_eq!(Path::new(&copies[0].local_path), lasting.join("a.txt"));
+            assert!(!old.exists());
+            core.stop().await;
+            Ok(())
+        })
+        .unwrap();
+    }
+
     #[test]
     fn locations_in_the_apps_folders_follow_the_container_when_it_moves() {
         let dir = tempfile::tempdir().unwrap();

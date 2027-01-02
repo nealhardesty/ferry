@@ -27,6 +27,9 @@ final class TerminalModel: Identifiable {
         case open
         /// Over mosh: nothing heard since then, and the session goes on.
         case waiting(since: Date)
+        /// Over tmux: the connection was lost, and Ferry makes a new one.
+        /// What runs on the computer goes on.
+        case reconnecting(since: Date, trying: Bool)
         case ended(Ending)
     }
 
@@ -38,6 +41,8 @@ final class TerminalModel: Identifiable {
         var whileAway = false
         /// The person closed it, or gave up connecting.
         var byPerson = false
+        /// The tmux session goes on without this terminal.
+        var leftRunning = false
     }
 
     /// What a program or a tap asks, one at a time.
@@ -59,12 +64,10 @@ final class TerminalModel: Identifiable {
 
     /// Said once, in a quiet line over the terminal, and taken away by a tap.
     enum Note: Equatable {
-        /// mosh was wanted, and why SSH carries it instead: a code.
-        case overSSH(String)
-        /// The computer has mosh, and the connection does not ask for it.
-        case offersMosh
-        /// It was asked for just now: from the next terminal on.
-        case moshNext
+        /// Why mosh or tmux does not carry it: codes.
+        case without([String])
+        /// What the core has to say: a code.
+        case said(String)
     }
 
     nonisolated let id = UUID()
@@ -74,13 +77,20 @@ final class TerminalModel: Identifiable {
     private(set) var title: String
     var question: Question?
     private(set) var note: Note?
+    /// What carries it, and which session it shows.
+    private(set) var details = TerminalDetails(
+        way: nil, notUsed: [], session: nil, notice: nil, leftRunning: false)
+    /// A call about a tmux session failed.
+    var problem: Problem?
     var control = ControlKey.off {
         didSet { if control != oldValue { surface.controlModifier = control != .off } }
     }
 
     @ObservationIgnored private let core: any CoreClient
-    @ObservationIgnored private let prefersMosh: Bool
-    /// Where it is kept that mosh was offered for a connection once.
+    /// Which session the next connection begins with.
+    @ObservationIgnored private var start: TerminalStart
+    @ObservationIgnored private let chosen: SshTerminal
+    /// Where it is kept what was said once for a connection.
     @ObservationIgnored private let store: UserDefaults
     @ObservationIgnored private(set) lazy var surface = makeSurface()
     @ObservationIgnored private let size: TerminalTextSize
@@ -98,12 +108,13 @@ final class TerminalModel: Identifiable {
     @ObservationIgnored private let speaker = TerminalSpeaker()
 
     init(
-        core: any CoreClient, place: TerminalPlace, prefersMosh: Bool = false, size: TerminalTextSize = .shared,
-        store: UserDefaults = .standard
+        core: any CoreClient, place: TerminalPlace, start: TerminalStart = .goOn, chosen: SshTerminal = .automatic,
+        size: TerminalTextSize = .shared, store: UserDefaults = .standard
     ) {
         self.core = core
         self.place = place
-        self.prefersMosh = prefersMosh
+        self.start = start
+        self.chosen = chosen
         self.size = size
         self.store = store
         title = place.name
@@ -113,6 +124,7 @@ final class TerminalModel: Identifiable {
         let surface = TerminalSurface(fontSize: size.points)
         surface.terminalDelegate = self
         surface.wantsPaste = { [weak self] in self?.paste($0) }
+        surface.scrolls = { [weak self] in self?.session?.scroll(lines: Int32(clamping: $0)) }
         surface.pinched = { [weak self] scale, ended in self?.size.pinch(scale, ended: ended) }
         // The view takes Control back after one key. Locked, it is given again.
         resetObserver = NotificationCenter.default.addObserver(
@@ -126,8 +138,18 @@ final class TerminalModel: Identifiable {
     var isLive: Bool { if case .ended = phase { false } else { true } }
     var isOpen: Bool {
         switch phase {
-        case .open, .waiting: true
+        case .open, .waiting, .reconnecting: true
         case .connecting, .ended: false
+        }
+    }
+
+    /// What carries it, for the line under the title.
+    var carrier: String? {
+        switch details.way {
+        case nil: nil
+        case .ssh: "SSH"
+        case .mosh: "mosh"
+        case .tmux: details.session.map { "tmux · \(TerminalTitle.clean($0.name) ?? $0.name)" } ?? "tmux"
         }
     }
 
@@ -159,8 +181,12 @@ final class TerminalModel: Identifiable {
         surface.feed(text: used < rows ? "\u{1b}[\(used + 1);1H" : "\u{1b}[\(rows);1H\r\n")
         // mosh begins with an empty screen: what stands here goes up, where
         // it can be scrolled back to.
-        if prefersMosh { surface.feed(text: "\u{1b}[\(rows);1H" + String(repeating: "\r\n", count: used)) }
+        if details.way == .mosh { surface.feed(text: "\u{1b}[\(rows);1H" + String(repeating: "\r\n", count: used)) }
         title = place.name
+        // Back to the session it had. One that has ended is not looked for.
+        if case .ended(let ending) = phase, let session = details.session {
+            start = ending.leftRunning || ending.error != nil || ending.byPerson ? .session(key: session.key) : .new
+        }
         connect()
     }
 
@@ -171,15 +197,16 @@ final class TerminalModel: Identifiable {
         phase = .connecting
         note = nil
         wasAway = false
+        details = TerminalDetails(way: nil, notUsed: [], session: nil, notice: nil, leftRunning: false)
         surface.takesKeyboard = true
         surface.allowMouseReporting = true
         let (stream, keys) = AsyncStream.makeStream(of: Data.self)
         self.keys = keys
         work = [
-            Task { [weak self, core, place] in
+            Task { [weak self, core, place, start] in
                 do {
                     let session = try await core.openTerminal(
-                        connectionId: place.connectionId, folder: place.folder, size: screen)
+                        connectionId: place.connectionId, folder: place.folder, start: start, size: screen)
                     guard let self, self.attempt == attempt, self.isLive else { return session.end() }
                     self.run(session, keys: stream, attempt)
                 } catch {
@@ -221,6 +248,15 @@ final class TerminalModel: Identifiable {
             })
         work.append(
             Task { [weak self] in
+                var known = session.details()
+                while !Task.isCancelled {
+                    guard let self, self.attempt == attempt, self.isLive else { return }
+                    self.learn(known)
+                    known = await session.nextDetails(known: known)
+                }
+            })
+        work.append(
+            Task { [weak self] in
                 var known = session.state()
                 while true {
                     // Everything it still had to say is on the screen first.
@@ -239,32 +275,40 @@ final class TerminalModel: Identifiable {
         case .open:
             let begins = phase == .connecting
             phase = .open
-            if begins, let why = session?.notOverMosh() {
-                note = .overSSH(why)
-            } else if begins, !prefersMosh {
-                offerMosh(attempt)
-            }
+            if let details = session?.details() { learn(details) }
+            if begins { sayWhatIsMissing() }
         case .waiting(let sinceMs): phase = .waiting(since: Date(timeIntervalSince1970: Double(sinceMs) / 1000))
-        case .ended(let status, let error): ended(Ending(status: status, error: error), attempt)
+        case .reconnecting(let sinceMs, let trying):
+            phase = .reconnecting(since: Date(timeIntervalSince1970: Double(sinceMs) / 1000), trying: trying)
+        case .ended(let status, let error):
+            if let details = session?.details() { learn(details) }
+            ended(Ending(status: status, error: error, leftRunning: details.leftRunning), attempt)
         }
     }
 
-    /// Asks whether the computer has mosh, and offers it: once for each
-    /// connection, whatever the answer.
-    private func offerMosh(_ attempt: Int) {
-        let key = "FerryMoshOffered.\(place.connectionId)"
-        guard !store.bool(forKey: key) else { return }
-        Task { [weak self, core, place, store] in
-            guard let support = try? await core.terminalSupport(connectionId: place.connectionId), support.mosh,
-                let self, self.attempt == attempt, self.isOpen, self.note == nil
-            else { return }
-            store.set(true, forKey: key)
-            self.note = .offersMosh
+    private func learn(_ new: TerminalDetails) {
+        guard new != details else { return }
+        details = new
+        surface.scrollsAtComputer = new.session != nil
+        // A program may set the title; until one does it is the location's.
+        if let notice = new.notice {
+            note = .said(notice)
+            session?.noticeWasRead()
         }
     }
 
-    /// The offer was taken: the connection asks for mosh from now on.
-    func moshIsOn() { note = .moshNext }
+    /// Why mosh or tmux does not carry it. Where the person chose one it is
+    /// said each time; otherwise once for a connection, until the reason is
+    /// another.
+    private func sayWhatIsMissing() {
+        let codes = details.notUsed
+        let key = "FerryTerminalWithout.\(place.connectionId)"
+        let known = store.string(forKey: key)
+        let now = codes.joined(separator: " ")
+        store.set(now, forKey: key)
+        guard !codes.isEmpty, note == nil, chosen != .automatic || known != now else { return }
+        note = .without(codes)
+    }
 
     private func ended(_ ending: Ending, _ attempt: Int) {
         guard self.attempt == attempt, isLive else { return }
@@ -306,6 +350,13 @@ final class TerminalModel: Identifiable {
     /// iOS is about to stop the app, and with it an SSH connection.
     func appStopped() { if isLive { wasAway = true } }
 
+    /// The app was left: while there is a connection, the core asks which
+    /// session is shown, to come back to that one.
+    func appLeft() {
+        guard isLive, details.session != nil, let session else { return }
+        Task { await session.appLeft() }
+    }
+
     /// The app is in front again and the session has lived through it.
     func appIsBack() {
         guard isLive else { return }
@@ -322,6 +373,37 @@ final class TerminalModel: Identifiable {
     }
 
     func dismissNote() { note = nil }
+
+    // MARK: Sessions, where tmux carries it
+
+    /// Connect Now, after Ferry stopped trying by itself.
+    func connectNow() { session?.networkChanged() }
+
+    func sessions() async throws -> [TerminalTmuxSession] { try await session?.tmuxSessions() ?? [] }
+
+    func switchTo(_ key: String) { change("Could not switch the session") { try await $0.switchTo(key: key) } }
+    func newSession() { change("Could not start a session") { try await $0.newSession() } }
+    func fit(_ fit: Bool) { change("Could not change the size") { try await $0.fit(fit: fit) } }
+
+    func endSession(_ key: String) async throws { try await session?.endSession(key: key) }
+
+    /// Ends the session that is shown, and with it this terminal.
+    func endShownSession() {
+        guard let key = details.session?.key else { return }
+        change("Could not end the session") { try await $0.endSession(key: key) }
+    }
+
+    private func change(
+        _ failed: LocalizedStringResource,
+        _ work: @escaping @Sendable (any TerminalSessionProtocol) async throws -> Void
+    ) {
+        guard let session else { return }
+        Task { [weak self, place] in
+            do { try await work(session) } catch {
+                self?.problem = Problem(FerryError.from(error), title: failed, in: place.locationId)
+            }
+        }
+    }
 
     // MARK: Typing
 

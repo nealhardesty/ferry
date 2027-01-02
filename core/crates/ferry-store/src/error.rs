@@ -165,6 +165,9 @@ pub enum Reason {
     /// device reports that Tailscale is not connected (SPEC §8.8). Said
     /// at once, without trying: the answer would be a timeout.
     TailscaleOff,
+    /// `Unreachable`: a device folder that came from a backup and has to
+    /// be picked on this device first (SPEC §13).
+    FolderNotPicked,
     /// `Unsupported`: the top of a connection to all of a server's shares
     /// holds shares and nothing else (SPEC §8.11). A share cannot be made,
     /// renamed or deleted there, and a file cannot be put there: folders
@@ -189,6 +192,13 @@ pub enum Reason {
     NoShell,
     /// `Unsupported`: the computer gives this account no files.
     NoFiles,
+    /// `Unsupported`: the computer no longer gives its files in the way the
+    /// connection knows, and another way may show other folders (SPEC
+    /// §8.12). Nothing is read or changed until a person accepts it.
+    FilesAnotherWay,
+    /// `Unreachable`: the computer's file server is offered and did not
+    /// start. Another way is not taken by itself.
+    FilesFailed,
     /// `Unsupported`: no way of encrypting that both sides know.
     NoCommonEncryption,
 }
@@ -217,6 +227,7 @@ impl Reason {
             Self::DiskError => "disk_error",
             Self::UntrustedCertificate => "untrusted_certificate",
             Self::TailscaleOff => "tailscale_off",
+            Self::FolderNotPicked => "folder_not_picked",
             Self::ShareLevel => "share_level",
             Self::SharesNotListed => "shares_not_listed",
             Self::HostKeyUnknown => "host_key_unknown",
@@ -225,6 +236,8 @@ impl Reason {
             Self::SignInMore => "sign_in_more",
             Self::NoShell => "no_shell",
             Self::NoFiles => "no_files",
+            Self::FilesAnotherWay => "files_another_way",
+            Self::FilesFailed => "files_failed",
             Self::NoCommonEncryption => "no_common_encryption",
         }
     }
@@ -783,6 +796,7 @@ mod tests {
             Reason::UntrustedCertificate,
             Reason::Damaged,
             Reason::TailscaleOff,
+            Reason::FolderNotPicked,
             Reason::Name(NameViolation::ForbiddenCharacter),
             Reason::Name(NameViolation::ControlCharacter),
             Reason::Name(NameViolation::TrailingDot),

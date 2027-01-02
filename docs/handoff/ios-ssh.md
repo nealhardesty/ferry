@@ -7,18 +7,21 @@ Begun 2027-01-01 on branch `ssh-ios`. What the screens do: SPEC §16.2. The desi
 | What | Where (`apple/Ferry/`) |
 |---|---|
 | The core's calls, for the screens; the error codes | `Core/TerminalCore.swift`, `LiveCore+Terminal.swift` |
-| The stand-in: two computers and a shell that is none | `Core/PreviewTerminal.swift`, scenario `ssh` in `PreviewSetup.swift` |
+| Files in another way than before: the button and what it does | `Shared/Setup/OtherWay.swift` |
+| The stand-in: four computers (one over tmux, one whose files come in another way now) and a shell that is none | `Core/PreviewTerminal.swift`, scenario `ssh` in `PreviewSetup.swift` |
 | An address taken apart; a fingerprint from a key line; the line that adds a key | `Features/Connections/SSHAddress.swift` |
 | The form, and the sheet with the fingerprint | `SSHForm.swift`, `SSHFormSections.swift`, beside it |
 | The view that draws, over SwiftTerm | `Features/Terminal/TerminalSurface.swift` |
 | One terminal: session, pasting, links, clipboard, endings | `TerminalModel.swift` |
 | The terminals of a window, and the time iOS gives after Ferry is left | `TerminalKeeper.swift` |
+| The title that says what carries it; the sessions of tmux | `TerminalSessions.swift` |
 | The screen and its menu; the row of keys | `TerminalScreen.swift`, `TerminalKeyRow.swift` |
 
 ## To run it
 
 - `make ios-run`, with the launch arguments `-FerryPreviewCore YES -FerryPreviewScenario ssh -FerryWelcome skip` for the
-  stand-in. Its shell knows `help echo ls size title link copy brackets flood quiet drop exit`.
+  stand-in. Its shell knows `help echo ls size title link copy brackets flood quiet drop away detach exit`. The
+  computer "Studio" has tmux.
 - `make ios-test ONLY=FerryTests/SSHAddressTests,FerryTests/SSHFormTests,FerryTests/TerminalTests`, and
   `ONLY=FerryUITests/TerminalFlowTests`.
 - Against OpenSSH and `mosh-server` in the containers (`make stores-up`): `ONLY=FerryTests/SSHLiveTests`, and
@@ -43,7 +46,7 @@ Begun 2027-01-01 on branch `ssh-ios`. What the screens do: SPEC §16.2. The desi
 - An example address in a `Text` with a literal becomes a mail link (Markdown). Interpolated, it stays text.
 - A folder under a terminal says `hidesBar = false` after the terminal has said `true`. So the bar asks the way (`BrowsePane.isWithoutBar`).
 - The terminal kept the keyboard after the other pane was chosen, and typing went to a screen out of sight. It gives it up now.
-- `CSI ?1049l` and `CSI r` move the cursor; Connect Again therefore puts it below the last line itself. mosh clears the screen when it begins, so
+- `CSI ?1049l` and `CSI r` move the cursor; Connect Again therefore puts it below the last line itself (over tmux the core puts the terminal back into its first state). mosh clears the screen when it begins, so
   what stood there is moved up into the history first.
 - A terminal throws away what is typed right behind a Control-C. Tests have to wait.
 - The name given to `ErrorState` covered the names of the buttons in it. It is a container now (`children: .contain`).

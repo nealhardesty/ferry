@@ -6,7 +6,7 @@ use ferry_config::Kind;
 use ferry_ffi::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
     ConnectionState, DriveSettings, ErrorKind, S3Settings, SmbSettings, SmbSignIn, SshSettings,
-    SshSignIn, WebDavSettings, ssh_fingerprint, ssh_host_key, ssh_read_key,
+    SshSignIn, SshTerminal, WebDavSettings, ssh_fingerprint, ssh_host_key, ssh_read_key,
 };
 
 use crate::app::{App, ENV_CONNECTION_SECRET};
@@ -51,6 +51,11 @@ const ADD: &[Flag] = &[
         "folder",
         "FOLDER",
         "ssh: where paths begin; the home folder without it, / for all",
+    ),
+    Flag::value(
+        "terminal",
+        "WAY",
+        "ssh: what carries a terminal in the apps: automatic, mosh, tmux or plain",
     ),
     Flag::value("bucket", "BUCKET", "s3: the bucket"),
     Flag::value(
@@ -330,7 +335,18 @@ fn settings_from(args: &Args) -> Result<(ConnectionSettings, bool), Failure> {
                 public_key: None,
                 host_key: None,
                 folder: text("folder"),
-                mosh: false,
+                terminal: match args.value("terminal") {
+                    None | Some("automatic") => SshTerminal::Automatic,
+                    Some("mosh") => SshTerminal::Mosh,
+                    Some("tmux") => SshTerminal::Tmux,
+                    Some("plain") => SshTerminal::Plain,
+                    Some(other) => {
+                        return Err(Failure::usage(format!(
+                            "--terminal {other}: automatic, mosh, tmux or plain"
+                        )));
+                    }
+                },
+                files: None,
             };
             // The key it signs in with is read from its file.
             let needs = ssh.sign_in == SshSignIn::Password;

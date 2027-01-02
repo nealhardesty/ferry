@@ -14,6 +14,19 @@ final class TerminalSurface: TerminalView {
     var wantsPaste: ((String) -> Void)?
     /// Two fingers moved apart or together, as a factor.
     var pinched: ((CGFloat, Bool) -> Void)?
+    /// Lines a finger scrolled: back when more than nothing.
+    var scrolls: ((Int) -> Void)?
+    /// The lines above the screen are kept by tmux on the computer, so a
+    /// finger scrolls there. The library would send the arrow keys instead.
+    var scrollsAtComputer = false {
+        didSet {
+            guard scrollsAtComputer != oldValue else { return }
+            feed(text: scrollsAtComputer ? "\u{1b}[?1007l" : "\u{1b}[?1007h")
+            glide?.cancel()
+        }
+    }
+    private var scrolled: CGFloat = 0
+    private var glide: Task<Void, Never>?
     /// Whether it may take the keyboard at all: not behind the app lock,
     /// and not once the session has ended.
     var takesKeyboard = true
@@ -41,6 +54,10 @@ final class TerminalSurface: TerminalView {
         accessibilityLabel = String(localized: "Terminal")
         accessibilityIdentifier = "terminal.screen"
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:))))
+        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrollAtComputer(_:)))
+        scroll.allowedScrollTypesMask = .all
+        scroll.delegate = scrollGate
+        addGestureRecognizer(scroll)
         applyColours()
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) {
             (view: TerminalSurface, _) in view.applyColours()
@@ -84,6 +101,76 @@ final class TerminalSurface: TerminalView {
         case .ended: pinched?(gesture.scale, true)
         default: break
         }
+    }
+
+    // MARK: Scrolling where tmux keeps the lines
+
+    private let scrollGate = ScrollGate()
+
+    /// Lets the gesture begin only where it has something to do, and beside
+    /// the library's own.
+    private final class ScrollGate: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let surface = gesture.view as? TerminalSurface, surface.scrollsAtComputer,
+                let pan = gesture as? UIPanGestureRecognizer
+            else { return false }
+            // A program there that asked for the mouse gets the wheel from
+            // the library; letters that are marked are being marked.
+            guard surface.terminalInputStateSnapshot()?.mouseMode == .off, !surface.hasActiveSelection else {
+                return false
+            }
+            let speed = pan.velocity(in: surface)
+            return abs(speed.y) >= abs(speed.x)
+        }
+
+        func gestureRecognizer(
+            _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { other is UIPanGestureRecognizer }
+    }
+
+    @objc private func scrollAtComputer(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            glide?.cancel()
+            scrolled = 0
+            fallthrough
+        case .changed:
+            scroll(by: gesture.translation(in: self).y)
+            gesture.setTranslation(.zero, in: self)
+        case .ended:
+            // It goes on a little, as every list does.
+            var speed = gesture.velocity(in: self).y
+            guard abs(speed) > 300, !UIAccessibility.isReduceMotionEnabled else { return }
+            glide = Task { [weak self] in
+                while abs(speed) > 60, !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(33))
+                    guard !Task.isCancelled else { return }
+                    self?.scroll(by: speed * 0.033)
+                    speed *= 0.9
+                }
+            }
+        default: break
+        }
+    }
+
+    private func scroll(by distance: CGFloat) {
+        let rows = terminalInputStateSnapshot()?.dimensions.rows ?? 0
+        guard rows > 0, bounds.height > 0 else { return }
+        scrolled += distance / (bounds.height / CGFloat(rows))
+        let lines = Int(scrolled)
+        guard lines != 0 else { return }
+        scrolled -= CGFloat(lines)
+        scrolls?(lines)
+    }
+
+    /// VoiceOver's three fingers: a screen at a time.
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        guard scrollsAtComputer, direction == .up || direction == .down else {
+            return super.accessibilityScroll(direction)
+        }
+        let rows = max(2, (terminalInputStateSnapshot()?.dimensions.rows ?? 24) - 1)
+        scrolls?(direction == .up ? rows : -rows)
+        return true
     }
 
     // MARK: VoiceOver

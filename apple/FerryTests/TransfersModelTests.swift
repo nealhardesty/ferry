@@ -31,6 +31,21 @@ struct TransfersModelTests {
         #expect(report.list.map(\.path) == ["Receipt 14.pdf", "Receipt 15.pdf"])
     }
 
+    @Test("An import whose connection was changed says why it waits; one a person paused does not")
+    func whyItWaits() {
+        func record(_ state: TransferState, _ code: String?) -> TransferRecord {
+            TransferRecord(
+                id: 1, kind: .upload, state: state, phase: .idle, sourceLocationId: nil, sourcePaths: ["/a.txt"],
+                destLocationId: 1, destPath: "", clash: .ask, bytesDone: 0, bytesTotal: nil, filesDone: 0,
+                filesTotal: nil, current: nil, question: nil, mobileData: nil, errorCode: code, errorPath: nil,
+                createdMs: 0, startedMs: nil, finishedMs: nil, canResume: true)
+        }
+        #expect(TransferWords.whyItWaits(record(.paused, LedElsewhere.code)) != nil)
+        #expect(TransferWords.whyItWaits(record(.paused, nil)) == nil)
+        #expect(TransferWords.whyItWaits(record(.running, LedElsewhere.code)) == nil)
+        #expect(errorWords(code: LedElsewhere.code) != nil, "the core knows the code by this name")
+    }
+
     @Test("A job is followed from queued to done by the core's events")
     func follows() async throws {
         let core = BrowseFixture.core()

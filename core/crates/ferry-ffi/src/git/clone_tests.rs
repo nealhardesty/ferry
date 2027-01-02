@@ -292,3 +292,48 @@ fn a_clone_under_way_in_another_process_is_left_to_it() {
     assert_eq!(noted(&core), 0);
     whole(&device, &core, &server, "left");
 }
+
+/// A repository from a backup of the configuration (SPEC §13): cloned with
+/// the token that came with it, and off the list then.
+#[test]
+fn a_repository_from_a_backup_is_cloned_with_its_own_token() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let old = Device::new();
+    let core = old.start();
+    let mut wanted = request(&server);
+    wanted.name = Some("r".into());
+    run(async { core.clone_repo(wanted)?.wait().await }).unwrap();
+    // Its branch is gone since.
+    let repo = core.database().repos().unwrap().remove(0);
+    let mut spec = repo.spec.clone();
+    spec.branch = "gone".into();
+    core.database().update_repo(repo.id, &spec, 1).unwrap();
+    let path = old.dir.path().join("b.json").to_string_lossy().into_owned();
+    let options = crate::backup::BackupOptions {
+        include_secrets: true,
+        passphrase: crate::backup::BackupPassphrase::None,
+    };
+    run(core.write_backup(path.clone(), options)).unwrap();
+
+    let new = Device::new();
+    let core = new.start();
+    let file = run(core.open_backup(path, None)).unwrap();
+    run(file.restore(vec!["repository:0".into()])).unwrap();
+    let waiting = run(core.restored_repositories()).unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert!(waiting[0].has_token);
+    let id = waiting[0].id.clone();
+    let clone = |id: String| {
+        run(async {
+            core.clone_restored_repository(id, None, String::new())?
+                .wait()
+                .await
+        })
+    };
+    assert_eq!(code(clone("no such".into())), "backup.repository.unknown");
+    clone(id.clone()).unwrap();
+    assert!(run(core.restored_repositories()).unwrap().is_empty());
+    assert_eq!(code(clone(id)), "backup.repository.unknown");
+    whole(&new, &core, &server, "from a backup");
+}

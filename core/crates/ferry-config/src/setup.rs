@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use ferry_ffi::{
-    ConflictRule, ConnectionSettings, SmbSignIn, SshSignIn, SyncConditions, SyncMode, SyncTrigger,
-    new_sync_draft,
+    ConflictRule, ConnectionSettings, SmbSignIn, SshSignIn, SshTerminal, SyncConditions, SyncMode,
+    SyncTrigger, new_sync_draft,
 };
 use serde::{Deserialize, Serialize};
 
@@ -448,7 +448,11 @@ fn connection_settings(connection: &Connection) -> Vec<Setting> {
             Setting::maybe("public_key", text(&ssh.public_key)),
             Setting::maybe("host_key", text(&ssh.host_key)),
             Setting::maybe("folder", text(&ssh.folder)),
-            Setting::unless("mosh", ssh.mosh, !ssh.mosh),
+            Setting::unless(
+                "terminal",
+                word(TERMINALS, ssh.terminal),
+                ssh.terminal == SshTerminal::default(),
+            ),
         ],
     };
     settings.push(Setting::maybe("account", text(&connection.account)));
@@ -515,6 +519,13 @@ fn sync_settings(sync: &Sync, home: &Home) -> Vec<Setting> {
 }
 
 // ---------------------------------------------------------------- words
+
+pub(crate) const TERMINALS: &[(&str, SshTerminal)] = &[
+    ("automatic", SshTerminal::Automatic),
+    ("mosh", SshTerminal::Mosh),
+    ("tmux", SshTerminal::Tmux),
+    ("plain", SshTerminal::Plain),
+];
 
 pub(crate) const MODES: &[(&str, SyncMode)] = &[
     ("two-way", SyncMode::TwoWay),
@@ -658,6 +669,8 @@ impl Connection {
                 ssh.public_key = text(&ssh.public_key);
                 ssh.host_key = text(&ssh.host_key);
                 ssh.folder = text(&ssh.folder);
+                // What Ferry found by itself is none of the file's.
+                ssh.files = None;
             }
         }
         self.account = text(&self.account);

@@ -131,6 +131,78 @@ final class TerminalFlowTests: FlowTestCase {
         waitGone(element(app, "terminal.screen"), "the terminal")
     }
 
+    /// A computer with tmux: the session that was left is gone on with, a
+    /// finger scrolls back in it, and it lives through a lost connection.
+    func testATerminalGoesOnInTmux() {
+        let app = start()
+        openTerminal(app, "Studio")
+        screen(app, "step 41 of 96", "what the session had on the screen")
+        waitFor(element(app, "terminal.carrier"), "label == 'tmux · build'", "the session's name is not shown")
+        attach(app, "terminal-tmux")
+        element(app, "terminal.screen").swipeDown()
+        screen(app, "lines back", "what a finger scrolled")
+
+        enter(app, "drop")
+        wait(app, "terminal.reconnecting", "the line that says it connects again")
+        attach(app, "terminal-reconnecting")
+        waitGone(element(app, "terminal.reconnecting"), "the line, once it is connected")
+        screen(app, "step 41 of 96", "the same session")
+        enter(app, "away")
+        tap(app, "terminal.reconnecting.now", "Connect Now")
+        waitGone(element(app, "terminal.reconnecting"), "the line, once it is connected")
+        enter(app, "echo on")
+        screen(app, "\non", "the answer")
+    }
+
+    /// Switched, made, left and ended, from the terminal's menu.
+    func testTmuxSessionsInTheMenu() {
+        let app = start()
+        openTerminal(app, "Studio")
+        screen(app, "step 41 of 96", "the session that was left")
+        choose(app, "Sessions…")
+        wait(app, "terminal.session.build", "the session that is shown")
+        attach(app, "terminal-sessions")
+        tap(app, "terminal.session.logs", "another session")
+        screen(app, "tail -f", "the other session")
+        waitFor(element(app, "terminal.carrier"), "label == 'tmux · logs'", "the other name is not shown")
+
+        choose(app, "New Session")
+        waitFor(element(app, "terminal.carrier"), "label == 'tmux · ferry'", "no new session")
+        tap(app, "terminal.menu", "the terminal's menu")
+        _ = button(app, "End Session…")
+        attach(app, "terminal-tmux-menu")
+        button(app, "End Session…").tap()
+        tap(app, "terminal.end.confirm", "End Session")
+        wait(app, "terminal.ended", "the end")
+        tap(app, "terminal.ended.close", "Close")
+        waitGone(element(app, "terminal.screen"), "the terminal")
+        goBack(app)
+
+        // Left, it is there again.
+        openTerminal(app, "Studio")
+        screen(app, "step 41 of 96", "the session that was left")
+        choose(app, "Leave It Running")
+        waitGone(element(app, "terminal.screen"), "the terminal")
+        goBack(app)
+        openTerminal(app, "Studio")
+        screen(app, "step 41 of 96", "the session once more")
+    }
+
+    func testTmuxAtTheLargestText() {
+        let app = start(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        openTerminal(app, "Studio")
+        screen(app, "step 41", "the session")
+        enter(app, "away")
+        wait(app, "terminal.reconnecting.now", "Connect Now")
+        attach(app, "terminal-reconnecting-largest-text")
+        tap(app, "terminal.reconnecting.now", "Connect Now")
+        waitGone(element(app, "terminal.reconnecting"), "the line, once it is connected")
+        choose(app, "Sessions…")
+        wait(app, "terminal.session.build", "the session that is shown")
+        attach(app, "terminal-sessions-largest-text")
+        tap(app, "terminal.sessions.done", "Done")
+    }
+
     /// No word from the computer: one line, and the session goes on.
     func testSilenceIsALineAndNotTheEnd() {
         let app = start()
@@ -210,5 +282,43 @@ final class TerminalFlowTests: FlowTestCase {
         tap(app, "folder.menu", "the folder's menu", timeout: 120)
         button(app, "Select")
         XCTAssertFalse(app.buttons["Open Terminal Here"].exists)
+    }
+
+    // MARK: Files in another way
+
+    /// A computer no longer gives its files as before: its folder says so
+    /// and leads on in one tap, and the connection then says how.
+    func testTheOtherWayToTheFilesIsOfferedInTheFolder() {
+        let app = start()
+        reach(app, "home.location.Old NAS", "the location").tap()
+        wait(app, "list.error", "why there are no files")
+        XCTAssertFalse(app.staticTexts["Synced 3 hours ago"].exists, "a run that failed is called a sync")
+        attach(app, "ssh-other-way-folder")
+        tap(app, "other-way", "Use the Other Way")
+        waitGone(element(app, "list.error"), "the error, once the other way is taken")
+        wait(app, "item.Drawings", "a folder of the computer")
+    }
+
+    func testTheOtherWayToTheFilesIsOfferedInTheDetails() {
+        let app = start(["-FerrySettings", "connection:32"])
+        let files = reach(app, "connection.detail.files", "the line about the files")
+        eventually("the details do not say what has changed") { files.label.contains("no longer gives") }
+        attach(app, "ssh-other-way-details")
+        tapStill(reach(app, "other-way", "Use the Other Way"))
+        eventually("the details do not say how the files are reached") {
+            self.element(app, "connection.detail.files").label.contains("own commands")
+        }
+        attach(app, "ssh-files-details")
+    }
+
+    /// A sync that stopped for it goes on as a first run, which asks.
+    func testTheOtherWayToTheFilesIsOfferedInTheSync() {
+        let app = start(["-FerrySyncs", "9"])
+        wait(app, "syncdetail.other-way", "why the sync stopped")
+        attach(app, "ssh-other-way-sync")
+        tap(app, "other-way", "Use the Other Way")
+        wait(app, "syncdetail.review", "Review Changes", timeout: 30)
+        XCTAssertFalse(element(app, "other-way").exists, "it is still offered")
+        attach(app, "ssh-other-way-review")
     }
 }

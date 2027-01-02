@@ -340,7 +340,7 @@ pub(crate) fn get<T: DeserializeOwned>(c: &Sqlite, setting: &Setting<T>) -> Resu
         .unwrap_or_else(|| setting.default_value()))
 }
 
-fn put(c: &Sqlite, key: &str, value: &serde_json::Value, now: UnixMillis) -> Result<()> {
+pub(crate) fn put(c: &Sqlite, key: &str, value: &serde_json::Value, now: UnixMillis) -> Result<()> {
     c.prepare_cached(
         "INSERT INTO setting (key, value, updated_at) VALUES (?1, ?2, ?3) \
          ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
@@ -349,6 +349,15 @@ fn put(c: &Sqlite, key: &str, value: &serde_json::Value, now: UnixMillis) -> Res
     if key == keys::RECENTS_ENABLED.key || key == keys::RECENTS_EXCLUDED_LOCATIONS.key {
         crate::reading::unlist_left_out(c)?;
     }
+    Ok(())
+}
+
+/// What [`Db::set_meta`] writes, inside a transaction.
+pub(crate) fn put_meta(c: &Sqlite, key: &str, value: &str) -> Result<()> {
+    c.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
     Ok(())
 }
 
@@ -526,13 +535,7 @@ impl Db {
     ///
     /// If the database cannot be written.
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
-        self.write(|tx| {
-            tx.execute(
-                "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                params![key, value],
-            )?;
-            Ok(())
-        })
+        self.write(|tx| put_meta(tx, key, value))
     }
 }
 

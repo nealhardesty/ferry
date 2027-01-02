@@ -10,6 +10,8 @@ extension SetupStores {
     static let ssh: UInt16 = 11022
     /// Its UDP ports are not open, which is a firewall to mosh.
     static let sshNoUDP: UInt16 = 11023
+    /// Has tmux, and no mosh.
+    static let sshTmux: UInt16 = 11042
     static let sshFilesOnly: UInt16 = 11024
     /// Dropbear without an `sftp-server`.
     static let sshNoFiles: UInt16 = 11028
@@ -51,13 +53,15 @@ struct SSHLiveTests {
         return model
     }
 
-    /// Adds the computer as a person does, and removes it after the work.
+    /// Adds the computer as a person does, and removes it after the work. Its
+    /// terminal is over SSH alone unless a test asks for more.
     private func withComputer(
-        port: UInt16 = SetupStores.ssh,
+        port: UInt16 = SetupStores.ssh, terminal: SshTerminal = .plain,
         _ work: (SetupSession, ConnectionRecord, LocationRecord) async throws -> Void
     ) async throws {
         let session = try await started()
         let model = form(session, port: port)
+        model.ssh.terminal = terminal
         await model.add()
         await model.trustComputer(try #require(model.ssh.question, "no fingerprint was shown"))
         let saved = try #require(
@@ -88,7 +92,8 @@ struct SSHLiveTests {
             core: session.core,
             place: TerminalPlace(
                 connectionId: connection.id, locationId: location.id, name: location.name, folder: folder),
-            prefersMosh: { if case .ssh(let ssh) = connection.settings { ssh.mosh } else { false } }(), store: store)
+            chosen: { if case .ssh(let ssh) = connection.settings { ssh.terminal } else { .automatic } }(),
+            store: store)
         model.laidOut(columns: 80, rows: 24)
         return model
     }
@@ -182,7 +187,7 @@ struct SSHLiveTests {
             guard case .ssh(let ssh) = connection.settings else { return }
             let moved = SshSettings(
                 host: ssh.host, awayHost: nil, port: 11023, user: ssh.user, signIn: ssh.signIn,
-                publicKey: nil, hostKey: ssh.hostKey, folder: nil, mosh: false)
+                publicKey: nil, hostKey: ssh.hostKey, folder: nil, terminal: .plain)
             let changed = try await session.core.updateConnection(
                 id: connection.id,
                 draft: ConnectionDraft(name: connection.name, settings: .ssh(ssh: moved), secret: nil, accountId: nil))
@@ -230,7 +235,7 @@ struct SSHLiveTests {
         await model.trustComputer(try #require(model.ssh.question, "no fingerprint was shown"))
         #expect(model.saved == nil, "a computer without files was added without a word")
         #expect(
-            model.report?.failure?.headline.key == "This computer allows a terminal only, and no files.",
+            model.report?.failure?.headline.key == "This computer gives no way to its files.",
             "\(String(describing: model.report))")
         #expect(model.hasTerminalOnly && model.canSaveForLater)
         await model.save(forLater: true)
@@ -354,7 +359,7 @@ struct SSHLiveTests {
         guard case .ssh(let ssh) = connection.settings else { return connection }
         let wanted = SshSettings(
             host: ssh.host, awayHost: nil, port: ssh.port, user: ssh.user, signIn: ssh.signIn, publicKey: nil,
-            hostKey: ssh.hostKey, folder: nil, mosh: true)
+            hostKey: ssh.hostKey, folder: nil, terminal: .mosh)
         return try await session.core.updateConnection(
             id: connection.id,
             draft: ConnectionDraft(name: connection.name, settings: .ssh(ssh: wanted), secret: nil, accountId: nil))
@@ -415,7 +420,7 @@ struct SSHLiveTests {
             let over = try await withMosh(session, connection)
             let model = terminal(session, over, location)
             try await until("open") { model.phase == .open }
-            guard case .overSSH(let why)? = model.note else {
+            guard case .without(let codes)? = model.note, let why = codes.first else {
                 Issue.record("nothing was said: \(String(describing: model.note))")
                 return
             }
@@ -423,6 +428,44 @@ struct SSHLiveTests {
             #expect(errorWords(code: why) != nil)
             try await run("echo over-ssh", in: model)
             model.end()
+        }
+    }
+
+    /// Over tmux: what runs goes on without the terminal, a finger scrolls
+    /// back in it, and the sessions can be gone through.
+    @Test func aTerminalOverTmuxGoesOn() async throws {
+        try await withComputer(port: SetupStores.sshTmux, terminal: .automatic) { session, connection, location in
+            let model = terminal(session, connection, location)
+            try await until("open") { model.phase == .open }
+            let first = try #require(model.details.session, "not over tmux: \(model.details)")
+            #expect(model.carrier == "tmux · \(first.name)")
+            type("for i in $(seq 300); do echo line-$i.; done; sleep 2; echo later-$((40+2))\r", in: model)
+            try await until("lines") { model.surface.visibleText.contains("line-300.") }
+            model.surface.scrolls?(200)
+            try await until("lines from before") { model.surface.visibleText.contains("line-90.") }
+            model.surface.scrolls?(-400)
+            try await until("the end") { model.surface.visibleText.contains("line-300.") }
+            model.end()
+
+            try await Task.sleep(for: .seconds(3))
+            let again = terminal(session, connection, location)
+            try await until("open again") { again.phase == .open }
+            #expect(again.details.session?.key == first.key)
+            try await until("what it printed meanwhile") { again.surface.visibleText.contains("later-42") }
+
+            again.newSession()
+            try await until("another") { again.details.session.map { $0.key != first.key } ?? false }
+            #expect(try await again.sessions().count >= 2)
+            again.endShownSession()
+            try await until("ended") { !again.isLive }
+            #expect(!again.details.leftRunning)
+
+            let last = terminal(session, connection, location)
+            try await until("open") { last.phase == .open }
+            last.switchTo(first.key)
+            try await until("the first") { last.details.session?.key == first.key }
+            last.endShownSession()
+            try await until("ended") { !last.isLive }
         }
     }
 

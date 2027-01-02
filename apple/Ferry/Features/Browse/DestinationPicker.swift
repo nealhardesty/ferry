@@ -10,9 +10,26 @@ struct DestinationRequest: Identifiable {
     /// Something from outside is being saved (shared to Ferry), not
     /// copied from a folder: the words say so.
     var incoming = false
+    /// A folder for the backups is being chosen (SPEC §13): not inside a
+    /// vault, which is locked most of the time.
+    var keepsBackups = false
 
-    var title: LocalizedStringKey { incoming ? "Save To" : move ? "Move To" : "Copy To" }
-    var action: LocalizedStringKey { incoming ? "Save Here" : move ? "Move Here" : "Copy Here" }
+    var title: LocalizedStringKey {
+        keepsBackups ? "Back Up To" : incoming ? "Save To" : move ? "Move To" : "Copy To"
+    }
+    var action: LocalizedStringKey {
+        keepsBackups ? "Back Up Here" : incoming ? "Save Here" : move ? "Move Here" : "Copy Here"
+    }
+
+    /// Whether a location is listed.
+    func lists(_ location: LocationRecord) -> Bool {
+        !keepsBackups || (location.kind != .vault && !location.waitsToBePicked)
+    }
+
+    /// The same for a folder that is a favorite or was open lately.
+    func lists(_ locationId: Int64, in locations: [LocationRecord]) -> Bool {
+        !keepsBackups || locations.contains { $0.id == locationId && lists($0) }
+    }
 
     /// Whether a folder can take the selection: not the folder it is
     /// already in (for a move), and never a folder inside itself.
@@ -93,7 +110,7 @@ struct DestinationPicker: View {
                     }
                 }
                 Section("Locations") {
-                    ForEach(services.places, id: \.id) { location in
+                    ForEach(services.places.filter(request.lists), id: \.id) { location in
                         NavigationLink(value: FolderRef(locationId: location.id, path: "", locationName: location.name))
                         {
                             Label {
@@ -127,8 +144,11 @@ struct DestinationPicker: View {
                 started = true
                 path = Self.start(for: request, name: services.locationName(request.locationId))
             }
-            favourites = (try? await services.core.favourites()) ?? []
-            recents = ((try? await services.core.recents(folders: true, limit: 5)) ?? []).filter { !$0.path.isEmpty }
+            let places = services.locations
+            favourites = ((try? await services.core.favourites()) ?? [])
+                .filter { request.lists($0.locationId, in: places) }
+            recents = ((try? await services.core.recents(folders: true, limit: 5)) ?? [])
+                .filter { !$0.path.isEmpty && request.lists($0.locationId, in: places) }
         }
         .accessibilityIdentifier("destination.picker")
     }

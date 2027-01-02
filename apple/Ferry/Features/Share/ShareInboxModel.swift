@@ -56,9 +56,16 @@ final class ShareInboxModel {
                 }
             }
             guard let destination = parcel.manifest.destination,
-                locations.contains(where: { $0.id == destination.locationId }),
+                let location = locations.first(where: { $0.id == destination.locationId }),
                 problem[parcel.id] == nil
             else {
+                waiting.append(parcel)
+                continue
+            }
+            guard destination.isStill(in: location) else {
+                problem[parcel.id] = .Conflict(
+                    detail: ErrorDetail(
+                        code: LedElsewhere.code, retryable: false, path: destination.path, message: nil))
                 waiting.append(parcel)
                 continue
             }
@@ -160,12 +167,14 @@ final class ShareInboxModel {
         }.map { favourite in
             ShareInbox.Place(
                 locationId: favourite.locationId, path: favourite.path, name: favourite.name,
-                detail: names(favourite.locationId), symbol: "star", isFavourite: true)
+                detail: names(favourite.locationId), symbol: "star", isFavourite: true,
+                place: open.first { $0.id == favourite.locationId }?.placeNumber)
         }
         offered += open.filter { !shareTops.contains($0.id) }.map { location in
             ShareInbox.Place(
                 locationId: location.id, path: "", name: names(location.id), detail: nil,
-                symbol: PlaceSymbol.name(for: location, vault: nil), isFavourite: false)
+                symbol: PlaceSymbol.name(for: location, vault: nil), isFavourite: false,
+                place: location.placeNumber)
         }
         Task.detached {
             let last = ShareInbox.readDestinations(in: container)?.last
@@ -193,4 +202,19 @@ final class ShareInboxModel {
         #endif
         return ShareInbox.container()
     }
+}
+
+extension ShareInbox.Destination {
+    /// Whether the folder that was chosen is the one this location still
+    /// leads to (SPEC §6.19).
+    func isStill(in location: LocationRecord) -> Bool {
+        location.id == locationId && location.placeNumber == place ?? 0
+    }
+}
+
+/// The connection or the folder of a location was changed, and what was
+/// meant for it waits for a person (SPEC §6.19).
+enum LedElsewhere {
+    /// The core's code for it (`ferry_db::LED_ELSEWHERE`).
+    static let code = "led_elsewhere"
 }

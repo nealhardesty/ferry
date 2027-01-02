@@ -271,6 +271,8 @@ impl Core {
 }
 
 pub(crate) use imp::Drive;
+#[cfg(feature = "drive")]
+pub(crate) use imp::settle_cut_short;
 
 #[cfg(feature = "drive")]
 mod imp {
@@ -696,6 +698,29 @@ mod imp {
         }
     }
 
+    /// Where it is written down that an account is being signed in to.
+    fn signing_in(account_id: i64) -> String {
+        format!("drive.signing-in.{account_id}")
+    }
+
+    /// Before anything runs: an account whose sign-in was cut short after
+    /// Google answered may be another person's by now (SPEC §6.19). Who it
+    /// is was not written down, so it is not known until the next sign-in.
+    pub(crate) fn settle_cut_short(db: &ferry_db::Db) -> Result<(), FerryError> {
+        for account in db.accounts()? {
+            let mark = signing_in(account.id.0);
+            if db.meta(&mark)?.is_some_and(|mark| !mark.is_empty()) {
+                let spec = AccountSpec {
+                    login: None,
+                    ..account.spec.clone()
+                };
+                db.redirect_account(account.id, &spec, now_ms())?;
+                db.set_meta(&mark, "")?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) async fn complete(
         shared: &Arc<Shared>,
         sign_in_id: u64,
@@ -771,11 +796,18 @@ mod imp {
                 return Err(error);
             }
         };
+        // From here the token may be another person's, and what was learned
+        // and queued is still the one before's: written down, in case the
+        // app ends before the two are put right together.
+        if !created {
+            shared.db.set_meta(&signing_in(id), "1")?;
+        }
         if let Err(error) = connection
             .authorizer()
             .complete_sign_in(&pending.request, &code)
             .await
         {
+            let _ = shared.db.set_meta(&signing_in(id), "");
             undo().await;
             return Err(error.into());
         }
@@ -805,6 +837,9 @@ mod imp {
                 locked(&shared.drive.connections).insert(id, connection.clone());
                 Ok(shared.db.redirect_account(account.id, &spec, now_ms())?)
             })?;
+        }
+        if !created {
+            shared.db.set_meta(&signing_in(id), "")?;
         }
         // Google gives a refresh token on the first consent. Without one
         // the sign-in would last an hour and then fail in a sync.

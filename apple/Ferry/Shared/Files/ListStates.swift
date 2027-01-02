@@ -43,6 +43,12 @@ struct ErrorState: View {
         return setup?.location(locationId)?.connectionId
     }
 
+    /// The computer over SSH whose files come in another way now.
+    private var changed: Int64? {
+        guard SshCode.isOtherWay(error.code), let locationId else { return nil }
+        return setup?.location(locationId)?.connectionId
+    }
+
     /// The connection to name one share in, when the server does not list
     /// them (SPEC §8.11).
     private var unlisted: Int64? {
@@ -53,6 +59,7 @@ struct ErrorState: View {
     var body: some View {
         // For the button and for the sheet it opens.
         let unlisted = unlisted
+        let unpicked = error.code == BackupCode.notPicked && setup != nil ? locationId : nil
         ContentUnavailableView {
             Label {
                 Text(givesTerminalOnly ? "No Files Here" : title)
@@ -69,10 +76,20 @@ struct ErrorState: View {
                 Button("Choose One Share") { choosesOneShare = true }
                     .buttonStyle(.borderedProminent)
             }
-            if unproven != nil {
+            if let unpicked {
+                ChooseFolderButton(locationId: unpicked, identifier: "list.choose-folder") { retry?() }
+                    .buttonStyle(.borderedProminent)
+            } else if unproven != nil {
                 Button("Compare Fingerprints…") { comparesComputer = true }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("list.compare")
+            } else if let changed {
+                OtherWayButton(connectionId: changed) { retry?() }
+                    .buttonStyle(.borderedProminent)
+                if let retry {
+                    Button("Try Again", action: retry)
+                        .accessibilityIdentifier("list.retry")
+                }
             } else if let openTerminal, givesTerminalOnly {
                 Button("Open Terminal", action: openTerminal)
                     .buttonStyle(.borderedProminent)
@@ -104,6 +121,7 @@ struct ErrorState: View {
 
     private var symbol: String {
         switch error.kind() {
+        case _ where error.code == BackupCode.notPicked: "folder.badge.questionmark"
         case .unreachable: "wifi.exclamationmark"
         case .auth: "person.crop.circle.badge.exclamationmark"
         case .permission: "hand.raised"
@@ -157,6 +175,8 @@ extension FerryError {
     /// answering).
     var offlineReason: LocalizedStringResource {
         switch kind() {
+        case _ where SshCode.isOtherWay(code):
+            "This computer no longer gives its files as before. Showing what was here last time."
         case .unreachable: "The server is not answering. Showing what was here last time."
         case .auth where SshCode.isHostKey(code):
             "The computer shows another fingerprint. Showing what was here last time."

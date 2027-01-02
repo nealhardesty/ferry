@@ -70,6 +70,7 @@ ferry-engine = { path = "../ferry-engine" }
 ferry-ops = { path = "../ferry-ops" }
 ferry-git = { path = "../ferry-git" }
 ferry-serve = { path = "../ferry-serve" }
+ferry-backup = { path = "../ferry-backup" }
 
 async-trait.workspace = true
 futures-util.workspace = true
@@ -77,6 +78,7 @@ getrandom.workspace = true
 scrypt.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 subtle.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "fs", "io-util", "net"] }
 tokio-util = { workspace = true, features = ["rt"] }
@@ -89,5 +91,7 @@ bytes.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["tokio"] }
+# A computer over SSH in the test's own process.
+russh.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "process"] }
 tempfile.workspace = true

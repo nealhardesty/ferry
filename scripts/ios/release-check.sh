@@ -164,10 +164,12 @@ else
     bad "NSCameraUsageDescription is missing: Scan a QR Code in the Google Drive wizard would end the app"
 fi
 doc_types="$(plist 'CFBundleDocumentTypes:0:LSItemContentTypes')"
-if grep -q 'com.apple.property-list' <<<"$doc_types" && ! has 'CFBundleDocumentTypes:1'; then
-    good "one document type, a property list, as an alternate handler"
+backup_types="$(plist 'CFBundleDocumentTypes:1:LSItemContentTypes')"
+if grep -q 'com.apple.property-list' <<<"$doc_types" && grep -q 'com.roadwaffle.ferry.age-file' <<<"$backup_types" &&
+    ! has 'CFBundleDocumentTypes:2' && [ "$(plist 'CFBundleDocumentTypes:1:LSHandlerRank')" = "Alternate" ]; then
+    good "two document types, a property list and a protected backup, as an alternate handler"
 else
-    bad "CFBundleDocumentTypes must hold the property list alone (SPEC §19.2): a type Ferry cannot open is a reason for review to refuse it"
+    bad "CFBundleDocumentTypes must hold the property list and the .age file alone (SPEC §19.2): a type Ferry cannot open is a reason for review to refuse it"
 fi
 [ "$(plist 'CFBundleDocumentTypes:0:LSHandlerRank')" = "Alternate" ] ||
     bad "the property list type must be an Alternate handler: Ferry is nobody's default for it"
@@ -265,7 +267,7 @@ leftovers=0
 for word in FerryGit FerryGitHubCode FerryGitGivenBack FerryListAfterTouch FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerryOpenURL FerryQuickDestination FerrySheet \
     FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryICloudSeed FerryRestore FerryDrafts \
     FerryPreviewSkipping FerryPreviewExtras PretendCloudDrive PretendICloudAccount \
-    FerryShow FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \
+    FerryShow FerryPicks FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \
     FerryWifi FerryTailscale FerryNotifications FerryWake FerryPreviewStandings FerryNoticeStays FerryPressStall FerryMobileData FerryActivityDemo \
     PreviewWorld launch-receipt PreviewGit PreviewSetup PreviewSyncs PreviewBackground RecordingNotificationCentre \
     RecordingTaskScheduler RecordingActivities 'UI Test From'; do

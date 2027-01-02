@@ -485,7 +485,7 @@ fn state_for(error: &FerryError) -> ConnectionState {
 }
 
 /// What a person would call the far end.
-fn target_name(settings: &ConnectionSettings) -> String {
+pub(crate) fn target_name(settings: &ConnectionSettings) -> String {
     match settings {
         ConnectionSettings::Smb { smb } => smb.host.clone(),
         ConnectionSettings::S3 { s3 } => format!("bucket {}", s3.bucket),
@@ -507,8 +507,13 @@ const fn kind_name(kind: ConnectionKind) -> &'static str {
 }
 
 fn failure_words(error: &FerryError) -> &'static str {
-    if error.detail().code == "store.ssh.no-files" {
-        return "it allows a terminal only, and no files";
+    match error.detail().code.as_str() {
+        "store.ssh.no-files" => return "it gives no way to its files",
+        "store.ssh.files-another-way" => {
+            return "it no longer gives its files as before, and another way may show other folders";
+        }
+        "store.ssh.files-failed" => return "its SFTP did not start",
+        _ => {}
     }
     match error.kind() {
         ErrorKind::Auth => "the sign-in was refused",
@@ -710,6 +715,8 @@ async fn ssh_lines(
         "no, this account has files only"
     };
     lines.push(line("Terminal", terminal, true));
+    let files = crate::ssh::SshFiles::from(server.files_way().await?);
+    lines.push(line("Files", files.words(), true));
     Ok(backends::ssh_on_server(&server, &RelPath::root(), None))
 }
 
@@ -850,7 +857,7 @@ async fn examine(
 }
 
 impl Shared {
-    fn validate_draft(draft: &ConnectionDraft) -> Result<(), FerryError> {
+    pub(crate) fn validate_draft(draft: &ConnectionDraft) -> Result<(), FerryError> {
         let invalid = |code: &str, message: &str| {
             Err(FerryError::new(ErrorKind::Unsupported, code).with_message(message))
         };
@@ -886,7 +893,7 @@ impl Shared {
         }
     }
 
-    fn spec_from(draft: &ConnectionDraft, secret_ref: Option<String>) -> ConnectionSpec {
+    pub(crate) fn spec_from(draft: &ConnectionDraft, secret_ref: Option<String>) -> ConnectionSpec {
         let (kind, settings) = backends::settings_json(&draft.settings);
         let (home, away) = draft.settings.addresses();
         let mut spec = ConnectionSpec::new(kind, draft.name.trim());
@@ -928,11 +935,12 @@ impl Shared {
     async fn update_connection(
         &self,
         id: i64,
-        draft: ConnectionDraft,
+        mut draft: ConnectionDraft,
     ) -> Result<ConnectionRecord, FerryError> {
         self.ensure_running()?;
         Self::validate_draft(&draft)?;
         let existing = self.db.connection(ConnectionId(id))?;
+        crate::ssh::files::carry_over(&existing, &mut draft);
         if ConnectionKind::from(existing.kind) != draft.settings.kind() {
             return Err(
                 FerryError::new(ErrorKind::Unsupported, "connection.kind.fixed").with_message(
@@ -960,10 +968,14 @@ impl Shared {
                 secret_ref = Some(name);
             }
         }
-        let spec = Self::spec_from(&draft, secret_ref);
+        let spec = Self::spec_from(&draft, secret_ref.clone());
         let updated = match moving {
             None => {
-                let updated = self.db.update_connection(existing.id, &spec, now_ms())?;
+                // The way to a computer's files may have been found since.
+                let updated = self.db.change_connection(existing.id, now_ms(), |now| {
+                    crate::ssh::files::carry_over(now, &mut draft);
+                    Some(Self::spec_from(&draft, secret_ref))
+                })?;
                 // Whatever was built from the old settings is stale.
                 self.registry.forget_connection(id, &self.locations_on(id)?);
                 updated
@@ -1059,8 +1071,12 @@ impl Shared {
 
     async fn saved_candidate(&self, id: i64) -> Result<Candidate, FerryError> {
         let connection = self.db.connection(ConnectionId(id))?;
+        let mut settings = backends::settings_of(&connection)?;
+        if let ConnectionSettings::Ssh { ssh } = &mut settings {
+            self.know_the_way(id, ssh)?;
+        }
         Ok(Candidate {
-            settings: backends::settings_of(&connection)?,
+            settings,
             secret: self.connection_secret(&connection).await?,
             account_id: connection.account_id.map(|id| id.0),
         })
@@ -1208,11 +1224,13 @@ impl Core {
     pub async fn test_connection_edit(
         &self,
         id: i64,
-        draft: ConnectionDraft,
+        mut draft: ConnectionDraft,
     ) -> Result<Arc<ConnectionTestRun>, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.ensure_running()?;
+            let existing = shared.db.connection(ConnectionId(id))?;
+            crate::ssh::files::carry_over(&existing, &mut draft);
             let saved = shared.saved_candidate(id).await?;
             if let Some(secret) = &draft.secret {
                 shared.log.scrubber.remember(secret);
@@ -1353,10 +1371,7 @@ mod tests {
         let error = FerryError::from(
             ferry_store::Error::unsupported("no sftp").with_reason(ferry_store::Reason::NoFiles),
         );
-        assert_eq!(
-            failure_words(&error),
-            "it allows a terminal only, and no files"
-        );
+        assert_eq!(failure_words(&error), "it gives no way to its files");
     }
 
     #[test]

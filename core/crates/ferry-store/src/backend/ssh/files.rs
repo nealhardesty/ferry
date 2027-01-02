@@ -1,4 +1,4 @@
-//! The channel for files: SFTP version 3, with the extensions OpenSSH adds,
+//! The channel for files where the computer has a file server: SFTP version 3, with the extensions OpenSSH adds,
 //! on the library's raw session, which lets many requests be under way and
 //! shows what the server really answered.
 
@@ -17,9 +17,14 @@ use russh_sftp::extensions::{self, Statvfs};
 use russh_sftp::protocol::{
     FileAttributes, Name, OpenFlags, Packet, SftpHandle, Status, StatusCode,
 };
+use tokio::io::{AsyncRead, AsyncWrite};
 
+pub(super) use super::cause::Cause;
 use super::config::SshConfig;
-use super::session::{Facts, Link, Tie, answered};
+use super::line::after_mark;
+use super::quote;
+use super::session::{Facts, FilesWay, Link, Tie, answered, lost};
+use super::ways::to_begin;
 use crate::body::ByteStream;
 use crate::error::{Error, Reason, Result};
 use crate::layer::still_moving;
@@ -47,6 +52,8 @@ const COPY_PIECE: u64 = 8 * 1024 * 1024;
 pub(super) enum No {
     /// The server answered, and this is the answer.
     Said(StatusCode),
+    /// A command of the computer answered, and gave this reason.
+    Told(Cause),
     /// There is no answer, or none that can be understood. What was asked
     /// may have happened or not.
     Lost(Error),
@@ -55,7 +62,7 @@ pub(super) enum No {
 pub(super) type Answer<T> = std::result::Result<T, No>;
 
 /// The open channel.
-pub(super) struct Files {
+pub(super) struct Sftp {
     raw: RawSftpSession,
     /// Where paths begin, as the computer names it, without a slash at the
     /// end (and so empty for `/`).
@@ -68,24 +75,85 @@ pub(super) struct Files {
     tie: Tie,
 }
 
-impl Files {
-    pub(super) async fn open(link: &Link, config: &SshConfig, tie: Tie) -> Result<Self> {
+/// Where `sftp-server` is, on the systems that have one: Debian and its
+/// like; Alpine, Arch and openSUSE; Fedora and its like; the BSDs, macOS and
+/// many NAS; OpenWrt; Gentoo; what people build or add themselves; NixOS.
+const PROGRAMS: [&str; 15] = [
+    "/usr/lib/openssh/sftp-server",
+    "/usr/lib/ssh/sftp-server",
+    "/usr/libexec/openssh/sftp-server",
+    "/usr/libexec/sftp-server",
+    "/usr/lib/sftp-server",
+    "/usr/lib64/ssh/sftp-server",
+    "/usr/libexec/ssh/sftp-server",
+    "/usr/lib/misc/sftp-server",
+    "/usr/lib64/misc/sftp-server",
+    "/usr/local/libexec/sftp-server",
+    "/usr/local/lib/openssh/sftp-server",
+    "/usr/pkg/libexec/sftp-server",
+    "/opt/libexec/sftp-server",
+    "/opt/lib/openssh/sftp-server",
+    "/run/current-system/sw/libexec/sftp-server",
+];
+
+/// What came of asking for the file server a computer offers.
+pub(super) enum Offered {
+    Files(Box<Sftp>),
+    /// The computer says that it has none for this account.
+    Refused,
+    /// It says yes, and what it starts does not work.
+    Broken,
+}
+
+impl Sftp {
+    /// The file server as the computer offers it.
+    pub(super) async fn offered(link: &Link, config: &SshConfig, tie: Tie) -> Result<Offered> {
         let patience = config.response_timeout;
         let mut channel = link.channel(patience).await?;
-        let no_files = || {
-            Error::unsupported("the computer does not give this account its files")
-                .with_reason(Reason::NoFiles)
-        };
-        if channel.request_subsystem(true, "sftp").await.is_err() {
-            return Err(Error::unreachable(
-                "the connection to the computer was lost",
-            ));
-        }
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(|_| lost())?;
         if !answered(&mut channel, patience).await? {
-            return Err(no_files());
+            // It counts as long as it is open.
+            let _ = channel.close().await;
+            return Ok(Offered::Refused);
         }
-        let mut raw = RawSftpSession::new_with_config(
+        let files = Self::over(channel.into_stream(), FilesWay::Sftp, link, config, tie).await?;
+        Ok(files.map_or(Offered::Broken, |files| Offered::Files(Box::new(files))))
+    }
+
+    /// The computer's file server started as a program, where it is
+    /// installed and not offered. `None` when there is none.
+    pub(super) async fn started(link: &Link, config: &SshConfig, tie: Tie) -> Result<Option<Self>> {
+        let mark = format!("~{}~", super::unique());
+        let command = quote::start_first(&PROGRAMS, &mark);
+        let Some(channel) = after_mark(link, command, &mark, to_begin(config)).await? else {
+            return Ok(None);
+        };
+        Self::over(
             channel.into_stream(),
+            FilesWay::SftpProgram,
+            link,
+            config,
+            tie,
+        )
+        .await
+    }
+
+    async fn over<S>(
+        stream: S,
+        way: FilesWay,
+        link: &Link,
+        config: &SshConfig,
+        tie: Tie,
+    ) -> Result<Option<Self>>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        let patience = config.response_timeout;
+        let mut raw = RawSftpSession::new_with_config(
+            stream,
             Config {
                 request_timeout_secs: patience.as_secs().max(1),
                 max_packet_len: 1024 * 1024,
@@ -97,19 +165,16 @@ impl Files {
             Err(SftpError::Timeout) => return Err(Error::timeout(patience)),
             // The server said yes and its file program is not there, or
             // printed something else: a login script that talks.
-            Err(_) if !link.is_closed() => return Err(no_files()),
-            Err(_) => {
-                return Err(Error::unreachable(
-                    "the connection to the computer was lost",
-                ));
-            }
+            Err(_) if !link.is_closed() => return Ok(None),
+            Err(_) => return Err(lost()),
         };
         let offers = |name: &str| version.extensions.contains_key(name);
         let facts = Facts::new(
             offers(extensions::POSIX_RENAME),
             offers(COPY_DATA),
             offers(extensions::STATVFS),
-        );
+        )
+        .with_way(way);
         let (mut read_piece, mut write_piece) = (SMALL_PIECE, SMALL_PIECE);
         if offers(extensions::LIMITS)
             && let Ok(limits) = raw.limits().await
@@ -138,7 +203,7 @@ impl Files {
             tie,
         };
         files.base = files.find_base(&config.base()).await?;
-        Ok(files)
+        Ok(Some(files))
     }
 
     /// The full path of the place where paths begin.
@@ -151,7 +216,7 @@ impl Files {
                     "the computer does not let this account into the folder where paths begin",
                 ));
             }
-            Err(No::Said(_)) => {
+            Err(No::Said(_) | No::Told(_)) => {
                 return Err(Error::not_found(
                     "the folder where paths begin is not there",
                 ));
@@ -175,17 +240,8 @@ impl Files {
         !self.dead.load(Ordering::SeqCst)
     }
 
-    /// The path the computer knows a place by.
-    pub(super) fn wire(&self, root: &RelPath, path: &RelPath) -> String {
-        let mut wire = self.base.clone();
-        for part in root.segments().chain(path.segments()) {
-            wire.push('/');
-            wire.push_str(part);
-        }
-        if wire.is_empty() {
-            wire.push('/');
-        }
-        wire
+    pub(super) fn base(&self) -> &str {
+        &self.base
     }
 
     /// Sorts what the library returned into an answer and no answer. After
@@ -494,13 +550,13 @@ fn copy_request(read: &SftpHandle, write: &SftpHandle, at: u64, length: u64) -> 
 
 /// Something open on the server, closed when let go of.
 struct Open {
-    files: Arc<Files>,
+    files: Arc<Sftp>,
     handle: SftpHandle,
     closed: AtomicBool,
 }
 
 impl Open {
-    fn new(files: Arc<Files>, handle: SftpHandle) -> Self {
+    fn new(files: Arc<Sftp>, handle: SftpHandle) -> Self {
         Self {
             files,
             handle,
@@ -647,7 +703,7 @@ impl Reading {
                 "the computer does not let this account read the file",
             )
             .with_path(&self.path)),
-            Err(No::Said(_)) => Err(Error::permission(
+            Err(No::Said(_) | No::Told(_)) => Err(Error::permission(
                 "the computer could not read the file, and does not say why",
             )
             .with_path(&self.path)),

@@ -170,6 +170,11 @@ pub struct FileStamp {
     pub modified: Option<i64>,
     /// Version tag.
     pub version: Option<String>,
+    /// The location's [`place_number`](ferry_db::Location::place_number)
+    /// before it was read. Under another number it was another place, where
+    /// a size, a time and a tag say nothing about the file that is there
+    /// now. `None`: not known, and not asked about.
+    pub place: Option<i64>,
 }
 
 impl FileStamp {
@@ -180,7 +185,22 @@ impl FileStamp {
             size: entry.size,
             modified: entry.modified.map(ferry_store::Timestamp::as_millis),
             version: entry.version.as_ref().map(|v| v.as_str().to_owned()),
+            place: None,
         }
+    }
+
+    /// The same, read at the place with this number.
+    #[must_use]
+    pub fn at_place(mut self, place: i64) -> Self {
+        self.place = Some(place);
+        self
+    }
+
+    /// Whether an entry, read at the place with this number, still looks
+    /// like this.
+    #[must_use]
+    pub(crate) fn matches_at(&self, entry: &Entry, place: i64) -> bool {
+        self.place.is_none_or(|then| then == place) && self.matches(entry)
     }
 
     /// Whether an entry still looks like this. A version tag settles it

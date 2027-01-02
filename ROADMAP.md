@@ -156,7 +156,7 @@ The first APK on GitHub Releases. Designs are already settled by the iOS app.
 - [x] Ferry's own viewers: images, PDF, text, sound and video
 - [ ] The editor (Sora Editor), and viewers for Markdown, HTML and archives
 - [ ] Two panes on Android tablets **and** on iPad
-- [ ] **Configuration export**, and QR import from another phone (SPEC §13)
+- [ ] **Configuration export**: built for iPhone, iPad and the command line (§4.8); Android is left. QR import from another phone (SPEC §13) is not built
 - [ ] The automation receiver for Tasker and similar apps
 - [ ] The release key, generated once and stored offline and in CI; `make android-release` and `android-verify`
 - [ ] Registration with Google's limited-distribution account (D-18)
@@ -282,13 +282,15 @@ The design was checked against documentation. These points can only be settled b
 | **V-47** | Does the Android sign-in work against Google: an Android-type client with "Enable custom URI scheme" on, coming back to `com.roadwaffle.ferry:/oauth2redirect`? Can a project in Personal mode hold a second client beside the iPhone's? Do the wizard's Android steps match the console? Everything so far met only a stand-in for Google | Google Drive on Android (SPEC §8.5) | 4 | |
 | **V-48** | How do *other people's* Android phones get Google Drive, when Google registers Ferry's package name and certificate in one project only? The ways, with sources: `docs/handoff/android-drive.md` | Google Drive on Android for anyone but the first to register (SPEC §8.5) | 4 | |
 | **V-49** | Why did shared storage on Android once say that a repository was not there? Seen once, in a unit test on `/sdcard`. Not seen again in three runs of that test, nor by probes of `HEAD`, `refs/`, `objects/` and `config` while each was replaced and while real git worked beside them. The probes used `stat` and `read`; libgit2 may ask in another way. The log now says which part was missing | Unattended syncs of repositories (SPEC §11.2) | 4 | |
-| **V-50** | Do SSH and mosh work from a real phone: on a mobile network, over IPv6, through sleep and a change of network? And with servers other than the two tried in containers, OpenSSH 10.0 on Alpine and Dropbear 2025.88: a Raspberry Pi, a NAS, OpenWrt, a Mac, Windows? | Files and terminals over SSH (§4.7, SPEC §8.12) | §4.7 | |
+| **V-50** | Do SSH, mosh and tmux work from a real phone: on a mobile network, over IPv6, through sleep and a change of network? Is a terminal over tmux back by itself after iOS stopped Ferry for an hour, and how soon? And with servers other than the two tried in containers, OpenSSH 10.0 on Alpine and Dropbear 2025.88: a Raspberry Pi, a NAS, OpenWrt, a Mac, Windows? | Files and terminals over SSH (§4.7, SPEC §8.12) | §4.7 | |
 | **V-51** | Can a launch agent on macOS read Desktop, Documents, iCloud Drive and other disks once the person has allowed it, does that outlast an update of the program, and can Ferry tell "not allowed" from "empty"? What does reading a file do that iCloud has not downloaded? | The daemon on a Mac (SPEC §28.3) | §4.4, step 5 | |
 | **V-52** | Does a daemon keep a WSL2 system running after the last terminal closes, and come back after Windows restarts, with systemd and without? | The daemon in WSL2 (SPEC §28.3) | §4.4, step 5 | |
 | **V-53** | From which systemd on can a user's service encrypt and decrypt credentials without root, and do Ubuntu LTS and Debian stable have it? | Secrets on a server (SPEC §28.5) | §4.4, step 5 | |
 | **V-54** | Does Google's sign-in for a Desktop-type client work when the browser is on another computer and the address it ends at is pasted back? | Google Drive on a server (SPEC §28.5) | §4.4, step 6 | |
 | **V-55** | Can a computer go on using a Google sign-in made on an iPhone, with the iPhone's client ID? | Copying a setup from the phone (SPEC §28.11) | After §4.4 | |
 | **V-56** | Can an app on iOS or Android learn which computers a tailnet has: from the Tailscale app, or from Tailscale's web interface with a key that can only read? | Finding Tailscale computers on a phone (§4.9) | §4.9 | |
+| **V-57** | Is a backup written and restored on a real iPhone and a real Android phone, with the Keychain and the Keystore: how long does a passphrase take there, and does the system allow the 128 MB it needs in the background? Measured on a Mac only | Backups (SPEC §13) | §4.8 | |
+| **V-58** | Can another kind of device go on using a Google sign-in restored from a backup, with the client ID it was made with? | Restoring accounts (SPEC §13) | §4.8 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -308,7 +310,7 @@ Asked for by the owner, after 1.0.
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 | A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
 | A computer over SSH: files, syncs, a terminal, mosh (§4.7) | Large | Nothing. Built in 0.13.0 for iPhone and iPad; Android has the core and owes its screens |
-| A backup of Ferry's configuration, kept in a folder (§4.8) | Medium | The configuration export (SPEC §13), which is not built and is its first part. **First after 0.13.0**, not after 1.0 |
+| A backup of Ferry's configuration, kept in a folder (§4.8) | Small | **Built for iPhone and iPad**, for the version after 0.13.1. Android and the command line's daemon are left |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
@@ -474,6 +476,9 @@ phone or a deleted app.
 - **The passphrase** is typed twice when the backup is set up. With one, the whole file is encrypted (SPEC §13). The device
   keeps it with its other secrets, so that the copies made by themselves can be encrypted. Ferry says plainly that without
   it nobody can open the file, and that it belongs in a password manager too.
+- **Built:** the core's half, and `ferry config export` and `import` (SPEC §13, `docs/handoff/config-backup.md`), and on
+  iPhone and iPad the screens, the folder and the copies made by themselves (`docs/handoff/ios-backup.md`). Not built: the same on
+  Android, and the QR code of SPEC §13.1.
 - **A client ID belongs to one kind of device.** The file keeps each under its kind (iPhone and iPad, Android, computer).
   Restoring uses the one that fits, and passes the others on in the next backup, so that none is lost on the way.
 - **When it is built:** first after 0.13.0, beside the daemon (§4.4), decided by the owner on 2027-01-01. The core's half,

@@ -21,9 +21,12 @@
 
 mod copy;
 mod delete;
+mod hold;
 mod import;
 mod mobile;
 mod verify;
+
+pub use hold::Held;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,8 +34,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ferry_db::{
-    ClashPolicy, LocationId, NewTransfer, Page, PageRequest, Transfer, TransferId, TransferKind,
-    TransferState,
+    ClashPolicy, LED_ELSEWHERE, LocationId, NewTransfer, Page, PageRequest, Transfer, TransferId,
+    TransferKind, TransferState,
 };
 use ferry_store::{CancelToken, Entry, Error, ErrorKind, RelPath, Result, StoreExt};
 use futures_util::stream::{FuturesUnordered, StreamExt};
@@ -142,10 +145,20 @@ impl Job {
     /// the app closing, or failed.
     #[must_use]
     pub fn can_resume(&self) -> bool {
+        if self.was_led_elsewhere() && self.kind != TransferKind::Upload {
+            return false;
+        }
         matches!(
             self.state,
             TransferState::Paused | TransferState::Interrupted | TransferState::Failed
         )
+    }
+}
+
+impl Job {
+    /// Whether it was ended because its location came to lead elsewhere.
+    fn was_led_elsewhere(&self) -> bool {
+        self.error_code.as_deref() == Some(LED_ELSEWHERE)
     }
 }
 
@@ -429,6 +442,8 @@ pub(crate) struct QueueState {
     /// The paths of jobs that touch a location whose names are private
     /// (SPEC §10.5). Their rows in the database hold no path at all.
     sealed: Mutex<HashMap<TransferId, SealedNames>>,
+    /// Locations no job may start on now ([`Ops::hold`]).
+    held: Mutex<HashMap<u64, Vec<LocationId>>>,
     /// Asks before a job that carries more than this ([`Ops::ask_above`]).
     ask_above: tokio::sync::watch::Sender<Option<u64>>,
     /// The jobs a person let use mobile data, in this launch.
@@ -538,6 +553,7 @@ impl Ops {
         for id in was_running {
             self.emit(OpsEvent::JobChanged(self.job(id)?));
         }
+        self.move_working_copies();
         let _ = self.clean_working_copies();
         let _ = self.sweep_thumbnails();
         self.pump();
@@ -839,10 +855,12 @@ impl Ops {
     pub fn resume(&self, id: TransferId) -> OpsResult<Job> {
         let job = self.job(id)?;
         if !job.can_resume() {
-            return Err(OpsError::new(
-                ErrorKind::Conflict,
-                format!("a {} job cannot be resumed", job.state),
-            ));
+            let why = if job.was_led_elsewhere() {
+                "the location of this job leads elsewhere now: start it again there".to_owned()
+            } else {
+                format!("a {} job cannot be resumed", job.state)
+            };
+            return Err(OpsError::new(ErrorKind::Conflict, why));
         }
         if job.source_paths.is_empty() {
             // Its paths were in memory only, and an earlier launch's.
@@ -1021,7 +1039,7 @@ impl Ops {
     pub(crate) fn pump(&self) {
         let mut running = lock(&self.inner.queue.running);
         while running.len() < self.inner.config.jobs_at_once.max(1) {
-            let Ok(Some(row)) = self.inner.db.next_queued_transfer() else {
+            let Some(row) = self.next_to_run() else {
                 break;
             };
             let row = self.unsealed(row);
@@ -1072,6 +1090,22 @@ impl Ops {
                 ops.finish(id, &control, outcome);
             });
         }
+    }
+
+    /// The queued job that has waited longest and is on nothing held.
+    fn next_to_run(&self) -> Option<Transfer> {
+        let held: Vec<LocationId> = lock(&self.inner.queue.held)
+            .values()
+            .flatten()
+            .copied()
+            .collect();
+        if held.is_empty() {
+            return self.inner.db.next_queued_transfer().ok().flatten();
+        }
+        let waiting = self.inner.db.unfinished_transfers().ok()?;
+        waiting
+            .into_iter()
+            .find(|row| row.state == TransferState::Queued && !row.is_on(&held))
     }
 
     async fn execute(&self, row: &Transfer, control: &Arc<JobControl>) -> Result<()> {

@@ -2,16 +2,15 @@ import FerryCore
 import SwiftUI
 
 /// Diagnostics' sections about the core's database and its last start
-/// (SPEC §16.2, §24.3), and the export of the configuration. There is no
-/// log to set the detail of or to export until the core keeps one; a
-/// control for either would be a promise the app cannot keep.
+/// (SPEC §16.2, §24.3). There is no log to set the detail of or to export
+/// until the core keeps one; a control for either would be a promise the
+/// app cannot keep.
 struct DatabaseSections: View {
     @Environment(SetupSession.self) private var setup
     @State private var report: DatabaseReport?
     @State private var start: StartReport?
     @State private var isChecking = false
     @State private var problem: Problem?
-    @State private var exportProblem: Problem?
 
     var body: some View {
         Section {
@@ -56,6 +55,7 @@ struct DatabaseSections: View {
         } footer: {
             Text("Ferry's record of locations, settings and what has been transferred. Your files are not in it.")
         }
+        .task { await check(full: false) }
 
         if let start {
             Section("Last start") {
@@ -75,22 +75,6 @@ struct DatabaseSections: View {
                 }
             }
         }
-
-        Section {
-            Button("Export the Configuration…") {
-                Task { await export { try await setup.core.exportConfiguration(passphrase: nil) } }
-            }
-            .accessibilityIdentifier("diagnostics.export-config")
-            if let exportProblem {
-                ProblemRow(problem: exportProblem, symbol: "clock.badge")
-                    .accessibilityIdentifier("diagnostics.export.problem")
-            }
-        } header: {
-            Text("Configuration")
-        } footer: {
-            Text("Locations, connections, syncs and settings, without any password or key.")
-        }
-        .task { await check(full: false) }
     }
 
     private func check(full: Bool) async {
@@ -102,21 +86,6 @@ struct DatabaseSections: View {
             problem = nil
         } catch {
             problem = Problem(FerryError.from(error))
-        }
-    }
-
-    private func export(_ make: () async throws -> URL) async {
-        do {
-            _ = try await make()
-            exportProblem = nil
-        } catch {
-            let error = FerryError.from(error)
-            exportProblem =
-                error.isNotBuilt
-                ? Problem(
-                    "Exporting the configuration is not available yet.", advice: "Nothing was written.",
-                    error: error)
-                : Problem(error)
         }
     }
 }

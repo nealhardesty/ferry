@@ -272,6 +272,28 @@ impl Db {
         })
     }
 
+    /// Every job that reads from or writes to one of `locations` and may
+    /// still do something, by itself or when it is resumed: all but the done
+    /// and the cancelled, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn open_transfers_on(&self, locations: &[LocationId]) -> Result<Vec<Transfer>> {
+        self.read(|c| {
+            let rows: Vec<Transfer> = c
+                .prepare_cached(&format!(
+                    "SELECT {COLS} FROM transfer WHERE state NOT IN ('done', 'cancelled') ORDER BY id"
+                ))?
+                .query_map([], transfer_row)?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows
+                .into_iter()
+                .filter(|row| row.is_on(locations))
+                .collect())
+        })
+    }
+
     /// The queued job that has waited longest, if any.
     ///
     /// # Errors
@@ -413,6 +435,50 @@ impl Db {
     pub fn clear_finished_transfers(&self, finished_before: Option<UnixMillis>) -> Result<u64> {
         self.write(|tx| clear_finished(tx, finished_before))
     }
+}
+
+/// The error code of a job that was ended because a location it reads from or
+/// writes to came to lead elsewhere ([`Db::redirect_connection`]).
+pub const LED_ELSEWHERE: &str = "led_elsewhere";
+
+impl Transfer {
+    /// Whether it reads from or writes to one of `locations`.
+    #[must_use]
+    pub fn is_on(&self, locations: &[LocationId]) -> bool {
+        [self.source_location, self.dest_location]
+            .iter()
+            .flatten()
+            .any(|side| locations.contains(side))
+    }
+}
+
+/// Ends every job on `location`, whose paths were chosen at another place.
+/// One that failed is ended too: it could be resumed.
+///
+/// An import is kept instead, paused, to begin anew when a person says so:
+/// nothing in it was chosen at the old place but the folder it goes into, it
+/// deletes nothing, and the files it brings in may exist nowhere else (an
+/// app's own copies of what was shared to it). What was answered about names
+/// that were taken there is asked again.
+pub(crate) fn end_led_elsewhere(c: &Sqlite, location: LocationId, now: UnixMillis) -> Result<()> {
+    let on_it =
+        "state NOT IN ('done', 'cancelled') AND (source_location = ?1 OR dest_location = ?1)";
+    c.execute(
+        &format!(
+            "UPDATE transfer SET state = CASE state WHEN 'failed' THEN 'failed' ELSE 'paused' END, \
+             error_code = ?2, error_path = NULL, clash = 'ask', started_at = NULL, \
+             bytes_done = 0, files_done = 0 WHERE kind = 'upload' AND {on_it}"
+        ),
+        params![location, LED_ELSEWHERE],
+    )?;
+    c.execute(
+        &format!(
+            "UPDATE transfer SET state = 'failed', error_code = ?2, error_path = NULL, \
+             finished_at = ifnull(finished_at, ?3) WHERE kind <> 'upload' AND {on_it}"
+        ),
+        params![location, LED_ELSEWHERE, now],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn clear_finished(c: &Sqlite, finished_before: Option<UnixMillis>) -> Result<u64> {

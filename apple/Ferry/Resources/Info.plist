@@ -139,6 +139,44 @@
 				<string>com.apple.property-list</string>
 			</array>
 		</dict>
+		<!-- A backup with a passphrase (SPEC §13). One without ends in .json,
+		     and is opened from Restore from a Backup: claiming that type
+		     would offer Ferry for every JSON file there is. -->
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Ferry backup</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.roadwaffle.ferry.age-file</string>
+			</array>
+		</dict>
+	</array>
+
+	<!-- Files protected with age, a published format that is not Ferry's own:
+	     imported, so that an app that is its owner is asked first. -->
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.roadwaffle.ferry.age-file</string>
+			<key>UTTypeDescription</key>
+			<string>File protected with age</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>age</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 
 	<!-- Sync Now on the Lock Screen and in the Dynamic Island (SPEC §19.4,

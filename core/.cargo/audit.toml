@@ -5,14 +5,22 @@
 [advisories]
 ignore = [
     # basic-toml is unmaintained (no vulnerability is reported in it).
-    # It is here only through askama_derive, a procedural macro that reads
-    # its own configuration file while uniffi_bindgen is being compiled:
+    # It is here through two procedural macros, which read their own
+    # configuration files while something else is being compiled. No code of
+    # it is in what Ferry ships.
+    #
+    # askama_derive, while uniffi_bindgen is compiled:
     #   basic-toml <- askama_derive <- askama <- uniffi_bindgen <- uniffi
     # uniffi_bindgen is behind ferry-ffi's `bindgen` feature, which only the
     # two binding generators (`make bindings-swift`, `make bindings-kotlin`)
     # switch on. It runs on the developer's machine at build time, parses no
     # file from outside this repository, and no code of it is in the library
     # the apps link or in the `ferry` command.
-    # Remove when UniFFI moves to an askama that no longer uses it.
+    #
+    # i18n-config, while the age crate is compiled (its messages in other
+    # languages; the file read is the one in that crate):
+    #   basic-toml <- i18n-config <- i18n-embed-fl, i18n-embed-impl <- age
+    # Remove when UniFFI moves to an askama that no longer uses it, and age
+    # to an i18n-config that no longer does.
     "RUSTSEC-2026-0374",
 ]

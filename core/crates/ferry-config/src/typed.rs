@@ -20,7 +20,7 @@ const LISTS: [&str; 6] = [
 const NUMBERS: [&str; 4] = ["port", "guard_percent", "trash_days", "max_file_size"];
 
 /// The lines that are on or off.
-const SWITCHES: [&str; 11] = [
+const SWITCHES: [&str; 10] = [
     "enabled",
     "trash",
     "review_first_run",
@@ -31,7 +31,6 @@ const SWITCHES: [&str; 11] = [
     "not_on_low_power",
     "bucket_in_address",
     "unattended",
-    "mosh",
 ];
 
 /// Reads `key=value`. Nothing after the `=` takes the line out. What does

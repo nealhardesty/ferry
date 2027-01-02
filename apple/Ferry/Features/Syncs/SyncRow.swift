@@ -42,7 +42,8 @@ struct SyncRow: View {
             if stacked { SyncRowButton(sync: sync, status: status) }
         }
         .padding(.vertical, 4)
-        .opacity(status == .off ? 0.6 : 1)
+        // One that waits for its folder has something to press: not dimmed.
+        .opacity(status == .off && syncs.unpickedFolder(of: sync) == nil ? 0.6 : 1)
     }
 }
 
@@ -102,6 +103,9 @@ struct SyncStatusLine: View {
     private var words: String {
         let title = String(localized: status.title)
         switch status {
+        case .off:
+            guard let folder = syncs.unpickedFolder(of: sync) else { return title }
+            return String(localized: "Off · “\(folder.name)” was not chosen on this device yet")
         case .upToDate, .issues, .cancelled, .failed:
             guard let ended = sync.lastRun?.endedMs else { return title }
             return String(localized: "\(title) · \(SyncFormat.ago(ended))")
@@ -259,6 +263,13 @@ struct SyncRowButton: View {
         let name = sync.sync.settings.name
         Group {
             switch status {
+            case _ where syncs.unpickedFolder(of: sync) != nil && setup != nil && status != .syncing:
+                // Also for one that is off: nothing else can be done first.
+                if let folder = syncs.unpickedFolder(of: sync) {
+                    ChooseFolderButton(locationId: folder.id, identifier: "syncs.choose-folder.\(name)") {
+                        Task { await syncs.refresh() }
+                    }
+                }
             case .off:
                 EmptyView()
             case .syncing:

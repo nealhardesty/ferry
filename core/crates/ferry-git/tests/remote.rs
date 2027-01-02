@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use ferry_git::{
-    Address, CloneOptions, Credentials, Error, Net, Outcome, PullMode, Repo, Situation, clone,
-    find, inspect,
+    Address, CloneOptions, Credentials, Error, Net, Outcome, Phase, PullMode, Repo, Situation,
+    clone, find, inspect,
 };
 use support::{
     Mode, Server, TOKEN, USER, anna, assert_sound, change, git, read, request, run, write,
@@ -831,4 +831,57 @@ fn a_hostile_repository_writes_nothing_where_it_should_not() {
         assert!(made.is_err(), "{name:?} was taken");
         assert_eq!(fs::read_dir(&home).unwrap().count(), 0, "{name:?}");
     }
+}
+
+/// Ferry in a process of its own, which ends at the moment before libgit2
+/// says that `.git/shallow` is written: with the lock there.
+#[test]
+fn a_fetch_that_is_cut_off() {
+    let (Ok(root), Ok(url)) = (
+        std::env::var("FERRY_GIT_CUT_ROOT"),
+        std::env::var("FERRY_GIT_CUT_URL"),
+    ) else {
+        return;
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lock = Path::new(&root).join(".git/shallow.lock");
+    let net = Net::new(
+        Address::parse(&url).unwrap().address,
+        None,
+        None,
+        runtime.handle().clone(),
+        CancellationToken::new(),
+        Arc::new(move |at| {
+            if at.phase == Phase::Receiving && at.total > 0 && at.done == at.total {
+                fs::write(&lock, "").unwrap();
+                std::process::abort();
+            }
+        }),
+    )
+    .unwrap();
+    let _ = Repo::change(Path::new(&root)).unwrap().fetch(&net);
+}
+
+/// Until 0.13.1 no Sync that had something to receive ever succeeded again:
+/// the lock stayed, and Ferry said that another program was at work.
+#[test]
+fn a_sync_goes_on_after_a_fetch_that_was_cut_off() {
+    let (server, repo) = seeded();
+    elsewhere(&server, "new.txt", "new\n");
+    let ended = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_fetch_that_is_cut_off"])
+        .env("FERRY_GIT_CUT_ROOT", repo.root())
+        .env("FERRY_GIT_CUT_URL", server.url())
+        .output()
+        .unwrap();
+    assert!(!ended.status.success());
+    let lock = repo.root().join(".git/shallow.lock");
+    assert!(lock.exists(), "it was not cut off");
+    // What was received went with it.
+    let report = change(&repo).sync(&server.net(), &request()).unwrap();
+    assert_eq!(report.pulled, 1);
+    assert!(!lock.exists());
+    assert_eq!(read(repo.root(), "new.txt"), "new\n");
+    assert!(!repo.root().join(".git/ferry/writing-shallow").exists());
+    assert_sound(repo.root());
 }

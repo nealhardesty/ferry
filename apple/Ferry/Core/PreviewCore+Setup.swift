@@ -302,7 +302,8 @@
                 let record = LocationRecord(
                     id: old.id, name: old.name, kind: old.kind, connectionId: old.connectionId, path: path ?? old.path,
                     vaultId: old.vaultId, hasBookmark: bookmark != nil, abilities: old.abilities,
-                    probedMs: old.probedMs, createdMs: old.createdMs, updatedMs: PreviewData.now)
+                    probedMs: old.probedMs, createdMs: old.createdMs, updatedMs: PreviewData.now,
+                    placeNumber: old.placeNumber + (path ?? old.path == old.path ? 0 : 1))
                 state.locations = state.locations.map { $0.id == id ? record : $0 }
                 state.bookmarks[id] = bookmark
                 return record
@@ -356,7 +357,8 @@
                 let record = LocationRecord(
                     id: old.id, name: name, kind: old.kind, connectionId: old.connectionId, path: old.path,
                     vaultId: old.vaultId, hasBookmark: old.hasBookmark, abilities: old.abilities,
-                    probedMs: old.probedMs, createdMs: old.createdMs, updatedMs: PreviewData.now)
+                    probedMs: old.probedMs, createdMs: old.createdMs, updatedMs: PreviewData.now,
+                    placeNumber: old.placeNumber)
                 state.locations[index] = record
                 return record
             }
@@ -504,12 +506,6 @@
             StartReport(
                 databaseCreated: false, schemaBefore: 7, schemaNow: 7, migrationBackups: [],
                 interruptedRuns: 0, interruptedTransfers: 1, prunedRows: 36)
-        }
-
-        // MARK: Seams. In a preview they work, so the screens can be seen.
-
-        func exportConfiguration(passphrase: String?) async throws -> URL {
-            throw NotBuilt.error("configuration.export")
         }
 
         // MARK: What a test finds

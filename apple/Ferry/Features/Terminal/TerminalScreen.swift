@@ -28,6 +28,8 @@ private struct TerminalContent: View {
 
     @AppStorage("FerryTerminalKeys") private var showsKeys = true
     @State private var asksToClose = false
+    @State private var asksToEnd = false
+    @State private var showsSessions = false
 
     private var size: TerminalTextSize { .shared }
     private var isLocked: Bool { setup?.appLock.isLocked == true }
@@ -35,7 +37,7 @@ private struct TerminalContent: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            TerminalQuietLine(model: model) { useMosh() }
+            TerminalQuietLine(model: model)
             TerminalSurfaceView(model: model)
                 .padding(.horizontal, 4)
                 .overlay { if model.phase == .connecting { connecting } }
@@ -48,7 +50,14 @@ private struct TerminalContent: View {
         .background(Color(uiColor: .systemBackground))
         .navigationTitle(Text(verbatim: model.title))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { menu } }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                TerminalTitleView(title: model.title, carrier: model.carrier)
+            }
+            ToolbarItem(placement: .topBarTrailing) { menu }
+        }
+        .sheet(isPresented: $showsSessions) { TerminalSessionsSheet(model: model) }
+        .problemAlert($model.problem)
         .onAppear {
             if model.isLive, !isLocked { _ = model.surface.becomeFirstResponder() }
         }
@@ -111,17 +120,15 @@ private struct TerminalContent: View {
         } message: {
             Text("What runs in it on the computer ends.")
         }
-    }
-
-    private func useMosh() {
-        Task {
-            do {
-                try await keeper.useMosh(for: model)
-                await setup?.refresh()
-            } catch {
-                services.problem = Problem(
-                    FerryError.from(error), title: "Could not switch mosh on", in: model.place.locationId)
-            }
+        .confirmationDialog(
+            "End the session “\(model.details.session?.name ?? "")”?", isPresented: $asksToEnd,
+            titleVisibility: .visible
+        ) {
+            Button("End Session", role: .destructive) { model.endShownSession() }
+                .accessibilityIdentifier("terminal.end.confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("What runs in it on the computer ends.")
         }
     }
 
@@ -165,8 +172,56 @@ private struct TerminalContent: View {
 
     // MARK: The menu
 
+    @ViewBuilder private func sessionItems(_ session: TerminalTmux) -> some View {
+        Section {
+            Button {
+                showsSessions = true
+            } label: {
+                Label("Sessions…", systemImage: "rectangle.stack")
+            }
+            .disabled(model.phase != .open)
+            .accessibilityIdentifier("terminal.menu.sessions")
+            Button {
+                model.newSession()
+            } label: {
+                Label("New Session", systemImage: "plus")
+            }
+            .disabled(model.phase != .open)
+            .accessibilityIdentifier("terminal.menu.new-session")
+            if session.canFit, session.openElsewhere || !session.fits {
+                Toggle(
+                    isOn: Binding {
+                        session.fits
+                    } set: {
+                        model.fit($0)
+                    }
+                ) {
+                    Label("Fit to This Screen", systemImage: "arrow.down.right.and.arrow.up.left")
+                    Text("Changes its size on the other device too")
+                }
+                .disabled(model.phase != .open)
+                .accessibilityIdentifier("terminal.menu.fit")
+            }
+            Button {
+                keeper.close(model)
+            } label: {
+                Label("Leave It Running", systemImage: "rectangle.portrait.and.arrow.right")
+            }
+            .accessibilityIdentifier("terminal.menu.leave")
+            Button(role: .destructive) {
+                asksToEnd = true
+            } label: {
+                Label("End Session…", systemImage: "xmark")
+            }
+            .disabled(model.phase != .open)
+            .accessibilityIdentifier("terminal.menu.end")
+        }
+    }
+
     private var menu: some View {
         Menu {
+            // First, for the menu is longer than an iPhone with its keyboard.
+            if let session = model.details.session, model.isOpen { sessionItems(session) }
             Section {
                 Button {
                     model.surface.paste(nil)
@@ -207,9 +262,11 @@ private struct TerminalContent: View {
                     .accessibilityIdentifier("terminal.menu.keys")
             }
             Section {
-                if let location = services.location(model.place.locationId) {
+                if model.details.session == nil || !model.isOpen,
+                    let location = services.location(model.place.locationId)
+                {
                     Button {
-                        keeper.start(location, folder: nil, in: pane)
+                        keeper.start(location, .new, folder: nil, in: pane)
                     } label: {
                         Label("New Terminal", systemImage: "plus")
                     }
@@ -229,12 +286,14 @@ private struct TerminalContent: View {
                 PaneMenuItems(pane: pane)
             }
             Section {
-                Button(role: .destructive) {
-                    if model.isOpen { asksToClose = true } else { keeper.close(model) }
-                } label: {
-                    Label("Close Terminal", systemImage: "xmark")
+                if model.details.session == nil || !model.isOpen {
+                    Button(role: .destructive) {
+                        if model.isOpen { asksToClose = true } else { keeper.close(model) }
+                    } label: {
+                        Label("Close Terminal", systemImage: "xmark")
+                    }
+                    .accessibilityIdentifier("terminal.menu.close")
                 }
-                .accessibilityIdentifier("terminal.menu.close")
             }
         } label: {
             Label("Terminal Actions", systemImage: "ellipsis.circle")
@@ -243,40 +302,23 @@ private struct TerminalContent: View {
     }
 }
 
-/// One quiet line over the terminal: no word from the computer (mosh), or
-/// something worth knowing once. It takes nothing away from what is shown.
+/// One quiet line over the terminal: no word from the computer (mosh), a
+/// connection that is made again (tmux), or something worth knowing once.
+/// It takes nothing away from what is shown.
 struct TerminalQuietLine: View {
     let model: TerminalModel
-    let useMosh: () -> Void
 
-    var body: some View {
+    // Larger than this, and it would take the screen it stands over.
+    var body: some View { said.dynamicTypeSize(...DynamicTypeSize.accessibility1) }
+
+    @ViewBuilder private var said: some View {
         if case .waiting(let since) = model.phase {
             TimelineView(.periodic(from: .now, by: 1)) { time in
                 line("wifi.slash") { Text(verbatim: Self.silence(since: since, now: time.date)) }
             }
             .accessibilityIdentifier("terminal.waiting")
-        } else if model.note == .offersMosh {
-            HStack {
-                Text("mosh keeps a terminal open when the network changes, and this computer has it.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Button("Use mosh", action: useMosh)
-                    .fontWeight(.semibold)
-                    .accessibilityHint(Text("Counts from the next terminal on."))
-                    .accessibilityIdentifier("terminal.note.mosh")
-                Button {
-                    model.dismissNote()
-                } label: {
-                    Label("Not Now", systemImage: "xmark").labelStyle(.iconOnly)
-                }
-                .accessibilityIdentifier("terminal.note.dismiss")
-            }
-            .font(.footnote)
-            .buttonStyle(.borderless)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 12)
-            .background(.bar)
+        } else if case .reconnecting(_, let trying) = model.phase {
+            reconnecting(trying)
         } else if let note = model.note {
             Button {
                 model.dismissNote()
@@ -289,17 +331,36 @@ struct TerminalQuietLine: View {
         }
     }
 
-    static func words(_ note: TerminalModel.Note) -> Text {
-        switch note {
-        case .overSSH(let code):
-            errorWords(code: code).map(Text.init(verbatim:))
-                ?? Text("mosh does not work here, so the terminal uses SSH.")
-        case .offersMosh: Text("This computer has mosh.")
-        case .moshNext:
-            Text(
-                "The next terminal uses mosh. mosh sends the screen, not what went before it. tmux on the computer keeps the history."
-            )
+    @ViewBuilder private func reconnecting(_ trying: Bool) -> some View {
+        if trying {
+            line("arrow.triangle.2.circlepath") { Text("Connecting again. What runs there goes on.") }
+                .accessibilityIdentifier("terminal.reconnecting")
+        } else {
+            HStack {
+                Text("The computer does not answer. What runs there goes on.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("terminal.reconnecting")
+                Spacer()
+                Button("Connect Now") { model.connectNow() }
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("terminal.reconnecting.now")
+            }
+            .font(.footnote)
+            .buttonStyle(.borderless)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
+            .background(.bar)
         }
+    }
+
+    static func words(_ note: TerminalModel.Note) -> Text {
+        let codes =
+            switch note {
+            case .without(let codes): codes
+            case .said(let code): [code]
+            }
+        return Text(verbatim: codes.compactMap { errorWords(code: $0) }.joined(separator: " "))
     }
 
     static func silence(since: Date, now: Date) -> String {
@@ -362,7 +423,7 @@ private struct TerminalEndedBar: View {
                         .foregroundStyle(.secondary)
                 }
                 if tellsNow {
-                    Text("To keep a program running while you are away, start tmux on the computer and run it inside.")
+                    Text("With tmux on the computer, what runs goes on while you are away, and Ferry comes back to it.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("terminal.ended.tmux")
@@ -381,7 +442,7 @@ private struct TerminalEndedBar: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .background(.bar)
         .onAppear {
-            guard ending.whileAway, !wasTold else { return }
+            guard ending.whileAway, model.details.notUsed.contains(SshCode.noTmux), !wasTold else { return }
             tellsNow = true
             wasTold = true
         }
@@ -415,7 +476,7 @@ private struct TerminalEndedBar: View {
         // It would end the same way: nothing is offered and then refused.
         case nil where ending.error?.code == SshCode.noShell: EmptyView()
         case nil:
-            Button("Connect Again") { model.connectAgain() }
+            Button(ending.leftRunning ? "Go Back to It" : "Connect Again") { model.connectAgain() }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("terminal.ended.again")
         }
@@ -446,6 +507,9 @@ struct TerminalEndWords {
                 headline = error.headline
                 advice = error.advice
             }
+        } else if ending.leftRunning {
+            headline = "You left the session."
+            advice = "What runs in it goes on."
         } else if let status = ending.status, status != 0 {
             headline = "The shell ended with status \(status)."
             advice = nil
@@ -511,7 +575,7 @@ struct OpenTerminalButton: View {
         if keeper.hasTerminal(location.id) {
             Button {
                 if let folder {
-                    keeper.start(location, folder: folder, in: pane)
+                    keeper.start(location, .inFolder, folder: folder, in: pane)
                 } else {
                     keeper.open(location, in: pane)
                 }

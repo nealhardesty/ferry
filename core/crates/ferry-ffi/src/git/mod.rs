@@ -17,6 +17,8 @@ use std::sync::Arc;
 pub use github_types::*;
 pub use types::*;
 
+pub(crate) use run::{is_clone_name, valid_pin};
+
 use calls::{count, page_of};
 use ferry_db::{AutoSync, keys};
 use ferry_engine::trigger::Trigger;

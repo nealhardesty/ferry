@@ -6,11 +6,13 @@
 //! Read against another folder, every file that is missing there looks
 //! deleted and would be deleted on the other side (SPEC §7, P1). So:
 //!
-//! 1. the runs of every sync concerned are ended, and no new one starts;
-//! 2. the change and the forgetting are one transaction (`ferry-db`);
+//! 1. the runs of every sync concerned are ended, and no new one starts; so
+//!    are the copies, moves and deletions in the queue;
+//! 2. the change and the forgetting are one transaction (`ferry-db`), in
+//!    which those copies, moves and deletions end for good;
 //! 3. what was built for the old place is dropped: stores, unlocked vaults,
 //!    and a plan that waited for approval;
-//! 4. runs may start again. The first is a first run, which never deletes,
+//! 4. runs and transfers may start again. The first run is a first run, which never deletes,
 //!    and it shows its plan and waits.
 //!
 //! A run keeps the read half of its sync's lock from before it opens a
@@ -59,9 +61,13 @@ impl Gates {
     }
 }
 
-/// Syncs of which no run is under way, and none starts while this is kept.
+/// Syncs of which no run is under way, and none starts while this is kept;
+/// and the same of transfers, for locations.
 #[must_use]
-pub(crate) struct Still(BTreeMap<i64, OwnedRwLockWriteGuard<()>>);
+pub(crate) struct Still {
+    syncs: BTreeMap<i64, OwnedRwLockWriteGuard<()>>,
+    transfers: Option<ferry_ops::Held>,
+}
 
 impl Shared {
     /// Ends the runs of these syncs, waits until they have ended, and lets
@@ -90,21 +96,32 @@ impl Shared {
             .await;
             *slot = Some(guard);
         }
-        Still(
-            held.into_iter()
+        Still {
+            syncs: held
+                .into_iter()
                 .filter_map(|(id, guard)| Some((id, guard?)))
                 .collect(),
-        )
+            transfers: None,
+        }
     }
 
-    /// As [`Shared::still`], for every sync reached through something.
+    /// As [`Shared::still`], for every sync reached through something, and
+    /// for the queue: no copy, move or deletion there runs or starts.
     pub(crate) async fn still_through(&self, through: Through) -> Result<Still, FerryError> {
         loop {
-            let still = self.still(&self.db.reached(through)?.syncs).await;
-            // A sync may have been made while this waited.
-            let now = self.db.reached(through)?.syncs;
-            if now.iter().all(|sync| still.0.contains_key(&sync.0)) {
-                for sync in now {
+            let before = self.db.reached(through)?;
+            let mut still = self.still(&before.syncs).await;
+            let held = self.ops.hold(&before.locations).await?;
+            // A sync or a location may have been made while this waited.
+            let now = self.db.reached(through)?;
+            if held.covers(&now.locations)
+                && now
+                    .syncs
+                    .iter()
+                    .all(|sync| still.syncs.contains_key(&sync.0))
+            {
+                still.transfers = Some(held);
+                for sync in now.syncs {
                     // What the system still carries is for the old place.
                     // One that cannot be stopped is ended with the change,
                     // in the same transaction, and is never recorded.
@@ -144,12 +161,12 @@ impl Shared {
     /// The end of every such change: a plan that waited was made for the
     /// folders as they were.
     pub(crate) fn sides_changed(&self, still: Still) {
-        for sync_id in still.0.keys() {
+        for sync_id in still.syncs.keys() {
             crate::sync_runs::forget_approval(self, *sync_id);
         }
         // After the plans are gone: see `Core::approve_run`.
         self.syncs.gates.changes.fetch_add(1, Ordering::AcqRel);
-        let any = !still.0.is_empty();
+        let any = !still.syncs.is_empty();
         drop(still);
         if any {
             self.syncs_changed();
@@ -160,7 +177,7 @@ impl Shared {
 /// Whether a connection saved as `before` may reach other files when it is
 /// saved as `after`. Everything a server is found by or tells people apart
 /// by counts. What cannot change which files are seen does not: the name,
-/// the password or key, an accepted key or certificate, mosh, and the way a
+/// the password or key, an accepted key or certificate, what carries a terminal, and the way a
 /// bucket's address is written. In doubt the answer is yes: it costs one
 /// question, and the other mistake costs files.
 pub(crate) fn leads_elsewhere(before: &ferry_db::Connection, after: &ConnectionDraft) -> bool {
@@ -176,7 +193,7 @@ pub(crate) fn leads_elsewhere(before: &ferry_db::Connection, after: &ConnectionD
 /// What decides which files a connection reaches, each part written in one
 /// way only. A setting added to a kind has to be placed here or ignored by
 /// name.
-fn place(settings: &ConnectionSettings) -> Vec<String> {
+pub(crate) fn place(settings: &ConnectionSettings) -> Vec<String> {
     use crate::connections::{DriveSettings, S3Settings, SmbSettings, WebDavSettings};
     use crate::ssh::SshSettings;
     let host = |host: &str| host.trim().trim_end_matches('.').to_lowercase();
@@ -246,7 +263,9 @@ fn place(settings: &ConnectionSettings) -> Vec<String> {
                 public_key: _,
                 host_key: _,
                 folder,
-                mosh: _,
+                terminal: _,
+                // Ferry's own, and changed by `accept_ssh_files` alone.
+                files: _,
             } = ssh;
             vec![
                 host(home),

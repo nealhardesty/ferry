@@ -185,6 +185,10 @@ final class PDFFlowTests: PDFFlowTestCase {
             swipe(app, left: true)
             says(app, "Page \(page) of 40", "after a swipe")
         }
+        // Left as a person leaves it. Ended within 0.1 s of the swipe, it
+        // had once not written the page yet (2027-01-02, a busy Mac).
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 30), "Ferry did not go to the background")
         app.terminate()
 
         app = launch(plain)

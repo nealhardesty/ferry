@@ -621,6 +621,15 @@ fn nothing_is_lost_when_another_person_signs_in_to_an_account() {
         assert!(db.pair(pair)?.snapshot_since.is_some());
         assert!(!db.sync(id)?.needs_preview);
 
+        // A deletion that could be resumed, for the person before.
+        let spec = ferry_db::NewTransfer::new(
+            ferry_db::TransferKind::Delete,
+            ferry_db::LocationId(drive.id),
+            vec!["a".into()],
+        );
+        let job = db.enqueue_transfer(&spec, 1)?.id;
+        db.fail_transfer(job, "unreachable", None, 2)?;
+
         *fake.who.lock().unwrap() = "another@example.com".into();
         let begun = core
             .begin_drive_sign_in(draft(Some(account.id), ""))
@@ -631,6 +640,19 @@ fn nothing_is_lost_when_another_person_signs_in_to_an_account() {
         assert_eq!(now.login.as_deref(), Some("another@example.com"));
         assert!(db.pair(pair)?.snapshot_since.is_none());
         assert!(db.sync(id)?.needs_preview);
+        core.resume_transfer(job.0).unwrap_err();
+
+        // The app ends after Google answered and before it was written down
+        // who that is: taken for another person's at the next start.
+        let job = db.enqueue_transfer(&spec, 3)?.id;
+        db.establish_snapshot(pair, None, None, 4)?;
+        super::settle_cut_short(db)?;
+        assert!(db.pair(pair)?.snapshot_since.is_some(), "not cut short");
+        db.set_meta(&format!("drive.signing-in.{}", account.id), "1")?;
+        super::settle_cut_short(db)?;
+        assert!(db.pair(pair)?.snapshot_since.is_none());
+        assert_eq!(db.transfer(job)?.state, ferry_db::TransferState::Failed);
+        assert_eq!(db.account(ferry_db::AccountId(account.id))?.login, None);
         Ok::<_, crate::error::FerryError>(())
     })
     .unwrap();

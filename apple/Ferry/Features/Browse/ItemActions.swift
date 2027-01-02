@@ -152,6 +152,22 @@ struct ItemActions {
         prompts.sharing = ShareRequest(items: files)
     }
 
+    /// Opens a backup of Ferry's that is in a location, on a server too
+    /// (SPEC §13): what it holds is shown first.
+    func restore(from item: BrowseItem) {
+        Task {
+            do {
+                let opened = try await services.core.openFile(item: item) { _ in }
+                let file = try ExportedFile.url(for: opened)
+                let copy = try await Task.detached { try BackupFolder.fetch(file) }.value
+                AppRouter.shared.go(.restore(copy))
+            } catch {
+                services.problem = Problem(
+                    FerryError.from(error), title: "Could not open “\(item.name)”", in: item.locationId)
+            }
+        }
+    }
+
     /// Takes a drop: Ferry's own rows are queued as a copy or a move, and
     /// files from another app are brought in.
     func drop(_ things: [DroppedThing], onto destination: ItemPlace) -> Bool {
@@ -365,6 +381,13 @@ struct ItemMenu: View {
                 .disabled(why != nil)
             }
             OpenBesideButton(item: item, siblings: inFolder ? actions.model.items : nil, actions: actions)
+            if item.kind == .file, BackupFolder.looksLikeBackup(item.name) {
+                Button {
+                    actions.restore(from: item)
+                } label: {
+                    Label("Restore from This Backup", systemImage: "arrow.counterclockwise")
+                }
+            }
             if !inFolder {
                 Button {
                     actions.reveal(item)

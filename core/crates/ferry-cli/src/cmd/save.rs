@@ -75,6 +75,7 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         ));
     }
     let opened = FileVersion {
+        place: None,
         size: args.number::<u64>("size")?,
         modified_ms: args.number::<i64>("since")?,
         version: args.value("tag").map(str::to_owned),

@@ -53,6 +53,7 @@ mod abilities;
 mod accounts;
 mod backends;
 mod background;
+mod backup;
 mod build_info;
 mod by_itself;
 mod cloud;
@@ -103,6 +104,11 @@ pub use crate::backends::BackendInfo;
 pub use crate::background::{
     DueRan, DueReport, DueRequest, DueRun, DueWaiting, NoticeKind, NoticeRecord, StandingState,
     SyncStanding, WakeKind,
+};
+pub use crate::backup::{
+    BackupAsked, BackupAskedKind, BackupContents, BackupFile, BackupItem, BackupItemKind,
+    BackupOptions, BackupPassphrase, BackupRestored, BackupStanding, BackupStatus, BackupWritten,
+    RestoredRepository,
 };
 pub use crate::build_info::{BuildInfo, build_info};
 pub use crate::cloud::{
@@ -162,8 +168,10 @@ pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, Secre
 pub use crate::settings::SettingRecord;
 pub use crate::skips::{CopiesRemoved, SkippedFolder, SyncCreatedSkipping, UnskipOutcome};
 pub use crate::ssh::{
-    SshHostKey, SshKey, SshSettings, SshSignIn, TerminalSession, TerminalSize, TerminalState,
-    TerminalSupport, ssh_fingerprint, ssh_host_key, ssh_make_key, ssh_read_key,
+    SshFiles, SshHostKey, SshKey, SshSettings, SshSignIn, SshTerminal, TerminalDetails,
+    TerminalSession, TerminalSize, TerminalStart, TerminalState, TerminalSupport, TerminalTmux,
+    TerminalTmuxSession, TerminalWay, ssh_files_code, ssh_fingerprint, ssh_host_key, ssh_make_key,
+    ssh_read_key,
 };
 pub use crate::sync_runs::{
     ConflictChoice, ConflictKind, ConflictPage, ConflictRecord, ConflictResolution,

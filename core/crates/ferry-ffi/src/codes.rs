@@ -65,6 +65,11 @@ pub const TLS_UNTRUSTED: &str = "store.tls.untrusted";
 /// Tailscale.
 pub(crate) const TAILSCALE_OFF: &str = "store.unreachable.tailscale_off";
 
+/// A device folder from a backup that was not picked on this device yet
+/// (SPEC §13). The app answers it with the button that picks it:
+/// `Core::pick_location_folder`.
+pub(crate) const FOLDER_NOT_PICKED: &str = "store.unreachable.folder_not_picked";
+
 /// Every code an item, a transfer or a store error can carry.
 pub(crate) const CODES: &[Code] = &[
     // The kinds.
@@ -161,6 +166,11 @@ pub(crate) const CODES: &[Code] = &[
     ),
     row("tailscale_off", Family::Reason, "Tailscale is off."),
     row(
+        "folder_not_picked",
+        Family::Reason,
+        "This folder came from a backup. Pick it on this device first.",
+    ),
+    row(
         "share_level",
         Family::Reason,
         "Only shares are here. Open a share first.",
@@ -198,7 +208,17 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "no_files",
         Family::Reason,
-        "This computer allows a terminal only, and no files.",
+        "This computer gives no way to its files.",
+    ),
+    row(
+        "files_another_way",
+        Family::Reason,
+        "This computer no longer gives its files as before. Another way may show other folders.",
+    ),
+    row(
+        "files_failed",
+        Family::Reason,
+        "This computer's SFTP did not start.",
     ),
     row(
         "no_common_encryption",
@@ -210,6 +230,11 @@ pub(crate) const CODES: &[Code] = &[
         "names_not_kept",
         Family::Reason,
         "The app closed before this could finish, and names inside a vault are not written down.",
+    ),
+    row(
+        "led_elsewhere",
+        Family::Whole,
+        "The connection or folder it was for was changed, so it was stopped.",
     ),
     row(
         "name_forbidden_character",
@@ -761,7 +786,17 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "store.ssh.no-files",
         Family::Whole,
-        "This computer allows a terminal only, and no files.",
+        "This computer gives no way to its files.",
+    ),
+    row(
+        "store.ssh.files-another-way",
+        Family::Whole,
+        "This computer no longer gives its files as before. Another way may show other folders.",
+    ),
+    row(
+        "store.ssh.files-failed",
+        Family::Whole,
+        "This computer's SFTP did not start.",
     ),
     row(
         "store.ssh.encryption",
@@ -812,22 +847,67 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "terminal.mosh.missing",
         Family::Whole,
-        "This computer has no mosh, so the terminal uses SSH. It ends when the connection is lost.",
+        "This computer has no mosh.",
     ),
     row(
         "terminal.mosh.no-utf8",
         Family::Whole,
-        "mosh needs a UTF-8 locale, which this computer does not have, so the terminal uses SSH.",
+        "mosh needs a UTF-8 locale, which this computer does not have.",
     ),
     row(
         "terminal.mosh.no-answer",
         Family::Whole,
-        "mosh does not get through to this computer, so the terminal uses SSH. Its UDP ports 60000 to 61000 may be closed.",
+        "mosh does not get through to this computer. Its UDP ports 60000 to 61000 may be closed.",
     ),
     row(
         "terminal.mosh.failed",
         Family::Whole,
-        "mosh did not start on this computer, so the terminal uses SSH.",
+        "mosh did not start on this computer.",
+    ),
+    row(
+        "terminal.tmux.missing",
+        Family::Whole,
+        "This computer has no tmux, so what runs here ends with the connection.",
+    ),
+    row(
+        "terminal.tmux.no-utf8",
+        Family::Whole,
+        "tmux needs a UTF-8 locale, which this computer does not have, so what runs here ends with the connection.",
+    ),
+    row(
+        "terminal.tmux.other-version",
+        Family::Whole,
+        "tmux on this computer was updated while its sessions run, and does not let Ferry in. The command tmux attach may still reach them.",
+    ),
+    row(
+        "terminal.tmux.failed",
+        Family::Whole,
+        "tmux does not work on this computer, so what runs here ends with the connection.",
+    ),
+    row(
+        "terminal.tmux.was-gone",
+        Family::Whole,
+        "The session that was here has ended. This is a new one.",
+    ),
+    row(
+        "terminal.tmux.folder-gone",
+        Family::Whole,
+        "The folder is not there any more, so this session began in the home folder.",
+    ),
+    row(
+        "terminal.typed-lost",
+        Family::Whole,
+        "What you typed while the connection was down was not sent.",
+    ),
+    row(
+        "terminal.tmux.gone",
+        Family::Whole,
+        "This tmux session has ended.",
+    ),
+    row(
+        "terminal.tmux.not-used",
+        Family::Whole,
+        "This terminal does not use tmux.",
     ),
 ];
 
@@ -848,6 +928,8 @@ pub(crate) fn stable(code: String) -> String {
         Some("sign_in_more") => "store.ssh.sign-in.more",
         Some("no_shell") => "store.ssh.no-shell",
         Some("no_files") => "store.ssh.no-files",
+        Some("files_another_way") => "store.ssh.files-another-way",
+        Some("files_failed") => "store.ssh.files-failed",
         Some("no_common_encryption") => "store.ssh.encryption",
         _ => return code,
     };
@@ -939,16 +1021,19 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 33] = [
+    const REASONS: [Reason; 36] = [
         Reason::HostKeyUnknown,
         Reason::HostKeyChanged,
         Reason::SignInMethod,
         Reason::SignInMore,
         Reason::NoShell,
         Reason::NoFiles,
+        Reason::FilesAnotherWay,
+        Reason::FilesFailed,
         Reason::NoCommonEncryption,
         Reason::TailscaleOff,
         Reason::DiskError,
+        Reason::FolderNotPicked,
         Reason::ShareLevel,
         Reason::SharesNotListed,
         Reason::NotAFolder,
@@ -1014,6 +1099,8 @@ mod tests {
             (Reason::SignInMore, "store.ssh.sign-in.more"),
             (Reason::NoShell, "store.ssh.no-shell"),
             (Reason::NoFiles, "store.ssh.no-files"),
+            (Reason::FilesAnotherWay, "store.ssh.files-another-way"),
+            (Reason::FilesFailed, "store.ssh.files-failed"),
             (Reason::NoCommonEncryption, "store.ssh.encryption"),
         ] {
             assert_eq!(stable(format!("store.auth.{}", reason.code())), code);

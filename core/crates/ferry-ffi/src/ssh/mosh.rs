@@ -8,12 +8,15 @@ use ferry_store::RelPath;
 use ferry_store::backend::ssh::{MoshStart, SshServer};
 
 use super::TerminalSize;
-use super::terminal::{Line, PIECE, TerminalState};
+use super::terminal::{Line, PIECE, TerminalState, TerminalWay};
 use crate::error::FerryError;
 
 /// How long the computer may take to answer over UDP before it is held to be
-/// out of reach that way.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// out of reach that way, when mosh is what the person chose.
+pub(super) const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The same when there is another way to go on.
+pub(super) const SHORT_PATIENCE: Duration = Duration::from_secs(3);
 
 /// How long typed text is held back at most for the probe of widths to end.
 /// It reads the terminal, and would take the text for the terminal's
@@ -84,7 +87,11 @@ pub(super) async fn start(
 
 /// Waits for the computer's first answer over UDP. An error leaves the line
 /// untouched: nothing was shown, and what was typed still waits in it.
-pub(super) async fn answered(client: &Client, line: &Line) -> Result<(), NotOverMosh> {
+pub(super) async fn answered(
+    client: &Client,
+    line: &Line,
+    patience: Duration,
+) -> Result<(), NotOverMosh> {
     let done = line.done();
     let mut states = client.watch();
     let answered = async {
@@ -97,7 +104,7 @@ pub(super) async fn answered(client: &Client, line: &Line) -> Result<(), NotOver
             farewell(client).await;
             Err(NotOverMosh::Ended)
         }
-        answered = tokio::time::timeout(PATIENCE, answered) => match answered {
+        answered = tokio::time::timeout(patience, answered) => match answered {
             Ok(true) => Ok(()),
             _ => {
                 client.close();
@@ -110,7 +117,7 @@ pub(super) async fn answered(client: &Client, line: &Line) -> Result<(), NotOver
 /// Carries a session that [`answered`] to its end.
 pub(super) async fn carry(client: Client, line: &mut Line) {
     let done = line.done();
-    line.carried_by_mosh(true);
+    line.carried_by(TerminalWay::Mosh);
     line.say(TerminalState::Open);
 
     let moved = line.moved();

@@ -107,6 +107,36 @@ final class AccessibilityAuditTests: FlowTestCase {
         XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
     }
 
+    /// The backup's screens (SPEC §13.3), each reached as a person does:
+    /// what a backup holds and what is left are behind its passphrase.
+    func testTheBackupScreensPassTheAuditAtTheDefaultTextSize() throws {
+        try auditBackup(extra: [], suffix: "")
+    }
+
+    func testTheBackupScreensPassTheAuditAtTheLargestTextSize() throws {
+        try auditBackup(extra: Self.largest, suffix: "-xxxl")
+    }
+
+    private func auditBackup(extra: [String], suffix: String) throws {
+        let preview = ["-FerryPreviewCore", "YES", "-FerryWelcome", "skip"] + extra
+        var app = launch(preview + ["-FerrySettings", "backup"])
+        wait(app, "backup.choose.icloud", "where the copies go")
+        var problems = try issues(in: app, on: "backup" + suffix)
+        app.terminate()
+
+        app = launch(preview + ["-FerryPreviewScenario", "fresh", "-FerrySheet", "restore"])
+        type(app, "restore.passphrase", "a boat for two", "the passphrase")
+        problems += try issues(in: app, on: "restore-passphrase" + suffix)
+        tap(app, "restore.open", "Open")
+        wait(app, "restore.go", "Restore")
+        problems += try issues(in: app, on: "restore-contents" + suffix)
+        tap(app, "restore.go", "Restore")
+        wait(app, "restore.finished", "that everything is here")
+        problems += try issues(in: app, on: "restore-left" + suffix)
+        noteContrast()
+        XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
+    }
+
     /// What the audit said that is kept with the test's results and
     /// printed, but not failed on. Mostly contrast. The audit measures pixels, and what
     /// it finds is the system's own colours (secondary labels, white on

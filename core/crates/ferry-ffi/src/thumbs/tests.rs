@@ -697,7 +697,9 @@ fn a_row_that_waits_for_wifi_ends_when_the_core_stops() {
                 .await
             }
         });
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        // Long enough for the row to have begun on a busy computer: one that
+        // begins after the stop is told `core.stopped` instead.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         assert!(!row.is_finished());
         core.stop().await;
         let ended = row.await.unwrap().unwrap_err();

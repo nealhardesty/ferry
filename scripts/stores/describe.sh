@@ -18,7 +18,12 @@ Test stores are up (loopback only, throwaway credentials):
   SSH     127.0.0.1:11022          user ferry          password ferry-test-secret
                                    11023 without OpenSSH's additions to SFTP, 11024 files only,
                                    11025 a disk of 8 MB, 11026 asks for the password in its own words,
-                                   11027 Dropbear in place of OpenSSH, 11028 the same with no file server
+                                   11027 Dropbear in place of OpenSSH, 11028 a terminal and no files
+                                   Without SFTP: 11050 OpenSSH with its file server not offered,
+                                   11051 OpenSSH and GNU's commands, 11052 Dropbear, BusyBox and scp,
+                                   11053 the same without scp, stat and cksum
+                                   11041 a tmux of each age (users t23 to t36), 11042 Debian with tmux
+                                   where Homebrew puts it, 11043 the same without a UTF-8 locale
 
   eval "$(scripts/stores/env.sh)"   exports these as FERRY_TEST_* variables
   make stores-down                  stops them and deletes their data

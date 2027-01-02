@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::address::Address;
 use crate::error::{Error, Kind, Result};
-use crate::repo::Repo;
+use crate::repo::{Repo, ShallowMark};
 use crate::setup;
 use crate::transport::{Op, during};
 
@@ -169,10 +169,17 @@ impl Net {
         }
     }
 
-    fn receiving(&self) -> RemoteCallbacks<'static> {
+    /// `mark`: libgit2 writes `.git/shallow` once all is received, and says
+    /// nothing before it does.
+    fn receiving(&self, mark: Option<ShallowMark>) -> RemoteCallbacks<'static> {
         let mut callbacks = RemoteCallbacks::new();
         let net = self.clone();
         callbacks.transfer_progress(move |at| {
+            if at.received_objects() >= at.total_objects()
+                && let Some(mark) = &mark
+            {
+                mark.set();
+            }
             let n = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
             let bytes = n(at.received_bytes());
             if at.received_objects() < at.total_objects() || at.total_deltas() == 0 {
@@ -205,11 +212,12 @@ impl Net {
         // The one `+` in this crate: it is about what Ferry knows of the
         // remote, not about the remote or a local branch.
         let track = format!("+refs/heads/*:{ours}/*");
+        let mark = repo.shallow_mark()?;
         during(&self.op, || {
             let mut remote = repo.git.remote_anonymous(self.address.as_str())?;
             let mut options = FetchOptions::new();
             options
-                .remote_callbacks(self.receiving())
+                .remote_callbacks(self.receiving(Some(mark)))
                 .prune(FetchPrune::On)
                 .update_fetchhead(false)
                 .download_tags(AutotagOption::Auto);
@@ -474,7 +482,7 @@ pub fn clone(net: &Net, folder: &Path, options: &CloneOptions) -> Result<Repo> {
     let cloned = during(&net.op, || {
         let mut fetch = FetchOptions::new();
         fetch
-            .remote_callbacks(net.receiving())
+            .remote_callbacks(net.receiving(None))
             .update_fetchhead(false);
         if let Some(depth) = options.depth {
             fetch.depth(i32::try_from(depth.max(1)).unwrap_or(i32::MAX - 1));

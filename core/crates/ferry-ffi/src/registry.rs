@@ -279,6 +279,14 @@ impl Shared {
                 }
                 return Ok(vault);
             }
+            if location.waits_for.is_some() {
+                return Err(ferry_store::Error::unreachable(
+                    "this folder came from a backup and was not picked on this device yet",
+                )
+                .with_reason(ferry_store::Reason::FolderNotPicked)
+                .with_retryable(false)
+                .into());
+            }
             // SPEC §8.8: a host reached only over Tailscale, with
             // Tailscale off, is not tried. The answer would be a timeout
             // a minute long; this one names the cause.
@@ -446,6 +454,9 @@ impl Shared {
             hidden: true,
             parent_location_id: None,
             parent_path: None,
+            waits_for: None,
+            origin: None,
+            place_number: 0,
         };
         if self.tailscale_off_for(&location) == Some(backends::Tailnet::Only) {
             return Err(self.not_tried_without_tailscale(connection_id.unwrap_or(0)));
@@ -518,7 +529,15 @@ impl Shared {
         if let Some(server) = self.ssh_server_in_use(connection_id) {
             return Ok(server);
         }
-        let server = backends::ssh_server(ssh, secret)?;
+        let mut known = ssh.clone();
+        self.know_the_way(connection_id, &mut known)?;
+        let config = backends::ssh_config(&known, secret)?;
+        let config = config.on_files_way(crate::ssh::files::keeper(
+            self.db.clone(),
+            connection_id,
+            known,
+        ));
+        let server = ferry_store::backend::ssh::SshServer::new(config)?;
         let mut servers = locked(&self.registry.ssh_servers);
         if self.registry.changes() != as_of {
             return Ok(server);

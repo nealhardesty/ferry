@@ -97,8 +97,8 @@ final class EditorModel {
             if let draft = offeredDraft, draft.returns == true {
                 // Written against the file as it was then: a save finds out
                 // whether it has changed since, as any save does.
-                file.seen = draft.seen
                 restoreDraft()
+                file.seen = draft.seen
             }
         } catch {
             loadFailure = .Corrupt(
@@ -151,7 +151,8 @@ final class EditorModel {
             EditorDraft(
                 locationId: file.item.locationId, path: file.item.path, text: text,
                 keptAtMs: Int64(Date().timeIntervalSince1970 * 1_000), seenSize: file.seen.size,
-                seenModifiedMs: file.seen.modifiedMs, seenVersion: file.seen.version, returns: isCutShort ? true : nil))
+                seenModifiedMs: file.seen.modifiedMs, seenVersion: file.seen.version, seenPlace: file.seen.place,
+                returns: isCutShort ? true : nil))
     }
 
     /// The vault locks: what is not saved waits in memory for the file to be
@@ -179,6 +180,16 @@ final class EditorModel {
         guard let draft = offeredDraft else { return }
         offeredDraft = nil
         isEditing = true
+        if !draft.seen.isSamePlace(as: file.seen) {
+            // It was written for a file at another place. The one here has
+            // its name and nothing else: a save asks first. The working
+            // copy is of the file here, so the text is not saved through it.
+            if file.workingCopy != nil, let data = try? file.data() {
+                file.workingCopy = nil
+                file.content = .memory(data)
+            }
+            file.seen = draft.seen
+        }
         text = draft.text
     }
 

@@ -151,6 +151,9 @@ struct Sidecar {
     size: Option<u64>,
     modified: Option<i64>,
     version: Option<String>,
+    /// Absent in one from before places had numbers: the first place.
+    #[serde(default)]
+    place: i64,
     opened_at: i64,
     /// The local file as it was when fetched or last saved.
     local_size: u64,
@@ -223,6 +226,7 @@ impl Ops {
         token: &CancelToken,
     ) -> Result<WorkingCopy> {
         let path = rel(path)?;
+        let place = self.place_of(location)?;
         let store = token.run(self.store(location)).await?;
         let entry = token.run(store.stat(&path)).await?;
         if let Some(damaged) = crate::queue::uncarriable(&entry).filter(|_| entry.damaged) {
@@ -238,18 +242,18 @@ impl Ops {
                 path: path.as_str().to_owned(),
                 local_path: local,
                 in_place: true,
-                opened: FileStamp::of(&entry),
+                opened: FileStamp::of(&entry).at_place(place),
                 opened_at: self.now(),
                 edited: false,
             });
         }
 
         let id = copy_id(location, &path);
-        let dir = self.inner.config.work_dir.join(&id);
+        let dir = self.dir_for(location, &id);
         if let Some(copy) = self.read_copy(&dir).await {
             // Unsaved edits are the user's work: hand them back untouched.
             // An unedited copy of what is still there needs no second fetch.
-            if copy.edited || copy.opened.matches(&entry) {
+            if copy.edited || copy.opened.matches_at(&entry, place) {
                 return Ok(copy);
             }
         }
@@ -302,7 +306,13 @@ impl Ops {
             return Err(error);
         }
         let copy = self
-            .write_sidecar(&dir, location, &path, &FileStamp::of(&entry), &local)
+            .write_sidecar(
+                &dir,
+                location,
+                &path,
+                &FileStamp::of(&entry).at_place(place),
+                &local,
+            )
             .await?;
         Ok(copy)
     }
@@ -332,6 +342,7 @@ impl Ops {
             .map_err(Error::from_io)?
             .len();
         let body = move || file_body(&local, size);
+        let place = self.place_of(copy.location)?;
         let outcome = self
             .save_back(copy.location, &path, &body, size, Some(&copy.opened), mode)
             .await
@@ -342,6 +353,7 @@ impl Ops {
                     size: item.size,
                     modified: item.modified,
                     version: item.version.clone(),
+                    place: Some(place),
                 };
                 self.write_sidecar(&dir, copy.location, &path, &stamp, &copy.local_path)
                     .await?;
@@ -360,12 +372,16 @@ impl Ops {
     /// The working copies there are, edited ones first.
     pub async fn working_copies(&self) -> Vec<WorkingCopy> {
         let mut copies = Vec::new();
-        let Ok(mut dirs) = tokio::fs::read_dir(&self.inner.config.work_dir).await else {
-            return copies;
-        };
-        while let Ok(Some(dir)) = dirs.next_entry().await {
-            if let Some(copy) = self.read_copy(&dir.path()).await {
-                copies.push(copy);
+        for root in self.copy_roots() {
+            let Ok(mut dirs) = tokio::fs::read_dir(root).await else {
+                continue;
+            };
+            while let Ok(Some(dir)) = dirs.next_entry().await {
+                if let Some(copy) = self.read_copy(&dir.path()).await
+                    && copies.iter().all(|known: &WorkingCopy| known.id != copy.id)
+                {
+                    copies.push(copy);
+                }
             }
         }
         copies.sort_by(|a, b| b.edited.cmp(&a.edited).then(b.opened_at.cmp(&a.opened_at)));
@@ -408,11 +424,9 @@ impl Ops {
     /// If the working folder cannot be read.
     pub fn clean_working_copies(&self) -> OpsResult<u32> {
         let limit = self.now() - i64::from(self.inner.config.working_copy_days) * ferry_db::DAY_MS;
-        let Ok(dirs) = std::fs::read_dir(&self.inner.config.work_dir) else {
-            return Ok(0);
-        };
+        let dirs = self.copy_roots().into_iter().flat_map(std::fs::read_dir);
         let mut removed = 0;
-        for dir in dirs.flatten() {
+        for dir in dirs.flatten().flatten() {
             let dir = dir.path();
             let Some(sidecar) = read_sidecar_blocking(&dir) else {
                 // A file unpacked from an archive for a viewer: a copy of
@@ -453,6 +467,7 @@ impl Ops {
     /// file: open it with [`Ops::open_file`] instead.
     pub async fn read_small(&self, location: LocationId, path: &str) -> OpsResult<SmallFile> {
         let path = rel(path)?;
+        let place = self.place_of(location)?;
         let store = self.store(location).await?;
         let entry = store.stat(&path).await?;
         if let Some(size) = entry.size
@@ -470,7 +485,7 @@ impl Ops {
         }
         Ok(SmallFile {
             item: Item::from_entry(location, &entry),
-            stamp: FileStamp::of(&entry),
+            stamp: FileStamp::of(&entry).at_place(place),
             bytes,
         })
     }
@@ -513,6 +528,7 @@ impl Ops {
         mode: SaveMode,
     ) -> Result<SaveOutcome> {
         let store = self.store(location).await?;
+        let place = self.place_of(location)?;
         let token = CancelToken::new();
         let options = || WriteOptions::new().expect_size(size);
         let parent = path.parent().unwrap_or_default();
@@ -521,7 +537,7 @@ impl Ops {
             return Err(Error::conflict("a folder now has this name").with_path(path));
         }
         let unchanged = match (&current, opened) {
-            (Some(now), Some(then)) => then.matches(now),
+            (Some(now), Some(then)) => then.matches_at(now, place),
             // Nothing to compare with: the caller did not open a version.
             (_, None) => true,
             (None, Some(_)) => false,
@@ -641,7 +657,81 @@ impl Ops {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(OpsError::new(ErrorKind::NotFound, "no such working copy"));
         }
-        Ok(self.inner.config.work_dir.join(id))
+        Ok(self.found_dir(id))
+    }
+
+    /// The folder of a working copy: the lasting one, unless the copy is in
+    /// the other, as a vault's is and one that could not be moved.
+    fn found_dir(&self, id: &str) -> PathBuf {
+        let [lasting, scratch] = self.copy_roots().map(|root| root.join(id));
+        if !lasting.exists() && scratch.exists() {
+            scratch
+        } else {
+            lasting
+        }
+    }
+
+    /// Where working copies are: those that last, and a vault's.
+    fn copy_roots(&self) -> [&Path; 2] {
+        let config = &self.inner.config;
+        [&config.work_dir, &config.scratch_dir]
+    }
+
+    /// Where the working copy of a file in this location goes. A vault's is
+    /// decrypted, and must not outlive more than it has to.
+    fn dir_for(&self, location: LocationId, id: &str) -> PathBuf {
+        if self.inner.stores.keeps_names_private(location) {
+            self.inner.config.scratch_dir.join(id)
+        } else {
+            self.found_dir(id)
+        }
+    }
+
+    /// Moves the working copies an older version left where the system may
+    /// clear them. Each goes whole, in one step, so an app that ends in the
+    /// middle has every one in the old place or the new; those a person
+    /// changed go first. One that cannot be moved stays, and is used there.
+    pub(crate) fn move_working_copies(&self) {
+        let [lasting, scratch] = self.copy_roots();
+        let Ok(dirs) = std::fs::read_dir(scratch) else {
+            return;
+        };
+        let edited = |dir: &Path| {
+            let sidecar = read_sidecar_blocking(dir)?;
+            let local = std::fs::metadata(dir.join(&sidecar.name)).ok();
+            Some((is_edited(&sidecar, local.as_ref()), sidecar))
+        };
+        let mut found: Vec<(bool, PathBuf)> = dirs
+            .flatten()
+            .filter_map(|dir| {
+                let (edited, sidecar) = edited(&dir.path())?;
+                let location = LocationId(sidecar.location);
+                (!self.inner.stores.keeps_names_private(location)).then(|| (edited, dir.path()))
+            })
+            .collect();
+        if found.is_empty() || std::fs::create_dir_all(lasting).is_err() {
+            return;
+        }
+        found.sort_by_key(|(edited, _)| !edited);
+        for (is_edited, from) in found {
+            let Some(name) = from.file_name() else {
+                continue;
+            };
+            let to = lasting.join(name);
+            if to.exists() {
+                // One of the same file is there already. What a person
+                // changed is never removed for it.
+                let theirs = edited(&to).is_some_and(|(edited, _)| edited);
+                if !is_edited {
+                    let _ = std::fs::remove_dir_all(&from);
+                    continue;
+                }
+                if theirs || std::fs::remove_dir_all(&to).is_err() {
+                    continue;
+                }
+            }
+            let _ = std::fs::rename(&from, &to);
+        }
     }
 
     async fn read_copy(&self, dir: &Path) -> Option<WorkingCopy> {
@@ -660,6 +750,7 @@ impl Ops {
                 size: sidecar.size,
                 modified: sidecar.modified,
                 version: sidecar.version,
+                place: Some(sidecar.place),
             },
             opened_at: sidecar.opened_at,
         })
@@ -681,6 +772,7 @@ impl Ops {
             size: stamp.size,
             modified: stamp.modified,
             version: stamp.version.clone(),
+            place: stamp.place.unwrap_or_default(),
             opened_at: self.now(),
             local_size: metadata.len(),
             local_modified: modified_millis(&metadata),

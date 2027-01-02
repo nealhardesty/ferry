@@ -146,6 +146,19 @@ pub struct Location {
     /// Its path inside that location.
     #[serde(default)]
     pub parent_path: Option<String>,
+    /// Set for a device folder that came from a backup and was not picked
+    /// on this device yet (SPEC §13): where it was. Its root is then
+    /// [`unpicked_root`].
+    #[serde(default)]
+    pub waits_for: Option<String>,
+    /// What a device folder from a backup is recognized by when a backup
+    /// is used again.
+    #[serde(default)]
+    pub origin: Option<String>,
+    /// How often it came to lead elsewhere ([`Db::redirect_connection`]).
+    /// What was read there under another number was read at another place,
+    /// however much alike two files look.
+    pub place_number: i64,
 }
 
 impl std::ops::Deref for Location {
@@ -155,8 +168,19 @@ impl std::ops::Deref for Location {
     }
 }
 
+/// The root of a device folder that waits to be picked. Under `/dev/null`,
+/// which is not a folder, nothing can exist or be made, so code that uses a
+/// root without asking first finds nothing, and never the top of the disk or
+/// the folder the program happens to run in. Each waiting folder has one of
+/// its own: no two are taken for the same place.
+#[must_use]
+pub fn unpicked_root(id: LocationId) -> String {
+    format!("/dev/null/not-picked/{id}")
+}
+
 const LOCATION_COLS: &str = "id, kind, name, connection_id, root_path, bookmark, vault_id, abilities, probed_at, \
-     marker_kind, marker, created_at, updated_at, hidden, parent_location_id, parent_path";
+     marker_kind, marker, created_at, updated_at, hidden, parent_location_id, parent_path, waits_for, origin, \
+     ifnull((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'place.' || location.id), 0)";
 
 fn location_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Location> {
     let mut c = Cols::new(row);
@@ -183,6 +207,9 @@ fn location_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Location> {
         hidden: c.get()?,
         parent_location_id: c.get()?,
         parent_path: c.get()?,
+        waits_for: c.get()?,
+        origin: c.get()?,
+        place_number: c.get()?,
     })
 }
 
@@ -332,6 +359,62 @@ pub(crate) fn put_location(
     get_location(tx, id)
 }
 
+/// Adds a location, with the number it is to have or the next one. With
+/// `inside`, a hidden folder of another location (SPEC §6.21).
+pub(crate) fn insert_location(
+    tx: &Sqlite,
+    id: Option<LocationId>,
+    spec: &LocationSpec,
+    inside: Option<(LocationId, &str)>,
+    now: UnixMillis,
+) -> Result<LocationId> {
+    tx.execute(
+        "INSERT INTO location (id, kind, name, connection_id, root_path, bookmark, vault_id, created_at, \
+         updated_at, hidden, parent_location_id, parent_path) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, ?11)",
+        params![
+            id,
+            spec.kind,
+            spec.name,
+            spec.connection_id,
+            spec.root_path,
+            spec.bookmark,
+            spec.vault_id,
+            now,
+            inside.is_some(),
+            inside.map(|(parent, _)| parent),
+            inside.map(|(_, path)| path)
+        ],
+    )
+    .map_err(|e| Error::from(e).on("location"))?;
+    Ok(LocationId(tx.last_insert_rowid()))
+}
+
+/// Adds a vault, as [`insert_location`] does a location.
+pub(crate) fn insert_vault(
+    tx: &Sqlite,
+    id: Option<VaultId>,
+    spec: &VaultSpec,
+    now: UnixMillis,
+) -> Result<VaultId> {
+    tx.execute(
+        "INSERT INTO vault (id, location_id, name, lock_after_secs, keep_password, unattended, secret_ref, \
+         created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        params![
+            id,
+            spec.location_id,
+            spec.name,
+            spec.lock_after_secs,
+            spec.keep_password,
+            spec.unattended,
+            spec.secret_ref,
+            now
+        ],
+    )
+    .map_err(|e| Error::from(e).on("vault"))?;
+    Ok(VaultId(tx.last_insert_rowid()))
+}
+
 /// Locations.
 impl Db {
     /// Adds a location.
@@ -342,13 +425,8 @@ impl Db {
     /// exist.
     pub fn create_location(&self, spec: &LocationSpec, now: UnixMillis) -> Result<Location> {
         self.write(|tx| {
-            tx.execute(
-                "INSERT INTO location (kind, name, connection_id, root_path, bookmark, vault_id, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-                params![spec.kind, spec.name, spec.connection_id, spec.root_path, spec.bookmark, spec.vault_id, now],
-            )
-            .map_err(|e| Error::from(e).on("location"))?;
-            get_location(tx, LocationId(tx.last_insert_rowid()))
+            let id = insert_location(tx, None, spec, None, now)?;
+            get_location(tx, id)
         })
     }
 
@@ -369,23 +447,8 @@ impl Db {
         now: UnixMillis,
     ) -> Result<Location> {
         self.write(|tx| {
-            tx.execute(
-                "INSERT INTO location (kind, name, connection_id, root_path, bookmark, vault_id, created_at, \
-                 updated_at, hidden, parent_location_id, parent_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, 1, ?8, ?9)",
-                params![
-                    spec.kind,
-                    spec.name,
-                    spec.connection_id,
-                    spec.root_path,
-                    spec.bookmark,
-                    spec.vault_id,
-                    now,
-                    parent,
-                    path
-                ],
-            )
-            .map_err(|e| Error::from(e).on("location"))?;
-            get_location(tx, LocationId(tx.last_insert_rowid()))
+            let id = insert_location(tx, None, spec, Some((parent, path)), now)?;
+            get_location(tx, id)
         })
     }
 
@@ -630,21 +693,8 @@ impl Db {
     /// [`Error::InUse`] if the location does not exist.
     pub fn create_vault(&self, spec: &VaultSpec, now: UnixMillis) -> Result<Vault> {
         self.write(|tx| {
-            tx.execute(
-                "INSERT INTO vault (location_id, name, lock_after_secs, keep_password, unattended, secret_ref, \
-                 created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-                params![
-                    spec.location_id,
-                    spec.name,
-                    spec.lock_after_secs,
-                    spec.keep_password,
-                    spec.unattended,
-                    spec.secret_ref,
-                    now
-                ],
-            )
-            .map_err(|e| Error::from(e).on("vault"))?;
-            get_vault(tx, VaultId(tx.last_insert_rowid()))
+            let id = insert_vault(tx, None, spec, now)?;
+            get_vault(tx, id)
         })
     }
 

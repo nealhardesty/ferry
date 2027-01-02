@@ -7,6 +7,11 @@
 //! with nothing between the quotes that any of them treats specially, and
 //! every byte of a path that is not a plain letter, digit or one of `/._-`
 //! is written as an octal number that `printf` in that `sh` turns back.
+//!
+//! Commands for files on a computer without SFTP ([`super::shell`]) take
+//! another road: the login shell only starts `/bin/sh`, which then reads
+//! them from its input. No other shell ever sees them, so a path is a
+//! [`word`] there, and a small file's content is [`text`].
 
 use std::fmt::Write as _;
 
@@ -55,6 +60,94 @@ fn spell(script: &mut String, text: &str) {
     }
     script.push_str("x\")");
 }
+
+/// Starts `/bin/sh` in place of the login shell. What it is to do comes over
+/// its input.
+pub(super) const PLAIN_SHELL: &str = "exec /bin/sh";
+
+/// A word for a `/bin/sh` that reads its commands from its input: exactly
+/// `value`, whatever is in it. **Not for a login shell.**
+///
+/// Between single quotes `sh` changes nothing, line breaks and bytes beyond
+/// ASCII included. Only the quote itself has to stand outside.
+pub(super) fn word(value: &str) -> String {
+    let mut word = String::with_capacity(value.len() + 2);
+    word.push('\'');
+    for (index, part) in value.split('\'').enumerate() {
+        if index > 0 {
+            word.push_str("'\\''");
+        }
+        word.push_str(part);
+    }
+    word.push('\'');
+    word
+}
+
+/// A word for the same `sh` that `printf` turns into exactly these bytes:
+/// how the content of a small file travels. What is not plain text is an
+/// octal number, NUL included, which no variable of a shell could hold.
+pub(super) fn text(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() + bytes.len() / 4 + 2);
+    text.push('\'');
+    for (index, &byte) in bytes.iter().enumerate() {
+        match byte {
+            // printf would look for a switch there.
+            b'-' if index == 0 => text.push_str("\\055"),
+            b'%' => text.push_str("%%"),
+            b'\n' | b'\t' => text.push(char::from(byte)),
+            b' '..=b'~' if !matches!(byte, b'\'' | b'\\') => text.push(char::from(byte)),
+            _ => {
+                let _ = write!(text, "\\{byte:03o}");
+            }
+        }
+    }
+    text.push('\'');
+    text
+}
+
+/// Starts the first of `programs` that is there, in place of the shell, and
+/// prints `mark` before it does. Start-up files that print something are so
+/// told apart from the program's own answer. `programs` and `mark` are this
+/// crate's own text.
+pub(super) fn start_first(programs: &[&str], mark: &str) -> String {
+    let mut then = String::from("for p in");
+    for program in programs {
+        then.push(' ');
+        then.push_str(program);
+    }
+    let _ = write!(
+        then,
+        "; do if test -x $p; then printf %s {mark}; exec $p; fi; done; exit 127"
+    );
+    run_in(None, &then)
+}
+
+/// Takes files in `folder` by the protocol of `scp`, after printing `mark`.
+pub(super) fn start_scp(folder: &str, mark: &str) -> String {
+    let mut then = format!("{MORE_PATH}d=");
+    spell(&mut then, folder);
+    let _ = write!(then, "; printf %s {mark}; exec scp -p -t \"${{d%x}}\"");
+    run_in(None, &then)
+}
+
+/// Writes what comes over the input to a new file. `mark` is printed once
+/// the file is open; a name that is taken is refused by the shell. With
+/// `private` nobody but the account can read it meanwhile.
+pub(super) fn start_cat(file: &str, mark: &str, private: bool) -> String {
+    let mask = if private { "umask 077; " } else { "" };
+    let mut then = format!("{MORE_PATH}LC_ALL=C; export LC_ALL; {mask}set -C; d=");
+    spell(&mut then, file);
+    let _ = write!(
+        then,
+        "; {{ printf %s {mark} >&3; exec cat; }} 3>&1 >\"${{d%x}}\""
+    );
+    run_in(None, &then)
+}
+
+/// The places of ordinary programs, for an account whose start-up files
+/// leave `PATH` short.
+pub(super) const MORE_PATH: &str =
+    "PATH=$PATH:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/bin; export PATH; ";
 
 /// Adds the places where people have `mosh-server` that a command over SSH
 /// does not look in: it gets a shorter `PATH` than a terminal does.
@@ -106,6 +199,35 @@ pub(super) fn start_mosh(folder: Option<&str>, first: &str) -> String {
 
 /// Starts the account's own shell as a login shell.
 pub(super) const LOGIN_SHELL: &str = "exec \"${SHELL:-/bin/sh}\" -l";
+
+/// Text for `sh` that is put together of this crate's own text and of values
+/// that may be anything: each value becomes a variable, spelled as a path is.
+pub(super) struct Script(String);
+
+impl Script {
+    pub(super) fn new() -> Self {
+        Self(String::new())
+    }
+
+    /// `name` is `value` from here on.
+    pub(super) fn set(mut self, name: &'static str, value: &str) -> Self {
+        let _ = write!(self.0, "{name}=");
+        spell(&mut self.0, value);
+        let _ = write!(self.0, "; {name}=${{{name}%x}}; ");
+        self
+    }
+
+    /// This crate's own text, under the rules of [`run_in`].
+    pub(super) fn then(mut self, text: &str) -> Self {
+        self.0.push_str(text);
+        self
+    }
+
+    /// The command that runs it, whatever shell the account has.
+    pub(super) fn command(&self) -> String {
+        run_in(None, &self.0)
+    }
+}
 
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used, clippy::print_stderr)]
@@ -193,6 +315,58 @@ mod tests {
         found
     }
 
+    /// Runs `script` as a computer does: a login shell starts `sh`, which
+    /// reads the script from its input.
+    fn over_the_input(login: &str, folder: &std::path::Path, script: &str) -> Option<Vec<u8>> {
+        use std::io::Write as _;
+        let mut child = Command::new(login)
+            .args(["-c", PLAIN_SHELL])
+            .current_dir(folder)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .ok()?;
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(script.as_bytes()).unwrap();
+        drop(input);
+        Some(child.wait_with_output().unwrap().stdout)
+    }
+
+    #[test]
+    fn a_word_and_a_text_arrive_whole_through_every_login_shell_here() {
+        let root = tempfile::tempdir().unwrap();
+        let every_byte: Vec<u8> = (0..=255).chain((0..=255).rev()).collect();
+        let long = "n".repeat(255);
+        let mut names: Vec<&str> = NAMES.to_vec();
+        names.extend(["'", "''", "a'b'c", "\r", "\t", "~", "#", "&", "%d", &long]);
+        let mut tried = 0;
+        for login in ["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"] {
+            let mut script = String::new();
+            let mut wanted = Vec::new();
+            for name in &names {
+                let _ = writeln!(script, "printf '%s.' {}", word(name));
+                wanted.extend_from_slice(name.as_bytes());
+                wanted.push(b'.');
+            }
+            let _ = writeln!(script, "printf {}", text(&every_byte));
+            wanted.extend_from_slice(&every_byte);
+            // Each of them first: a text that begins with a dash is none of
+            // printf's switches.
+            for first in 0..=255 {
+                let _ = writeln!(script, "printf {}", text(&[first, b'-', b'n']));
+                wanted.extend_from_slice(&[first, b'-', b'n']);
+            }
+            let Some(shown) = over_the_input(login, root.path(), &script) else {
+                eprintln!("skipped: no {login} on this machine");
+                continue;
+            };
+            tried += 1;
+            assert!(shown == wanted, "{login}");
+        }
+        assert!(tried >= 2, "no shells to test with");
+        assert!(walk(root.path()).is_empty(), "a name was run");
+    }
+
     #[test]
     fn a_folder_that_is_gone_still_leaves_a_shell() {
         let home = tempfile::tempdir().unwrap();
@@ -207,6 +381,21 @@ mod tests {
             home.to_str().unwrap()
         );
         assert!(!out.stderr.is_empty(), "the person is told");
+    }
+
+    #[test]
+    fn a_value_arrives_whole_in_a_script() {
+        for shell in ["sh", "bash", "zsh", "dash", "csh", "tcsh", "fish"] {
+            for name in NAMES {
+                let script = Script::new().set("v", name).then("printf %s \"$v\"");
+                let out = Command::new(shell)
+                    .args(["-c", &script.command()])
+                    .stdin(Stdio::null())
+                    .output();
+                let Ok(out) = out else { break };
+                assert_eq!(String::from_utf8_lossy(&out.stdout), name, "{shell}");
+            }
+        }
     }
 
     #[test]

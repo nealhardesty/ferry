@@ -54,8 +54,17 @@ fn a_command_reaches_its_caller_by_the_app_only() {
     let mut wrong = Vec::new();
     let mut needed = vec![false; ALLOWED.len()];
     let mut files = 0;
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
+    // The parts of a command may be in a folder of their own.
+    let mut paths = vec![folder];
+    while let Some(path) = paths.pop() {
+        if path.is_dir() {
+            paths.extend(
+                std::fs::read_dir(path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
+            continue;
+        }
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();
         let text = std::fs::read_to_string(&path).unwrap();
         files += 1;

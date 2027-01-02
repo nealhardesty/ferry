@@ -1,5 +1,7 @@
 //! `ferry config`: the setup file (SPEC §28.4).
 
+mod backup;
+
 use std::sync::Arc;
 
 use ferry_config::{Error, Held, Kind, Mistake, Problem, Report, Setting, Setup, Standing, Value};
@@ -73,6 +75,20 @@ pub(crate) const COMMAND: Command = Command {
             "write the last good one again; what is there is kept as ferry.toml.before",
             &[],
             restore
+        ),
+        action!(
+            "export",
+            "<file>",
+            "write everything you set up to one file, to keep or to take elsewhere",
+            backup::EXPORT,
+            backup::export
+        ),
+        action!(
+            "import",
+            "<file>",
+            "show what such a file has, or add it with --yes or --only",
+            backup::IMPORT,
+            backup::import
         ),
     ],
 };

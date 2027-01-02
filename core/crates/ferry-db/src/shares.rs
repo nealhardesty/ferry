@@ -160,6 +160,43 @@ fn keep_one_home(c: &Sqlite, home: ShareId) -> Result<()> {
     Ok(())
 }
 
+/// Adds a share, with the number it is to have or the next one.
+pub(crate) fn insert_share(
+    tx: &Sqlite,
+    id: Option<ShareId>,
+    spec: &ShareSpec,
+    now: UnixMillis,
+) -> Result<ShareId> {
+    tx.execute(
+        "INSERT INTO share (id, location_id, path, is_file, name, kind, access, secret_ref, allow_upload, webdav, \
+         hidden_files, is_home, enabled, expires_at, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)",
+        params![
+            id,
+            spec.location_id,
+            spec.path,
+            spec.is_file,
+            spec.name,
+            spec.kind,
+            spec.access,
+            spec.secret_ref,
+            spec.allow_upload,
+            spec.webdav,
+            spec.hidden_files,
+            spec.is_home,
+            spec.enabled,
+            spec.expires_at,
+            now
+        ],
+    )
+    .map_err(|e| Error::from(e).on("share"))?;
+    let id = ShareId(tx.last_insert_rowid());
+    if spec.is_home {
+        keep_one_home(tx, id)?;
+    }
+    Ok(id)
+}
+
 /// A request the server served.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewServerLogEntry {
@@ -203,32 +240,7 @@ impl Db {
     /// [`Error::InUse`] if the location does not exist.
     pub fn create_share(&self, spec: &ShareSpec, now: UnixMillis) -> Result<Share> {
         self.write(|tx| {
-            tx.execute(
-                "INSERT INTO share (location_id, path, is_file, name, kind, access, secret_ref, allow_upload, webdav, \
-                 hidden_files, is_home, enabled, expires_at, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
-                params![
-                    spec.location_id,
-                    spec.path,
-                    spec.is_file,
-                    spec.name,
-                    spec.kind,
-                    spec.access,
-                    spec.secret_ref,
-                    spec.allow_upload,
-                    spec.webdav,
-                    spec.hidden_files,
-                    spec.is_home,
-                    spec.enabled,
-                    spec.expires_at,
-                    now
-                ],
-            )
-            .map_err(|e| Error::from(e).on("share"))?;
-            let id = ShareId(tx.last_insert_rowid());
-            if spec.is_home {
-                keep_one_home(tx, id)?;
-            }
+            let id = insert_share(tx, None, spec, now)?;
             get_share(tx, id)
         })
     }

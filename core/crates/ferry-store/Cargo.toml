@@ -91,7 +91,7 @@ rustix.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+tokio = { workspace = true, features = ["macros", "process", "rt-multi-thread", "test-util"] }
 wiremock.workspace = true
 
 # `make drive-login`: the loopback sign-in for `make test-drive`.

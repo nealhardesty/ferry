@@ -212,12 +212,15 @@
             send(.folderChanged(locationId: location, path: ""))
         }
 
-        /// The two computers of the ssh scenario.
+        /// The computers of the ssh scenario.
         func seedComputers() {
             state.withLock { state in
                 PreviewSeed.fillOneShare(&state, location: 11)
                 PreviewSeed.fillOneShare(&state, location: 12)
-                state.remote.formUnion([11, 12])
+                PreviewSeed.fillOneShare(&state, location: 33)
+                state.remote.formUnion([11, 12, 33])
+                state.faults[ItemPlace(locationId: 33, path: "")] = PreviewSetup.error(
+                    .unsupported, SshCode.filesAnotherWay)
                 state.faults[ItemPlace(locationId: 12, path: "")] = PreviewSetup.error(.auth, SshCode.hostKeyChanged)
             }
         }

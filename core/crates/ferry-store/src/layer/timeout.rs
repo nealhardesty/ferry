@@ -155,7 +155,9 @@ impl Store for Timeout {
                 *noted.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
             }))
         });
-        let write = self.inner.write(path, body, options);
+        // After the last chunk the store may still have much to do: put it
+        // on the disk, add it up. It says so ([`still_moving`]).
+        let write = AT_WORK.scope(Arc::clone(&last), self.inner.write(path, body, options));
         self.while_it_moves(path, &last, write).await
     }
     async fn create_dir(&self, path: &RelPath) -> Result<()> {

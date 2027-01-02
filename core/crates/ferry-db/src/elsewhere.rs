@@ -5,7 +5,8 @@
 //! another one, every file that is missing there would look deleted, and be
 //! deleted on the other side. So the change and the forgetting are one
 //! transaction: there is no moment in which the new place is known together
-//! with the old place's memory.
+//! with the old place's memory. The copies, moves and deletions that had not
+//! finished are ended in it too: their paths were chosen at the old place.
 
 use rusqlite::{Connection as Sqlite, params};
 
@@ -84,6 +85,14 @@ fn reached(c: &Sqlite, through: Through) -> Result<Reached> {
 /// next run compares the ID.
 fn forget(c: &Sqlite, reached: &Reached, by_id: bool, now: UnixMillis) -> Result<()> {
     for location in &reached.locations {
+        // With or without an ID: no job compares one before it deletes.
+        crate::transfers::end_led_elsewhere(c, *location, now)?;
+        // Read back as `Location::place_number`.
+        c.execute(
+            "INSERT INTO meta (key, value) VALUES ('place.' || ?1, '1') \
+             ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+            [location],
+        )?;
         // A kept listing and the place in a change feed are of the old one.
         for table in ["scan_entry", "scan_state"] {
             c.execute(
@@ -206,10 +215,12 @@ impl Db {
             forget(tx, &reached(tx, Through::Location(id))?, true, now)?;
             for (folder, root) in folders {
                 tx.execute(
-                    "UPDATE location SET root_path = ?2, updated_at = ?3 WHERE id = ?1",
+                    "UPDATE location SET root_path = ?2, waits_for = NULL, updated_at = ?3 WHERE id = ?1",
                     params![folder, root, now],
                 )?;
             }
+            // A folder from a backup that waited for this (SPEC §13).
+            tx.execute("UPDATE location SET waits_for = NULL WHERE id = ?1", [id])?;
             crate::locations::put_location(tx, id, spec, now)
         })
     }

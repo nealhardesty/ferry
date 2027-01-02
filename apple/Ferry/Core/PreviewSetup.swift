@@ -91,6 +91,8 @@
         /// How long a test or an unlock pretends to take.
         let delay: Duration
         let scenario: PreviewScenario
+        /// The tmux sessions on `PreviewTerminal.tmuxHost`.
+        let tmux = PreviewTmux()
         let documents = "/var/mobile/Containers/Data/Application/PREVIEW/Documents"
 
         /// The scenario a launch asks for with `-FerryPreviewScenario
@@ -243,11 +245,11 @@
         }
 
         private static func addComputers(_ state: inout State) {
-            func computer(_ host: String) -> ConnectionSettings {
+            func computer(_ host: String, files: SshFiles? = .sftp) -> ConnectionSettings {
                 .ssh(
                     ssh: SshSettings(
                         host: host, user: "sam", signIn: .key, publicKey: PreviewTerminal.key.publicKey,
-                        hostKey: PreviewTerminal.hostKey.key))
+                        hostKey: PreviewTerminal.hostKey.key, terminal: .automatic, files: files))
             }
             state.connections += [
                 connection(
@@ -256,12 +258,22 @@
                 connection(
                     id: 8, name: "Rebuilt", settings: computer(PreviewTerminal.changedHost), state: .needsSignIn,
                     code: SshCode.hostKeyChanged),
+                connection(
+                    id: 30, name: "Studio", settings: computer(PreviewTerminal.tmuxHost), state: .ok,
+                    lastSuccess: PreviewData.now - 60_000),
+                connection(
+                    id: 32, name: "Old NAS", settings: computer(PreviewTerminal.otherWayHost), state: .ok,
+                    lastSuccess: PreviewData.now - 86_400_000),
             ]
             state.secrets[7] = "sample"
             state.secrets[8] = "sample"
+            state.secrets[30] = "sample"
+            state.secrets[32] = "sample"
             state.locations += [
                 PreviewData.location(id: 11, name: "Mac mini", kind: .remote, path: "", connection: 7),
                 PreviewData.location(id: 12, name: "Rebuilt", kind: .remote, path: "", connection: 8),
+                PreviewData.location(id: 31, name: "Studio", kind: .remote, path: "", connection: 30),
+                PreviewData.location(id: 33, name: "Old NAS", kind: .remote, path: "", connection: 32),
             ]
         }
 

@@ -42,8 +42,13 @@ pub fn overlap(a: &Location, b: &Location) -> Overlap {
     if a.kind != b.kind || a.connection_id != b.connection_id || a.vault_id != b.vault_id {
         return Overlap::Apart;
     }
-    let clean = |path: &str| path.trim_end_matches('/').to_owned();
-    let (x, y) = (clean(&a.root_path), clean(&b.root_path));
+    overlap_of_paths(&a.root_path, &b.root_path)
+}
+
+/// Compares two folders of one store by their paths.
+#[must_use]
+pub fn overlap_of_paths(a: &str, b: &str) -> Overlap {
+    let (x, y) = (a.trim_end_matches('/'), b.trim_end_matches('/'));
     if x == y {
         return Overlap::Same;
     }
@@ -53,7 +58,7 @@ pub fn overlap(a: &Location, b: &Location) -> Overlap {
                 .strip_prefix(outer)
                 .is_some_and(|rest| rest.starts_with('/'))
     };
-    if inside(&x, &y) || inside(&y, &x) {
+    if inside(x, y) || inside(y, x) {
         Overlap::Nested
     } else {
         Overlap::Apart

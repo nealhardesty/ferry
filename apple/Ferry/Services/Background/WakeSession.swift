@@ -29,6 +29,9 @@ final class WakeSession: Sendable {
         /// Files shared parcels that say where they go (SPEC §21.6);
         /// answers how many items it filed.
         var fileShares: @Sendable () async -> Int = { 0 }
+        /// Makes a copy of the configuration when one is due (SPEC §13);
+        /// answers whether it made one.
+        var backUp: @Sendable () async -> Bool = { false }
         var now: @Sendable () -> Date = { Date() }
     }
 
@@ -114,6 +117,8 @@ final class WakeSession: Sendable {
             entry.notices = await parts.notifier.drain()
             await parts.notifier.refresh()
             if inBackground, !entry.expired { entry.filed = await parts.fileShares() }
+            // Last: a wake is for the syncs, and a copy can wait a day.
+            if inBackground, !entry.expired, !entry.cutOff, !isExpired { _ = await parts.backUp() }
         }
         entry.endedMs = Self.ms(parts.now())
         parts.log.append(entry)

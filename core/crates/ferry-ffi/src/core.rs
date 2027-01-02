@@ -23,6 +23,10 @@ use crate::vaults::{self, LockReason};
 /// The database's file name inside the support folder (ARCHITECTURE §8).
 pub(crate) const DATABASE_FILE: &str = "ferry.db";
 
+/// The folder of working copies inside the support folder (SPEC §9.3). The
+/// app leaves it out of the device's backup.
+const WORKING_FOLDER: &str = "Working";
+
 /// The app's own folders (ARCHITECTURE §10.1), as absolute paths. The core
 /// creates any that do not exist yet.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -179,6 +183,7 @@ pub(crate) struct Shared {
     pub(crate) terminals: crate::ssh::terminal::Terminals,
     /// What is kept for repositories (`git`).
     pub(crate) git: crate::git::State,
+    pub(crate) backup: crate::backup::State,
     /// What is kept for unattended sync (`background.rs`).
     pub(crate) background: crate::background::Background,
     /// What this process knows about the Ferry PIN (`pin.rs`).
@@ -247,9 +252,18 @@ impl Core {
             // Before anything opens a location: the app's container may
             // have moved since the last start (`relocate.rs`).
             crate::relocate::follow_the_container(&db, &config)?;
-            // The queue's own files: working copies and thumbnails. They
-            // can be made again, so they live with the caches.
-            let ops_config = ferry_ops::Config::new(Path::new(&config.caches_dir).join("ops"));
+            #[cfg(feature = "drive")]
+            crate::drive::settle_cut_short(&db)?;
+            // Thumbnails can be made again, and what is decrypted or
+            // unpacked to look at must not last: they live with the caches.
+            // Working copies hold what a person changed, and do not.
+            let ops_caches = Path::new(&config.caches_dir).join("ops");
+            let ops_config = ferry_ops::Config {
+                work_dir: Path::new(&config.support_dir).join(WORKING_FOLDER),
+                // Until 0.13.0 every working copy was here.
+                scratch_dir: ops_caches.join("working"),
+                ..ferry_ops::Config::new(ops_caches)
+            };
             // Every secret that passes is shown to the log's scrubber, so
             // that none can be written (`log.rs`).
             let scrubber = Arc::new(crate::log::Scrubber::default());
@@ -289,6 +303,7 @@ impl Core {
                 app_locked: AtomicBool::new(false),
                 asks_first: AtomicBool::new(false),
                 git: crate::git::State::default(),
+                backup: crate::backup::State::default(),
                 background: crate::background::Background::default(),
                 pin: crate::pin::PinGuard::default(),
                 log,
@@ -317,9 +332,11 @@ impl Core {
             // A clone that was whole and not yet listed (SPEC §11.1). Not
             // waited for: the secret store may not answer yet.
             let core = Arc::clone(&shared);
-            shared
-                .tasks
-                .spawn(async move { core.finish_clones().await });
+            shared.tasks.spawn(async move {
+                // And what a restore that was cut off left there (SPEC §13).
+                core.finish_restores().await;
+                core.finish_clones().await;
+            });
             Ok(Arc::new(Self { shared }))
         })
         .await

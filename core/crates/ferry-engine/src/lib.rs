@@ -34,7 +34,7 @@ pub use engine::{
     EngineConfig, ExcludeReport, Handoff, HandoffClaim, HiddenNames, LeftOut, MergedEntry, Overlap,
     PairOutcome, PairPreview, PairReport, PathReport, Presence, Resumed, RunHandle, RunOptions,
     RunReport, SKIPPING_UNREADABLE, Settled, SkipRow, Stores, SyncWithSkips, SystemClock,
-    move_file,
+    move_file, overlap_of_paths,
 };
 pub use error::{Error, Result};
 pub use event::{Event, FOLDERS_PER_EVENT};

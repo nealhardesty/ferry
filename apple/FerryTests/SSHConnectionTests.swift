@@ -121,7 +121,7 @@ struct SSHFormTests {
             return
         }
         #expect(ssh.hostKey == PreviewTerminal.hostKey.key)
-        #expect(ssh.folder == nil && ssh.port == 22 && !ssh.mosh)
+        #expect(ssh.folder == nil && ssh.port == 22 && ssh.terminal == .automatic)
         #expect(model.secret.isEmpty)
         #expect(model.location != nil)
     }
@@ -196,6 +196,43 @@ struct SSHFormTests {
         #expect(
             ProblemStep.step(for: PreviewSetup.error(.auth, "store.auth"), in: .init(connectionId: 7))
                 == .signIn(connectionId: 7))
+    }
+
+    /// Nothing is taken without a yes, and the yes leads on: the files are
+    /// there, and the way is kept with the connection.
+    @Test func anotherWayToTheFilesIsAskedAboutAndThenTaken() async throws {
+        let session = await started()
+        let core = session.core
+        func files() -> SshFiles? {
+            guard case .ssh(let ssh)? = session.connection(32)?.settings else { return nil }
+            return ssh.files
+        }
+        do {
+            _ = try await core.sshFiles(connectionId: 32)
+            Issue.record("the files were given as if nothing had changed")
+        } catch {
+            let error = FerryError.from(error)
+            #expect(error.code == SshCode.filesAnotherWay)
+            #expect(ProblemStep.step(for: error, in: .init(connectionId: 32)) == .otherWay(connectionId: 32))
+            // Without the connection there is nothing to offer.
+            #expect(ProblemStep.step(for: error, in: .init()) == nil)
+            #expect(error.offlineReason.key.hasPrefix("This computer no longer gives"))
+        }
+        #expect(files() == .sftp)
+        #expect(await OtherWay.take(32, in: session) == nil)
+        #expect(files() == .commands)
+        #expect(try await core.sshFiles(connectionId: 32) == .commands)
+    }
+
+    /// SFTP that does not start has the server's kind and its own words.
+    @Test func anSFTPThatDoesNotStartOffersTheOtherWayToo() {
+        let error = PreviewSetup.error(.unreachable, SshCode.filesFailed)
+        let scene = ProblemStep.Scene(connectionId: 32, canRetry: true)
+        #expect(ProblemStep.step(for: error, in: scene) == .otherWay(connectionId: 32))
+        #expect(
+            ConnectionStateLabel.words(.unreachable, code: error.code, lastSuccessMs: nil) == "Its SFTP did not start")
+        #expect(error.headline.key == "This computer's SFTP did not start.")
+        #expect(error.offlineReason.key.hasPrefix("This computer no longer gives"))
     }
 
     @Test func aKeyIsMadeAndOnlyItsPublicHalfIsShown() async {

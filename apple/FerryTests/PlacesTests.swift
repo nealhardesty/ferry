@@ -130,6 +130,7 @@ struct PickedNameTests {
 struct WholePlaceTests {
     /// Counts what was asked, and answers.
     private final class Asked: FolderAsking {
+        func pickFile(startingAt: URL?) async -> URL? { nil }
         var names: [String] = []
         var starts: [URL?] = []
         var answer: String?

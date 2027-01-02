@@ -64,7 +64,9 @@ case ",$features," in *,smb,*)
 esac
 case ",$features," in *,ssh,*)
     for port in "$FERRY_TEST_SSH_PORT" "$FERRY_TEST_SSH_PLAIN_PORT" "$FERRY_TEST_SSH_FILES_PORT" \
-        "$FERRY_TEST_SSH_FULL_PORT" "$FERRY_TEST_SSH_ASK_PORT" "$FERRY_TEST_SSH_DROPBEAR_PORT" "$FERRY_TEST_SSH_NOFILES_PORT"; do
+        "$FERRY_TEST_SSH_FULL_PORT" "$FERRY_TEST_SSH_ASK_PORT" "$FERRY_TEST_SSH_DROPBEAR_PORT" "$FERRY_TEST_SSH_NOFILES_PORT" \
+        "$FERRY_TEST_SSH_PROGRAM_PORT" "$FERRY_TEST_SSH_GNU_PORT" "$FERRY_TEST_SSH_BUSYBOX_PORT" "$FERRY_TEST_SSH_BARE_PORT" \
+        "$FERRY_TEST_SSH_TMUX_PORT" "$FERRY_TEST_SSH_TMUX_DEBIAN_PORT" "$FERRY_TEST_SSH_TMUX_NO_UTF8_PORT"; do
         reachable "$FERRY_TEST_SSH_HOST" "$port" || missing="$missing SSH($FERRY_TEST_SSH_HOST:$port)"
     done ;;
 esac
@@ -88,11 +90,43 @@ case ",$features," in *,ssh,*)
         --test sync_ssh -- --nocapture
     cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-ffi \
         --lib ssh::live -- --nocapture --test-threads=1
+    echo "==> Sessions that last, in every tmux"
+    cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-ffi \
+        --lib ssh::lasting -- --nocapture --test-threads=1
     # All of it again with Dropbear where OpenSSH was.
     echo "==> The same against Dropbear"
     export FERRY_TEST_SSH_PORT="$FERRY_TEST_SSH_DROPBEAR_PORT"
     cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-store \
         --features "$features" --test ssh -- --include-ignored --test-threads=1
     cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-ffi \
-        --lib ssh::live -- --nocapture --test-threads=1 ;;
+        --lib ssh::live -- --nocapture --test-threads=1
+    # And what is asked of the files, on each computer without SFTP. These
+    # share nothing, so they run at once.
+    echo "==> The same on computers without SFTP"
+    logs="$(mktemp -d)"
+    trap 'rm -rf "$logs"' EXIT
+    running=""
+    for port in "$FERRY_TEST_SSH_PROGRAM_PORT" "$FERRY_TEST_SSH_GNU_PORT" \
+        "$FERRY_TEST_SSH_BUSYBOX_PORT" "$FERRY_TEST_SSH_BARE_PORT"; do
+        # Left out: what has a server of its own, and ran above.
+        FERRY_TEST_SSH_PORT="$port" cargo test --manifest-path "$root/core/Cargo.toml" --locked \
+            -p ferry-store --features "$features" --test ssh -- --include-ignored --test-threads=1 \
+            --skip without_sftp --skip without_openssh --skip without_files --skip files_only \
+            --skip full_disk --skip own_words >"$logs/$port" 2>&1 &
+        running="$running $port:$!"
+    done
+    failed=""
+    for one in $running; do
+        port="${one%%:*}"
+        if wait "${one##*:}"; then
+            echo "port $port: $(grep '^test result' "$logs/$port")"
+        else
+            cat "$logs/$port"
+            failed="$failed $port"
+        fi
+    done
+    if [ -n "$failed" ]; then
+        echo "test-stores: failed on port$failed" >&2
+        exit 1
+    fi ;;
 esac
