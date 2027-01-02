@@ -2416,7 +2416,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 
 **SD cards and USB drives (2027-01-01).** One that is put in becomes a location by itself, known by the ID of its file system, which stands in its path: another card is another location and can never be taken for the first. One whose file system has no ID is not shown, since it could not be told from the next. Taken out of Ferry, it stays out until Add Location brings it back; so does This Phone.
 
-- **When it is out**, it is not in Browse. A folder of it that is open says that it is not connected, and is there again when the card is. Take It Out Safely… opens Android's own page for that.
+- **When it is out**, it is not in Browse, and its folders are not among the recent folders. A folder of it that is open says that it is not connected, and is there again when the card is. Take It Out Safely… opens Android's own page for that.
 - **A copy to or from it** pauses when it goes and goes on when the same one is back. Half a file never has the real name.
 - **Nothing on it syncs yet**, neither its folders nor a vault kept there, and New Sync says so. A card that is pulled out while it is listed can give a shorter list and no error, which reads like files the person deleted (§7). The core has to tell the two apart first; what it needs is in `docs/handoff/two-machines.md`.
 - **A USB drive** can be read only once Ferry has started again after All Files Access was given; its row in Browse says so, and a tap does it.

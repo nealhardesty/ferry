@@ -207,8 +207,11 @@ fun PanesButton(shell: Shell) =
         if (shell.two) R.string.pane_one else R.string.pane_two,
     ) { if (shell.two) shell.other(shell.active)?.let(shell::close) else shell.openOther(shell.active) }
 
+/** One on a card or a drive goes with it, as the card itself does, and is back when it is. */
 internal suspend fun recentFolders(ferry: Ferry): List<RecentPlace>? =
-    runCatching { ferry.settings.recents(true, RECENTS) }.getOrNull()
+    runCatching { ferry.settings.recents(true, RECENTS) }
+        .getOrNull()
+        ?.filterNot { it.locationId in ferry.places.state.value.away }
 
 private const val RECENTS = 6u
 private const val RECENT_SETTLES_MS = 700L
