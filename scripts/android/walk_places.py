@@ -395,6 +395,10 @@ def pulled_while_copying() -> None:
     half = lambda: [x for x in shell(f"ls -lA {home} 2>/dev/null").splitlines() if re.search(r"ferry|film", x)]
     wait("the copy to begin", half)
     running = shell(f"pidof {walk.PACKAGE}").strip()
+    # By luck Ferry lets go in time without it, as in every walk before 0.14.0. Only a debug build can be asked.
+    ignored = re.search(r"SigIgn:\s*([0-9a-f]+)", shell(f"run-as {walk.PACKAGE} cat /proc/{running}/status 2>&1"))
+    if ignored and not int(ignored[1], 16) & 2:
+        raise Stopped("Ferry heeds the signal that Android sends for a card that goes (SIGINT)")
     pull()
     time.sleep(7)  # Android ends an app that holds a file of the card open five seconds after it asked for it
     if shell(f"pidof {walk.PACKAGE}").strip() != running:

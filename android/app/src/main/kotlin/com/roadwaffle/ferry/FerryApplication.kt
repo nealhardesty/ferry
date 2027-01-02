@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry
 
 import android.app.Application
+import com.roadwaffle.ferry.runtime.CardSignal
 import com.roadwaffle.ferry.runtime.FerryRuntime
 import com.roadwaffle.ferry.runtime.Visibility
 
@@ -12,6 +13,7 @@ class FerryApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(Visibility)
+        CardSignal.ignore()
         runtime = FerryRuntime(this)
         runtime.start()
     }
