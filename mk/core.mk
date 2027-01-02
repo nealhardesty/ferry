@@ -26,7 +26,7 @@ core-lint: ## Format check and Clippy with warnings as errors
 # a backend built without its neighbours, is checked here: the store and
 # the API with no backend, then with each alone (ARCHITECTURE §7.8).
 # BACKEND_FEATURES="s3 drive" checks some.
-BACKEND_FEATURES ?= smb s3 webdav drive
+BACKEND_FEATURES ?= smb s3 webdav drive ssh
 
 .PHONY: core-lint-features
 core-lint-features: ## Clippy on the store and the API with no backend, then with each alone
@@ -88,7 +88,7 @@ test-scenarios: ## The long randomised sync run: SEED=n starts it at seed n; ONL
 STORES_COMPOSE := docker compose -p ferry-stores -f $(SCRIPTS)/stores/compose.yml
 
 .PHONY: stores-up
-stores-up: ## Starts local S3, SMB and WebDAV servers in containers
+stores-up: ## Starts local S3, SMB, WebDAV and SSH servers in containers
 	$(call say,Starting test stores)
 	@$(STORES_COMPOSE) up -d --wait
 	@$(SCRIPTS)/stores/describe.sh
@@ -101,6 +101,11 @@ stores-down: ## Stops the test stores and deletes their data
 test-stores: ## Integration tests against those servers (BACKENDS="s3 webdav" for some)
 	$(call say,Testing the storage backends against the test stores)
 	@$(SCRIPTS)/stores/test.sh $(BACKENDS)
+
+.PHONY: test-mosh
+test-mosh: ## Ferry's mosh client against an unchanged mosh-server in containers of its own (six minutes)
+	$(call say,Testing the mosh client against mosh-server)
+	@$(CARGO) test $(CARGO_MANIFEST) -p ferry-mosh --locked --test real_server -- --ignored
 
 .PHONY: test-drive
 test-drive: ## Google Drive tests against a test account, run by hand (see drive-login)

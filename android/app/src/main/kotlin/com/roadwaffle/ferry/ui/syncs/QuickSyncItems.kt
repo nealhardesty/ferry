@@ -38,6 +38,7 @@ import com.roadwaffle.ferry.runtime.QuickNotice
 import com.roadwaffle.ferry.runtime.QuickOffer
 import com.roadwaffle.ferry.runtime.QuickPlace
 import com.roadwaffle.ferry.runtime.QuickSync
+import com.roadwaffle.ferry.runtime.SyncStart
 import com.roadwaffle.ferry.runtime.SyncsState
 import com.roadwaffle.ferry.runtime.areOffLocalNetwork
 import com.roadwaffle.ferry.runtime.ends
@@ -66,10 +67,14 @@ fun QuickSyncItems(
     withNetwork: (() -> Unit) -> Unit,
     onChoose: () -> Unit,
     onUnlock: () -> Unit,
+    /** Opens New Sync with this folder first and the other following it. */
+    onMirror: (() -> Unit)? = null,
 ) {
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val quick by ferry.quick.state.collectAsStateWithLifecycle()
+
+    val unlock = vaultOpener()
 
     /** Between places that cannot be on the local network there is nothing to ask. */
     fun reaching(
@@ -106,34 +111,24 @@ fun QuickSyncItems(
         leadingIcon = { Symbol(icon) },
         enabled = enabled,
     )
+
+    /** What is on a server can come here one way: this phone follows it, and nothing goes back. */
+    @Composable
+    fun Mirror() {
+        val location = places.location(locationId)
+        if (onMirror == null || location?.kind != LocationKind.REMOTE) return
+        val phone = places.known.firstOrNull(ferry.places::isWholePhone)?.name ?: return
+        Entry(stringResource(R.string.mirror_to, phone), R.drawable.ic_arrow_forward, work = onMirror)
+    }
     when (val offer = ferry.quick.offer(syncs, places, quick, locationId, path)) {
         is QuickOffer.SyncNow -> {
             val id = offer.sync.sync.id
             val ends = offer.sync.ends
             val detail = standing(syncs, offer.sync, offer.partOf)
-            when (syncs.status(offer.sync)) {
-                SyncStatus.NeedsApproval -> {
-                    Entry(stringResource(R.string.sync_review_changes), R.drawable.ic_warning, detail) {
-                        ferry.quick.review(id)
-                    }
-                }
-
-                SyncStatus.Off -> {
-                    Entry(stringResource(R.string.sync_turn_on), R.drawable.ic_sync, detail) {
-                        reaching(ends) {
-                            ferry.launch {
-                                ferry.core.setSyncEnabled(id, true)
-                                ferry.quick.run(id)
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    Entry(stringResource(R.string.sync_now), R.drawable.ic_sync, detail) {
-                        reaching(ends) { ferry.quick.run(id) }
-                    }
-                }
+            val start = SyncStart.of(offer.sync, syncs, places)
+            val act = { ferry.quick.act(id, start) { unlock(it, id) } }
+            Entry(start.words(), start.icon, detail, enabled = start.isOffered) {
+                if (start == SyncStart.Run || start == SyncStart.TurnOn) reaching(ends, act) else act()
             }
             // A folder can be in more than one sync.
             if (!offer.partOf) {
@@ -154,10 +149,12 @@ fun QuickSyncItems(
                 reaching(listOf(locationId, offer.place.locationId)) { ferry.quick.make(locationId, path, offer) }
             }
             Entry(stringResource(R.string.quick_another), R.drawable.ic_add_circle, work = onChoose)
+            Mirror()
         }
 
         QuickOffer.Choose -> {
             Entry(stringResource(R.string.folder_sync), R.drawable.ic_sync, work = onChoose)
+            Mirror()
         }
 
         is QuickOffer.Locked -> {

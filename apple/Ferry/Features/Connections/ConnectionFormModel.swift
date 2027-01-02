@@ -76,6 +76,9 @@ final class ConnectionFormModel {
     /// The SHA-256 fingerprint of a certificate the user accepted (SPEC §8.7).
     var pinnedCertificate: String?
 
+    /// A computer over SSH (SPEC §8.12).
+    let ssh: SSHForm
+
     private(set) var test: TestState = .idle
     /// The shares the server offered in the last test, to choose one from.
     private(set) var shares: [ShareInfo] = []
@@ -106,6 +109,7 @@ final class ConnectionFormModel {
         self.session = session
         self.kind = kind
         self.editing = nil
+        ssh = SSHForm()
         begin()
     }
 
@@ -115,6 +119,7 @@ final class ConnectionFormModel {
         self.session = session
         self.kind = record.kind
         self.editing = record
+        if case .ssh(let saved) = record.settings { ssh = SSHForm(saved) } else { ssh = SSHForm() }
         name = record.name
         switch record.settings {
         case .smb(let smb):
@@ -139,6 +144,8 @@ final class ConnectionFormModel {
             pinnedCertificate = dav.pinnedCertificate
         case .googleDrive(let drive):
             driveRoot = drive.rootFolderId
+        case .ssh:
+            break
         }
         begin()
     }
@@ -152,7 +159,7 @@ final class ConnectionFormModel {
         [
             name, secret, folder, host, awayHost, port, share, user, domain, endpoint, region, bucket, prefix,
             accessKey, url, "\(sharesChoice)", "\(signIn)", "\(virtualHostStyle)",
-        ]
+        ] + ssh.fields
     }
 
     /// Takes what the form holds now as its beginning: a server found on
@@ -176,6 +183,7 @@ final class ConnectionFormModel {
         case .s3: trimmed(bucket)
         case .webDav: URL(string: trimmed(url))?.host() ?? ""
         case .googleDrive: String(localized: "Google Drive")
+        case .ssh: ssh.host
         }
     }
 
@@ -214,6 +222,8 @@ final class ConnectionFormModel {
             }
         case .googleDrive:
             return "Google Drive is added by signing in."
+        case .ssh:
+            return ssh.missing(password: secret)
         }
         return nil
     }
@@ -263,8 +273,12 @@ final class ConnectionFormModel {
     /// still be saved for later: the server may simply be elsewhere today.
     var canSaveForLater: Bool {
         guard !isEditing, missing == nil, !isTesting, !isSaving, !needsShare, let report else { return false }
-        return !report.ok && report.state == .unreachable && testedDraft == draft()
+        return !report.ok && (report.state == .unreachable || hasTerminalOnly) && testedDraft == draft()
     }
+
+    /// The computer took the sign-in and gives no files. Its terminal works,
+    /// so it can be added for that.
+    var hasTerminalOnly: Bool { report?.failure?.detail().code == SshCode.noFiles }
 
     // MARK: The draft
 
@@ -290,7 +304,14 @@ final class ConnectionFormModel {
                         url: trimmed(url), user: optional(user), pinnedCertificate: pinnedCertificate))
             case .googleDrive:
                 .googleDrive(drive: DriveSettings(rootFolderId: driveRoot))
+            case .ssh:
+                ssh.settings
             }
+        if kind == .ssh {
+            return ConnectionDraft(
+                name: effectiveName, settings: settings, secret: ssh.secret(password: self.secret),
+                accountId: nil)
+        }
         let needsSecret = kind != .smb || signIn == .account
         // While editing, an empty field keeps the stored secret.
         let secret: String? = !needsSecret ? (isEditing ? "" : nil) : (self.secret.isEmpty ? nil : self.secret)
@@ -316,8 +337,42 @@ final class ConnectionFormModel {
             await save()
             return
         }
+        finishes = true
         await runTest()
+        // The computer's fingerprint is on the screen: once it is accepted
+        // the adding goes on by itself (`trustComputer`).
+        if ssh.question != nil { return }
+        finishes = false
         if canSave { await save() }
+    }
+
+    /// Add was pressed, and waits for the person to look at a fingerprint.
+    private var finishes = false
+
+    /// The person compared the fingerprint and accepts the computer.
+    func trustComputer(_ question: SSHForm.Question) async {
+        ssh.trust(question)
+        await runTest()
+        guard ssh.question == nil, finishes else { return }
+        finishes = false
+        if report?.ok == true, canSave { await save() }
+    }
+
+    func declineComputer() {
+        ssh.question = nil
+        finishes = false
+        problem = Problem(
+            "Ferry did not connect.", advice: "Nothing of yours was sent to the computer: no name, password or key.")
+    }
+
+    /// Opened because the computer shows another key than the one that was
+    /// accepted: shows both at once, and saves when the new one is accepted
+    /// and works.
+    func checkComputer() async {
+        guard kind == .ssh, canTest else { return }
+        finishes = true
+        await runTest()
+        if ssh.question == nil { finishes = false }
     }
 
     /// Tests the form as it stands. When a WebDAV server's certificate is
@@ -327,6 +382,15 @@ final class ConnectionFormModel {
         guard canTest else { return }
         problem = nil
         test = .testing
+        if kind == .ssh {
+            ssh.takeApart()
+            // First which computer this is, and only then a name and a
+            // password. One that does not answer is the test's to report.
+            if ssh.acceptedHostKey == nil, await ssh.ask(core) {
+                test = .idle
+                return
+            }
+        }
         let draft = draft()
         do {
             let run: any ConnectionTestRunProtocol
@@ -345,6 +409,10 @@ final class ConnectionFormModel {
             {
                 test = .idle
                 certificateToTrust = certificate
+                return
+            }
+            if kind == .ssh, report.failure?.detail().code == SshCode.hostKeyChanged, await ssh.ask(core) {
+                test = .idle
                 return
             }
             testedDraft = draft
@@ -398,7 +466,7 @@ final class ConnectionFormModel {
     /// why its shares cannot be changed before anything is typed. The core
     /// refuses the change as well (`connection.smb.share.in-use`).
     func learnSharesUse() async {
-        guard let editing, kind == .smb, !sharesUseKnown else { return }
+        guard let editing, kind == .smb || kind == .ssh, !sharesUseKnown else { return }
         // Syncs' own folders too: each is a location on the connection.
         let locations = ((try? await core.locations()) ?? []).filter { $0.connectionId == editing.id }
         var found: SharesUse?
@@ -417,6 +485,7 @@ final class ConnectionFormModel {
             sharesChoice = smbMode(settings: smb) == .oneShare ? .one : .all
             share = smb.share
         }
+        if found != nil { ssh.resetStart() }
     }
 
     /// The server does not list its shares: name one instead.
@@ -434,7 +503,7 @@ final class ConnectionFormModel {
 
     /// Fills the form from a server found on the network.
     func use(_ server: DiscoveredServer) {
-        host = server.host
+        if kind == .ssh { ssh.address = server.host } else { host = server.host }
         if trimmed(name).isEmpty { name = server.name }
     }
 
@@ -470,6 +539,7 @@ final class ConnectionFormModel {
                 saved = record
             }
             secret = ""
+            ssh.forgetSecrets()
             await session.refresh()
             // It answered a moment ago, when it was tested: let the list say so.
             if !forLater { await session.checkUnknownConnections() }

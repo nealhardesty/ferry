@@ -1,0 +1,216 @@
+//! Text for a shell on the computer. **The one place where a path becomes
+//! part of a command** (SPEC §8.12).
+//!
+//! What SSH sends is one string, which the computer gives to whatever
+//! shell the account has: `sh`, `bash`, `zsh`, `fish`, `tcsh`. They do not
+//! agree on how to quote. So the command is always `exec /bin/sh -c '…'`,
+//! with nothing between the quotes that any of them treats specially, and
+//! every byte of a path that is not a plain letter, digit or one of `/._-`
+//! is written as an octal number that `printf` in that `sh` turns back.
+
+use std::fmt::Write as _;
+
+/// The command that runs `then` in `folder`, a path as the computer has it.
+/// `None` is the home folder, where a command starts by itself.
+///
+/// A folder that cannot be entered is said on the terminal, by the shell's
+/// own message, and `then` runs in the home folder.
+///
+/// `then` is this crate's own text, never a person's: it must not contain a
+/// single quote, a `!`, a line break, or a backslash other than the `\0` of
+/// an octal number, which every shell leaves alone.
+pub(super) fn run_in(folder: Option<&str>, then: &str) -> String {
+    debug_assert!(
+        !then
+            .replace("\\0", "")
+            .contains(['\'', '\\', '!', '\n', '\r'])
+    );
+    let mut script = String::from("exec /bin/sh -c '");
+    if let Some(folder) = folder {
+        enter(&mut script, folder);
+    }
+    script.push_str(then);
+    script.push('\'');
+    script
+}
+
+/// Text for `sh` that goes to `folder`.
+fn enter(script: &mut String, folder: &str) {
+    script.push_str("d=");
+    spell(script, folder);
+    script.push_str("; cd -- \"${d%x}\"; ");
+}
+
+/// Text for `sh` whose value is `text` and an `x`. A command's output loses
+/// its line breaks at the end, and a folder's name may end in one: the x
+/// keeps them, and `${d%x}` takes it off again.
+fn spell(script: &mut String, text: &str) {
+    script.push_str("$(printf %b \"");
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/._-".contains(&byte) {
+            script.push(char::from(byte));
+        } else {
+            let _ = write!(script, "\\0{byte:03o}");
+        }
+    }
+    script.push_str("x\")");
+}
+
+/// Adds the places where people have `mosh-server` that a command over SSH
+/// does not look in: it gets a shorter `PATH` than a terminal does.
+const WIDER_PATH: &str = "PATH=$PATH:/usr/local/bin:/opt/homebrew/bin:\
+                          /home/linuxbrew/.linuxbrew/bin:/opt/local/bin; export PATH; ";
+
+/// What is printed when there is no `mosh-server`.
+pub(super) const NO_MOSH: &str = "ferry-no-mosh";
+
+/// What is printed when there is one.
+pub(super) const MOSH: &str = "ferry-mosh-here";
+
+/// Asks whether the computer has `mosh-server`.
+pub(super) fn has_mosh() -> String {
+    run_in(
+        None,
+        &format!("{WIDER_PATH}command -v mosh-server >/dev/null 2>&1 && echo {MOSH}"),
+    )
+}
+
+/// Starts `mosh-server` with the account's own shell in `folder`, `first`
+/// run before it. `first` may be any text for `sh`.
+///
+/// It is the program inside the terminal that goes to the folder, so that a
+/// folder that is gone is said there, as in a terminal over SSH.
+pub(super) fn start_mosh(folder: Option<&str>, first: &str) -> String {
+    let mut inside = first.to_owned();
+    if let Some(folder) = folder {
+        enter(&mut inside, folder);
+    }
+    inside.push_str(LOGIN_SHELL);
+    let mut then = format!(
+        "{WIDER_PATH}command -v mosh-server >/dev/null 2>&1 || {{ echo {NO_MOSH}; exit 0; }}; p="
+    );
+    spell(&mut then, &inside);
+    // mosh-server wants a UTF-8 locale and has a place for one to fall back
+    // on. Computers name them differently, and some cannot list them.
+    // A week without a word from the app ends the session there: an app the
+    // system ended never says goodbye. `-s` answers from the address the
+    // app reached.
+    then.push_str(
+        "; l=$(locale -a 2>/dev/null | grep -iE \"^(C|en_US)[.]utf-?8$\" | head -n 1); \
+         test -n \"$l\" || l=$(locale -a 2>/dev/null | grep -iE \"utf-?8$\" | head -n 1); \
+         MOSH_SERVER_NETWORK_TMOUT=604800; export MOSH_SERVER_NETWORK_TMOUT; \
+         exec mosh-server new -s -c 256 -l \"LANG=${l:-C.UTF-8}\" -- /bin/sh -c \"${p%x}\" 2>&1",
+    );
+    run_in(None, &then)
+}
+
+/// Starts the account's own shell as a login shell.
+pub(super) const LOGIN_SHELL: &str = "exec \"${SHELL:-/bin/sh}\" -l";
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used, clippy::print_stderr)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    /// Names a person, or somebody who means harm, could give a folder.
+    const NAMES: [&str; 20] = [
+        "plain",
+        "two words",
+        " lead and trail ",
+        "it's",
+        "a\"b",
+        "$(touch pwned)",
+        "`touch pwned`",
+        "$HOME",
+        "-rf",
+        "--",
+        "a;touch pwned",
+        "a&&touch pwned",
+        "back\\slash",
+        "\\0101",
+        "%s%n",
+        "new\nline",
+        "ends in a line break\n",
+        "!!",
+        "*?[a]{b,c}~",
+        "grüße 日本 🙂",
+    ];
+
+    #[test]
+    fn every_name_arrives_whole_in_every_shell_here() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let mut tried = 0;
+        for shell in ["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"] {
+            let there = Command::new(shell)
+                .args(["-c", "exit 0"])
+                .stdin(Stdio::null())
+                .output()
+                .is_ok_and(|out| out.status.success());
+            if !there {
+                eprintln!("skipped: no {shell} on this machine");
+                continue;
+            }
+            tried += 1;
+            for name in NAMES {
+                let folder = root.join(name);
+                std::fs::create_dir_all(&folder).unwrap();
+                let command = run_in(folder.to_str(), "pwd -P; echo .");
+                let out = Command::new(shell)
+                    .args(["-c", &command])
+                    .current_dir(&root)
+                    .stdin(Stdio::null())
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    String::from_utf8_lossy(&out.stdout),
+                    format!("{}\n.\n", folder.display()),
+                    "{shell} with {name:?}: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+        }
+        assert!(tried >= 2, "no shells to test with");
+        for entry in walk(&root) {
+            assert!(!entry.ends_with("pwned"), "a name was run: {entry}");
+        }
+    }
+
+    fn walk(root: &std::path::Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(root).unwrap().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.path().is_dir() {
+                found.extend(walk(&entry.path()));
+            }
+            // The folders made above contain the word; a file made by
+            // running one is called exactly that.
+            if name == "pwned" {
+                found.push(name);
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_still_leaves_a_shell() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let out = Command::new("sh")
+            .args(["-c", &run_in(Some("/no/such folder"), "pwd -P")])
+            .current_dir(&home)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim_end(),
+            home.to_str().unwrap()
+        );
+        assert!(!out.stderr.is_empty(), "the person is told");
+    }
+
+    #[test]
+    fn without_a_folder_nothing_is_added() {
+        assert_eq!(run_in(None, "echo ok"), "exec /bin/sh -c 'echo ok'");
+    }
+}

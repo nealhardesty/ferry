@@ -82,6 +82,11 @@ data class ConnectionForm(
             ConnectionKind.GOOGLE_DRIVE -> {
                 R.string.kind_drive_body
             }
+
+            // Has no form yet, so nothing can be saved by this one.
+            ConnectionKind.SSH -> {
+                R.string.kind_ssh
+            }
         }
 
     /** Whether a password would travel where others on the network can read it. */
@@ -191,7 +196,7 @@ data class ConnectionForm(
                     )
                 }
 
-                is ConnectionSettings.GoogleDrive -> {
+                is ConnectionSettings.GoogleDrive, is ConnectionSettings.Ssh -> {
                     form
                 }
             }

@@ -16,6 +16,7 @@
 #   app.sh editor-walk [APK] the text editor; its step "server" needs `make stores-up`
 #   app.sh views-walk [APK] the Tree view, slideshows, links and automation; needs no server
 #   app.sh syncs-walk [APK] one tap, previews and runs; the last step needs `make stores-up`
+#   app.sh syncs-more-walk [APK] the preview, Don't Sync This, Unlock and Sync, vaults, moved folders; needs no server
 #   app.sh settings-walk [APK] every screen of Settings; needs no server
 #   app.sh places-walk [APK] servers, certificates and SD cards; needs `make stores-up`
 #   app.sh lock-walk [APK]  App Lock and a PIN; it sets a screen lock and clears it; needs no server

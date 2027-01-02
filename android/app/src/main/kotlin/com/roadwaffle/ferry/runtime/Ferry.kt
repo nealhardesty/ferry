@@ -51,10 +51,19 @@ class Ferry(
     private val storage = PhoneStorage(context)
     val places = Places(core, events, scope, storage, folders)
     val syncs = Syncs(core, events, scope, places)
+    val folderMoves = FolderMoves(core, places, syncs, storage, folders, scope)
     val quick =
-        QuickSyncs(core, places, syncs, scope, context.getSharedPreferences("one-tap", Context.MODE_PRIVATE)) {
+        QuickSyncs(
+            core,
+            places,
+            syncs,
+            scope,
+            context.getSharedPreferences("one-tap", Context.MODE_PRIVATE),
+            folderMoves::again,
+        ) {
             Destination.pending.value = Destination.Review(it)
         }
+    val skips = Skips(core, places, syncs, scope, quick::close)
     val repositories =
         Repositories(core, events, scope) { id, page ->
             Destination.pending.value = Destination.Repository(id, page)
@@ -124,6 +133,7 @@ class Ferry(
         device.begin()
         thumbnails.begin()
         places.begin()
+        folderMoves.begin()
         vaultFiles.begin()
         texts.begin(events)
         readingCaches.begin()

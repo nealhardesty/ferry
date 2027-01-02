@@ -1173,7 +1173,7 @@ impl<'a> Applier<'a> {
         for attempt in 1..=50 {
             let path = RelPath::new(trash_path(&self.date, entry.path.as_str(), attempt))
                 .map_err(Fail::Trash)?;
-            match move_file(store, &entry.path, &path, self.cancel).await {
+            match move_to_trash(store, &entry.path, &path, self.cancel).await {
                 Ok(_) => return Ok(Some(self.trash_record(side, entry, &path))),
                 Err(error) if trash_name_taken(&error) => {}
                 Err(error) => return Err(Fail::Trash(error)),
@@ -1263,10 +1263,20 @@ impl<'a> Applier<'a> {
             return Ok(Done::Changed);
         }
         let limit = self.engine.config.hash_limit;
-        let entry = if from.kind == EntryKind::Folder {
-            move_tree(store, &from.path, to, limit, self.cancel).await?
-        } else {
-            move_file(store, &from.path, to, self.cancel).await?
+        let entry = match in_one_step(store, &from.path, to).await? {
+            Some(entry) => entry,
+            None => {
+                // Found out only now that it takes two steps: to another
+                // disk of the same store.
+                if !emulated {
+                    self.engine.db.begin_item(id, Some(to.as_str()), now)?;
+                }
+                if from.kind == EntryKind::Folder {
+                    move_tree_by_file(store, &from.path, to, limit, self.cancel).await?
+                } else {
+                    carry_file(store, &from.path, to, None, self.cancel).await?
+                }
+            }
         };
         let outcome = match moved {
             // A conflict copy changes no snapshot row: the path it left
@@ -1322,59 +1332,176 @@ fn static_code(code: &str) -> &'static str {
         .unwrap_or("skipped")
 }
 
-/// Moves one file inside a store. A rename where the store has one;
+/// Moves something inside a store in one step. `None`, with nothing done,
+/// where that takes a copy and a delete: the store has no rename, or the
+/// place is on another disk.
+async fn in_one_step(
+    store: &Arc<dyn Store>,
+    from: &RelPath,
+    to: &RelPath,
+) -> ferry_store::Result<Option<Entry>> {
+    if !store.abilities().has(Ability::Rename) {
+        return Ok(None);
+    }
+    match store.rename(from, to).await {
+        Ok(entry) => Ok(Some(entry)),
+        Err(error) if error.is_another_disk() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Moves one file inside a store, in one step where the store can;
 /// otherwise a copy and a delete. Refuses an existing destination.
-pub(crate) async fn move_file(
+///
+/// # Errors
+///
+/// As the store's. The file is then still where it was; it may be at the
+/// destination as well, whole.
+pub async fn move_file(
     store: &Arc<dyn Store>,
     from: &RelPath,
     to: &RelPath,
     cancel: &CancelToken,
 ) -> ferry_store::Result<Entry> {
-    let can = store.abilities();
-    if can.has(Ability::Rename) {
-        return store.rename(from, to).await;
+    match in_one_step(store, from, to).await? {
+        Some(entry) => Ok(entry),
+        None => carry_file(store, from, to, None, cancel).await,
     }
-    let entry = if can.has(Ability::Copy) {
-        store.copy(from, to).await?
+}
+
+/// Moves one file into the trash. Where that is on another disk, the copy
+/// grows at the top of the side and not in the trash: a listing finds it
+/// there and clears it away if the app is ended half-way (SPEC §6.13), and
+/// nothing looks into the trash.
+pub(crate) async fn move_to_trash(
+    store: &Arc<dyn Store>,
+    from: &RelPath,
+    to: &RelPath,
+    cancel: &CancelToken,
+) -> ferry_store::Result<Entry> {
+    match in_one_step(store, from, to).await? {
+        Some(entry) => Ok(entry),
+        None => carry_file(store, from, to, Some(""), cancel).await,
+    }
+}
+
+/// The long way to move a file: a copy, and then a delete. `growing` is the
+/// folder in which the copy is made; without one it is made beside its
+/// place.
+async fn carry_file(
+    store: &Arc<dyn Store>,
+    from: &RelPath,
+    to: &RelPath,
+    growing: Option<&str>,
+    cancel: &CancelToken,
+) -> ferry_store::Result<Entry> {
+    let can = store.abilities();
+    if store.try_stat(to).await?.is_some() {
+        return Err(ferry_store::Error::conflict("the destination exists")
+            .with_reason(StoreReason::AlreadyExists)
+            .with_path(to));
+    }
+    let source = store.stat(from).await?;
+    // A file that is half there is not to be seen under its real name.
+    let hidden = if can.has(Ability::Rename) {
+        let (parent, name) = split_parent(to.as_str());
+        let id = format!("{:x}", HIDDEN.fetch_add(1, Ordering::Relaxed) ^ started());
+        let name = temp_name(name, &id, can.names.max_name_bytes as usize);
+        Some(RelPath::new(join(growing.unwrap_or(parent), &name))?)
     } else {
-        if store.try_stat(to).await?.is_some() {
-            return Err(ferry_store::Error::conflict("the destination exists")
-                .with_reason(StoreReason::AlreadyExists)
-                .with_path(to));
+        None
+    };
+    let first = hidden.as_ref().unwrap_or(to);
+    let copied = copy_file(store, &source, first, cancel).await?;
+    let taken_back = async |error: ferry_store::Error| {
+        let _ = store.delete(first).await;
+        Err(error)
+    };
+    if copied.size != source.size {
+        return taken_back(
+            ferry_store::Error::corrupt("the copy is not as long as the file")
+                .with_reason(StoreReason::SizeMismatch)
+                .with_path(to),
+        )
+        .await;
+    }
+    // Somebody may have written to it while it was copied. Then the copy is
+    // of nothing in particular, and the file stays.
+    match store.try_stat(from).await {
+        Ok(Some(now)) if still(&source, &now) => {}
+        Ok(_) => {
+            return taken_back(
+                ferry_store::Error::conflict("the file changed while it was moved")
+                    .with_reason(StoreReason::VersionMismatch)
+                    .with_path(from),
+            )
+            .await;
         }
-        let source = store.stat(from).await?;
-        let body = {
-            let store = Arc::clone(store);
-            let from = from.clone();
-            let cancel = cancel.clone();
-            Body::restartable(move || {
-                let store = Arc::clone(&store);
-                let from = from.clone();
-                let stream: ByteStream = Box::pin(
-                    stream::once(async move { store.read(&from, None).await }).try_flatten(),
-                );
-                cancel.guard_bytes(stream)
-            })
-        };
-        let mut options = WriteOptions::new().expect_size(source.size.unwrap_or(0));
-        if can.has(Ability::WriteIfAbsent) {
-            options = options.if_absent();
-        }
-        if let (true, Some(modified)) = (can.has(Ability::SetModified), source.modified) {
-            options = options.modified(modified);
-        }
-        match store.write(to, body, options).await {
+        Err(error) => return taken_back(error).await,
+    }
+    let entry = match &hidden {
+        None => copied,
+        Some(hidden) => match store.rename(hidden, to).await {
             Ok(entry) => entry,
-            Err(error) => {
-                if !matches!(error.kind(), ErrorKind::Conflict) {
-                    let _ = store.delete(to).await;
-                }
-                return Err(error);
-            }
-        }
+            Err(error) => return taken_back(error).await,
+        },
     };
     store.delete(from).await?;
     Ok(entry)
+}
+
+/// Tells the hidden names of [`carry_file`] apart, within this process and
+/// from those of an earlier one.
+static HIDDEN: AtomicU64 = AtomicU64::new(0);
+
+fn started() -> u64 {
+    static AT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        now.map_or(0, |now| u64::try_from(now.as_micros()).unwrap_or(0) << 12)
+    })
+}
+
+/// Copies a file inside a store to a free name, by the store itself where
+/// it can.
+async fn copy_file(
+    store: &Arc<dyn Store>,
+    source: &Entry,
+    to: &RelPath,
+    cancel: &CancelToken,
+) -> ferry_store::Result<Entry> {
+    let can = store.abilities();
+    if can.has(Ability::Copy) {
+        return store.copy(&source.path, to).await;
+    }
+    let body = {
+        let store = Arc::clone(store);
+        let from = source.path.clone();
+        let cancel = cancel.clone();
+        Body::restartable(move || {
+            let store = Arc::clone(&store);
+            let from = from.clone();
+            let stream: ByteStream =
+                Box::pin(stream::once(async move { store.read(&from, None).await }).try_flatten());
+            cancel.guard_bytes(stream)
+        })
+    };
+    let mut options = WriteOptions::new().expect_size(source.size.unwrap_or(0));
+    if can.has(Ability::WriteIfAbsent) {
+        options = options.if_absent();
+    }
+    if let (true, Some(modified)) = (can.has(Ability::SetModified), source.modified) {
+        options = options.modified(modified);
+    }
+    match store.write(to, body, options).await {
+        Ok(entry) => Ok(entry),
+        Err(error) => {
+            if !matches!(error.kind(), ErrorKind::Conflict) {
+                let _ = store.delete(to).await;
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Whether two files in one store hold the same bytes: by their hashes
@@ -1513,21 +1640,8 @@ pub(crate) async fn partial_leftovers(
     }
 }
 
-/// Moves a folder and everything in it. A rename where the store has one;
-/// otherwise file by file, which can be repeated after an interruption.
-pub(crate) async fn move_tree(
-    store: &Arc<dyn Store>,
-    from: &RelPath,
-    to: &RelPath,
-    limit: u64,
-    cancel: &CancelToken,
-) -> ferry_store::Result<Entry> {
-    if store.abilities().has(Ability::Rename) {
-        return store.rename(from, to).await;
-    }
-    move_tree_by_file(store, from, to, limit, cancel).await
-}
-
+/// Moves a folder and everything in it, file by file, which can be repeated
+/// after an interruption.
 async fn move_tree_by_file(
     store: &Arc<dyn Store>,
     from: &RelPath,

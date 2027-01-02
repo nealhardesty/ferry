@@ -188,6 +188,7 @@
     <string name="kind_s3">S3 Bucket</string>
     <string name="kind_s3_body">Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO.</string>
     <string name="kind_drive">Google Drive</string>
+    <string name="kind_ssh">Computer over SSH</string>
     <string name="kind_drive_body">Your Google Drive, signed in with your own client ID.</string>
     <string name="form_smb">SMB</string>
     <string name="form_webdav">WebDAV</string>
@@ -323,7 +324,6 @@
     <string name="preview_title">Preview Changes</string>
     <string name="preview_line">What a run would do now, without doing it</string>
     <string name="preview_body">Nothing has been changed. This is what a run would do now.</string>
-    <string name="preview_first">A first run deletes nothing. Files that are already the same in both folders are matched, and the rest are copied.</string>
     <string name="sync_rename">Rename…</string>
     <string name="sync_rename_title">Rename Sync</string>
     <string name="sync_remove_named">Remove “%1$s”?</string>
@@ -385,15 +385,11 @@
     <string name="by_change">Started by a change</string>
     <string name="by_schedule">Started on schedule</string>
     <string name="by_other">Started by an automation</string>
-    <string name="review_title">Review Changes</string>
-    <string name="review_stopped">Nothing was changed. The run needs your approval:</string>
-    <string name="review_approve">Approve and Sync</string>
-    <string name="review_dont">Don’t Run</string>
-    <string name="review_changes">What it would do</string>
+    <string name="review_title">Changes</string>
+    <string name="review_approve">Approve</string>
     <string name="review_more">and %1$d more</string>
     <string name="review_none">Nothing to do: the folders are the same.</string>
     <string name="review_working">Comparing the folders…</string>
-    <string name="review_waiting">It cannot compare the folders now: %1$s</string>
 
     <!-- Recents -->
     <string name="recents_none">Nothing here yet</string>
@@ -581,7 +577,6 @@
     <string name="when_change_body">Soon after, also while Ferry is closed.</string>
     <string name="when_open">When Ferry opens</string>
     <string name="when_server_note">With a schedule, Ferry also looks for what changed in the other folder while it is closed.</string>
-    <string name="when_next">Next run: %1$s</string>
     <string name="every_day">Every day at %1$s</string>
     <string name="schedule_other">On a schedule set outside the app (%1$s)</string>
     <plurals name="every_hours">
@@ -677,7 +672,6 @@
     <string name="skipped_folders">Skipped folders</string>
     <string name="skipped_folders_note">Each has a .syncignore file in it. Delete that file, here or with any other program, and the folder is synced again. Nothing is deleted.</string>
     <string name="skipped_everything">Everything</string>
-    <string name="skipped_by">Skipped by a file in %1$s</string>
     <string name="skipped_gone">Gone from %1$s, where it was skipped. Kept in the other folder.</string>
     <string name="skipped_remembered">Remembered by Ferry</string>
     <string name="skipped_remembered_note">Syncing one again matches what is there and copies the rest. Nothing is deleted.</string>
@@ -805,7 +799,6 @@
     <string name="vaults">Vaults</string>
     <string name="vault_new">New Vault</string>
     <string name="vault_new_note">An encrypted folder. Cryptomator on a Mac or PC can open it too.</string>
-    <string name="vault_existing">To open a vault you have already, open its folder in Browse. Ferry sees what it is.</string>
     <string name="vault_where">Encrypted Files Go In</string>
     <string name="vault_choose">Choose a folder</string>
     <string name="vault_again">Password again</string>
@@ -834,7 +827,6 @@
     <string name="vault_here_old">This is a Cryptomator vault of an older format</string>
     <string name="vault_here_old_note">Open it once in Cryptomator, which brings it up to date, then come back.</string>
     <string name="vault_here_part">This is a Cryptomator vault with a part missing</string>
-    <string name="vault_here_part_note">Ferry will not guess at a vault with a part missing. Bring the missing file back from a second copy.</string>
     <string name="error_vault_wrong">That password does not open this vault.</string>
     <string name="error_vault_wrong_advice">Check it and try again. Nothing was changed.</string>
     <string name="error_vault_exists">There is already a vault in that folder.</string>

@@ -8,7 +8,8 @@
         // MARK: Repositories
 
         func gitRepositories() async throws -> [GitRepository] {
-            git.read { $0.repositories }.map(described).sorted {
+            try await PreviewLate.wait()
+            return git.read { $0.repositories }.map(described).sorted {
                 $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
         }
@@ -16,6 +17,7 @@
         func gitRepository(id: Int64) async throws -> GitRepository { described(try repository(id)) }
 
         func gitRepository(at place: ItemPlace) async throws -> GitPlace? {
+            try await PreviewLate.wait()
             let repositories = git.read { $0.repositories.map(\.record) }
             if let direct = repositories.first(where: { $0.locationId == place.locationId }) {
                 return GitPlace(repositoryId: direct.id, path: place.path)

@@ -15,6 +15,7 @@
 //! place, whole.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ferry_db::{LocationId, Transfer};
 use ferry_store::{
@@ -54,6 +55,10 @@ pub(super) struct Carrier<'a> {
     pub(super) started_at: i64,
     /// Hidden files this run could not clear away as it went.
     pub(super) litter: Litter,
+    /// Set once the store has said that the way leads to another disk: what
+    /// is moved from then on is copied and then deleted, as between two
+    /// locations.
+    pub(super) other_disk: AtomicBool,
 }
 
 impl Ops {
@@ -89,6 +94,7 @@ impl Ops {
             resumed,
             started_at: row.started_at.unwrap_or_else(|| self.now()),
             litter: Litter::default(),
+            other_disk: AtomicBool::new(false),
         };
         // What an earlier run of this job left at the top of the
         // destination, when it was cut off and could not clear away.
@@ -162,8 +168,8 @@ impl Ops {
         // itself. (Without a rename to swap with it streams a file it
         // replaces; that is not known before the clash is.)
         let abilities = carrier.dst.abilities();
-        let within = carrier.same_store()
-            && (abilities.has(Ability::Copy) || (moving && abilities.has(Ability::Rename)));
+        let within =
+            carrier.same_store() && (abilities.has(Ability::Copy) || (moving && carrier.renames()));
         let crossings = self.crossings(src_location, dst_location, within);
         self.begin_carrying(
             control,
@@ -207,6 +213,11 @@ impl Carrier<'_> {
         self.src_location == self.dst_location
     }
 
+    /// Whether a move inside this location is a rename.
+    fn renames(&self) -> bool {
+        self.dst.abilities().has(Ability::Rename) && !self.other_disk.load(Ordering::Relaxed)
+    }
+
     /// A resumed job looks once into each folder it is about to write
     /// into for what its earlier run left there under a hidden name: a
     /// backup gets its name back or is removed, a temporary file is
@@ -244,6 +255,10 @@ impl Carrier<'_> {
             }
             // Someone took the name in between: settle it the long way.
             Err(error) if is_late_clash(&error) => Ok(false),
+            Err(error) if error.is_another_disk() => {
+                self.other_disk.store(true, Ordering::Relaxed);
+                Ok(false)
+            }
             Err(error) => Err(error),
         }
     }
@@ -575,30 +590,34 @@ impl Carrier<'_> {
             let slots = ops
                 .transfer_slots(self.src_location, self.dst_location, token)
                 .await?;
-            let put =
-                if self.moving && self.same_store() && self.dst.abilities().has(Ability::Rename) {
-                    // Inside one location a move is a rename, even onto a name
-                    // that had to be cleared first.
-                    let moved = move_into_place(
-                        &self.dst,
-                        &source.path,
-                        &target,
-                        replacing.is_some(),
-                        false,
-                        &self.scratch(),
-                        Some(&self.litter),
-                    )
-                    .await;
-                    match moved {
-                        Ok(_) => {
-                            self.settled(&source.path, &target);
-                            return Ok(Outcome::Carried);
-                        }
-                        Err(error) => Err(error),
+            let put = if self.moving && self.same_store() && self.renames() {
+                // Inside one location a move is a rename, even onto a name
+                // that had to be cleared first.
+                let moved = move_into_place(
+                    &self.dst,
+                    &source.path,
+                    &target,
+                    replacing.is_some(),
+                    false,
+                    &self.scratch(),
+                    Some(&self.litter),
+                )
+                .await;
+                match moved {
+                    Ok(_) => {
+                        self.settled(&source.path, &target);
+                        return Ok(Outcome::Carried);
                     }
-                } else {
-                    self.put(&source, &target, replacing.as_ref()).await
-                };
+                    // The folder it goes to is another disk.
+                    Err(error) if error.is_another_disk() => {
+                        self.other_disk.store(true, Ordering::Relaxed);
+                        self.put(&source, &target, replacing.as_ref()).await
+                    }
+                    Err(error) => Err(error),
+                }
+            } else {
+                self.put(&source, &target, replacing.as_ref()).await
+            };
             drop(slots);
             match put {
                 Ok(()) => {}

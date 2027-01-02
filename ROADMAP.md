@@ -282,6 +282,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-47** | Does the Android sign-in work against Google: an Android-type client with "Enable custom URI scheme" on, coming back to `com.roadwaffle.ferry:/oauth2redirect`? Can a project in Personal mode hold a second client beside the iPhone's? Do the wizard's Android steps match the console? Everything so far met only a stand-in for Google | Google Drive on Android (SPEC §8.5) | 4 | |
 | **V-48** | How do *other people's* Android phones get Google Drive, when Google registers Ferry's package name and certificate in one project only? The ways, with sources: `docs/handoff/android-drive.md` | Google Drive on Android for anyone but the first to register (SPEC §8.5) | 4 | |
 | **V-49** | Why did shared storage on Android once say that a repository was not there? Seen once, in a unit test on `/sdcard`. Not seen again in three runs of that test, nor by probes of `HEAD`, `refs/`, `objects/` and `config` while each was replaced and while real git worked beside them. The probes used `stat` and `read`; libgit2 may ask in another way. The log now says which part was missing | Unattended syncs of repositories (SPEC §11.2) | 4 | |
+| **V-50** | Do SSH and mosh work from a real phone: on a mobile network, over IPv6, through sleep and a change of network? And with servers other than the two tried in containers, OpenSSH 10.0 on Alpine and Dropbear 2025.88: a Raspberry Pi, a NAS, OpenWrt, a Mac, Windows? | Files and terminals over SSH (§4.7, SPEC §8.12) | §4.7 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -299,6 +300,7 @@ Asked for by the owner, after 1.0.
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 | A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
+| A computer over SSH: files, syncs, a terminal, mosh (§4.7) | Large | Nothing. Built in 0.13.0 for iPhone and iPad; Android has the core and owes its screens |
 | A backup of Ferry's configuration, kept in a folder (§4.8) | Medium | The configuration export (SPEC §13), which is not built |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
@@ -390,6 +392,12 @@ Order: layouts and the remembered page first, on both; then search and contents;
 Asked for on 2026-12-30: "if we can ssh to something, we should be able to view its files as a local location. And sync
 from SSH basically (like rsync)."
 
+**Built on 2027-01-01 for 0.13.0: the core, and iPhone and iPad.** Files, syncs, keys, the terminal and mosh, as in
+SPEC §8.12. On Android the core is there and the code knows the new cases; the form and the terminal are owed (`docs/handoff/parity.md`).
+Proven against OpenSSH and Dropbear in containers and in simulators only, not with a real phone or a real server at home (V-50).
+Left for later: points 5 and 6, jump hosts, agent forwarding, hardware keys, saved commands. How it was done:
+`docs/handoff/ssh.md`, `ssh-mosh.md` and `ios-ssh.md`. What follows is the outline it was built from.
+
 One more store behind the interface every other server uses (ARCHITECTURE §5). Browse, viewers, copying, syncs, vaults and
 both apps then have it without work of their own; what is new is the store, the sign-in and one form in Add Location.
 
@@ -406,8 +414,7 @@ both apps then have it without work of their own; what is new is the store, the 
    a changed file whole. rsync's own program is GPL and is not linked; a way of our own needs a program on the server.
 6. **Perhaps with it:** Git over SSH (below) on the same connection and keys, without more C libraries.
 
-Not tried: `russh` and `russh-sftp` (both Apache-2.0, current in December 2026) on iOS and Android; speed on a slow
-line. OpenDAL, which ARCHITECTURE §7 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys.
+It uses `russh` and `russh-sftp` (both Apache-2.0). Not tried: speed on a slow line. OpenDAL, which ARCHITECTURE §7 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys.
 Tests: an OpenSSH server in a container, with a changed host key, a cut line and a full disk.
 
 **A terminal on that computer,** asked for on the same day: "the ability to truly ssh (terminal) into a remote ssh host if
@@ -452,6 +459,27 @@ phone or a deleted app.
 - **Order:** the client ID, connections and settings first; it is the smallest part that saves the most work.
 - **To settle:** a client ID belongs to one platform, so a backup from an iPhone restored on Android keeps it only for
   iPhones; and how a passphrase is remembered for the copies made by themselves.
+
+### 4.10 SSH on computers without SFTP, and sessions that last: next
+
+Required by the owner on 2027-01-02, ahead of everything else for SSH: "most of these machines have no SFTP, but scp and the
+other shell commands should almost always be available."
+
+**Files without SFTP.** Ferry takes the first way that works, by itself, and says in the connection's details which one it is:
+
+1. SFTP, as now.
+2. The computer's `sftp-server` program started directly, where it is installed and only not switched on.
+3. The computer's own commands: listing, moving and deleting with what every shell has, and copying with `scp`, or with `cat`
+   where there is no `scp`. GNU, BusyBox, BSD and macOS; nothing is installed there, and no Python or Perl is needed.
+
+Browsing, viewing, copying, renaming, deleting and syncing. The promises of SPEC §7 hold as everywhere: a file is written beside the
+old one, checked and moved into place. What a computer's commands cannot do safely is refused in words, never guessed.
+
+**Sessions that last.** A terminal tries, in this order, without a question: mosh; `tmux`, going on with the session that was
+left or starting one; a plain shell. Coming back to Ferry after iOS ended the connection connects again and is in the same
+`tmux` session. One setting for each connection: Automatic, mosh, tmux, or Plain.
+
+Both in the core, then iPhone and iPad, then Android on the PC.
 
 ## 5. Ideas
 

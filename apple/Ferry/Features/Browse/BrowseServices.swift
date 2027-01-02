@@ -16,6 +16,10 @@ struct FolderRef: Hashable, Sendable, Identifiable {
     var id: String { "\(locationId):\(path)" }
     var place: ItemPlace { ItemPlace(locationId: locationId, path: path) }
     var isRoot: Bool { path.isEmpty }
+    /// Whether an item is directly in this folder.
+    func holds(_ item: ItemPlace) -> Bool {
+        item.locationId == locationId && !item.path.isEmpty && FileNames.parent(of: item.path) == path
+    }
     var title: String { path.isEmpty ? locationName : FileNames.name(of: path) }
 
     func child(_ name: String) -> FolderRef {
@@ -34,6 +38,9 @@ enum BrowseRoute: Hashable, Sendable {
     case folder(FolderRef)
     /// Inside a zip, which opens as a read-only folder (SPEC §9.1).
     case archive(ArchiveRef)
+    /// A terminal on the location's computer (SPEC §8.12), by its ID in
+    /// `TerminalKeeper`.
+    case terminal(UUID)
 }
 
 struct ArchiveRef: Hashable, Sendable {
@@ -85,11 +92,16 @@ final class BrowsePane: Identifiable {
     var askingToLeave: LeaveRequest?
     /// What the open file says of itself: whether it holds unsaved text.
     let chrome = ViewerChrome()
+    /// A file to bring into sight and mark, once its folder is on screen.
+    var showing: ItemPlace?
     /// What was open here and closed as its vault locked.
     var closedByLock: ClosedByLock?
     /// It wants the foot of the window for itself: its selection's actions,
     /// or a picture alone on the screen.
     var hidesBar = false
+    /// A terminal needs the room too. Read from the way here, because the
+    /// folder under it says `hidesBar` for itself, and may say it later.
+    var isWithoutBar: Bool { if case .terminal? = path.last { true } else { hidesBar } }
 
     init(id: PaneID = .main) {
         self.id = id
@@ -113,6 +125,7 @@ final class BrowsePane: Identifiable {
     /// Goes to a folder from anywhere: its location's root, then each
     /// folder down to it, so Back climbs one level at a time.
     func show(_ ref: FolderRef) {
+        showing = nil
         root = ref.at("")
         path = FileNames.crumbs(of: ref.path).map { .folder(ref.at($0.path)) }
     }
@@ -172,7 +185,9 @@ final class BrowsePane: Identifiable {
     func title(_ services: BrowseServices) -> String {
         if let viewer { return viewer.items[min(viewer.index, viewer.items.count - 1)].name }
         switch place {
-        case .browse: return current?.title ?? String(localized: place.title)
+        case .browse:
+            if case .terminal(let id)? = path.last, let terminal = services.terminals[id] { return terminal.title }
+            return current?.title ?? String(localized: place.title)
         case .syncs, .recents: return String(localized: place.title)
         }
     }
@@ -193,6 +208,7 @@ final class BrowsePane: Identifiable {
         syncRoute = nil
         closeSheet()
         viewer = nil
+        showing = nil
         closedByLock = nil
         hidesBar = false
     }
@@ -226,6 +242,8 @@ final class BrowseServices {
     /// removed closes its files too, and its locations are gone by then.
     private(set) var insides: [Int64: Int64] = [:]
     @ObservationIgnored private(set) lazy var vaultUse = VaultUse(core: core)
+    /// The terminals of this window, and which locations can have one.
+    let terminals: TerminalKeeper
     /// Locations left out of lists of places: a vault's encrypted files, a
     /// folder a sync made a location for (`PlaceVisibility`).
     private(set) var tuckedAway: Set<Int64> = []
@@ -251,7 +269,8 @@ final class BrowseServices {
     /// the app, so that no tap ends in nothing.
     var problem: Problem?
     /// One line for a few seconds, once Ferry is in front and unlocked.
-    var notice: String?
+    var notice: String? { didSet { noticeSymbol = "lock.fill" } }
+    private(set) var noticeSymbol = "lock.fill"
     /// The vault a locked folder asked to have unlocked.
     var unlocking: UnlockRequest?
     /// Where the app was when it was last open, read once at launch, and
@@ -271,7 +290,9 @@ final class BrowseServices {
         lastPlace: LastPlace? = Restoration.isOn ? Restoration.load() : nil, lastWindow: WindowMemory? = nil
     ) {
         self.core = core
-        self.deck = deck ?? PaneDeck()
+        let deck = deck ?? PaneDeck()
+        self.deck = deck
+        terminals = TerminalKeeper(core: core, deck: deck)
         self.drafts = drafts
         self.lastPlace = lastPlace
         self.lastWindow = lastWindow
@@ -306,7 +327,10 @@ final class BrowseServices {
         if let found = try? await core.vaults() { vaults = found }
         tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
         shareTops = await ShareLevel.tops(core: core, among: locations)
-        if let found = try? await core.connections() { drives = DrivePlaces.among(locations, connections: found) }
+        if let found = try? await core.connections() {
+            drives = DrivePlaces.among(locations, connections: found)
+            terminals.learn(locations, found)
+        }
         embellishments = await core.browseSetting(key: "appearance.embellishments") != "false"
     }
 
@@ -394,6 +418,12 @@ final class BrowseServices {
         let favourites = (try? await core.favourites()) ?? []
         shareInbox.publish(
             places: places, favourites: favourites, names: locationName, appLock: appLock, shareTops: shareTops)
+    }
+
+    /// A file was asked for in its folder and is not there.
+    func sayNotThere(_ name: String) {
+        notice = String(localized: "“\(name)” is no longer in this folder.")
+        noticeSymbol = "questionmark.folder"
     }
 
     func location(_ id: Int64) -> LocationRecord? {
@@ -677,7 +707,7 @@ struct BrowseHost: ViewModifier {
                 }
                 .overlay(alignment: .bottom) {
                     if settled, let notice = services.notice {
-                        ShareNotice(text: notice, symbol: "lock.fill") { services.notice = nil }
+                        ShareNotice(text: notice, symbol: services.noticeSymbol) { services.notice = nil }
                     } else if let notice = services.shareInbox.notice {
                         ShareNotice(text: notice) { services.shareInbox.notice = nil }
                     }

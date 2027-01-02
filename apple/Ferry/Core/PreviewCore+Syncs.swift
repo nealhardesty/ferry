@@ -27,7 +27,8 @@
         // MARK: Syncs
 
         func syncs() async throws -> [SyncOverview] {
-            try syncWorld.read(context) { state in
+            try await PreviewLate.wait()
+            return try syncWorld.read(context) { state in
                 state.syncs.sorted { $0.record.position < $1.record.position }.map { syncWorld.overview($0, in: state) }
             }
         }

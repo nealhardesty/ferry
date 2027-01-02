@@ -87,7 +87,7 @@ struct FolderGrid: View {
                 ForEach(model.items, id: \.path) { item in
                     GridCell(
                         item: item, side: side, selecting: model.isSelecting,
-                        selected: model.selection.contains(item.path)
+                        selected: model.selection.contains(item.path), marked: model.marked == item.path
                     ) {
                         if model.isSelecting { model.toggle(item) } else { actions.open(item, among: model.items) }
                     }
@@ -115,15 +115,31 @@ struct ItemInteractions: ViewModifier {
     let model: FolderModel
     let actions: ItemActions
     @State private var targeted = false
+    @AccessibilityFocusState private var isRead: Bool
+
+    private var isMarked: Bool { model.marked == item.path }
 
     func body(content: Content) -> some View {
         content
+            // What Show in Folder led to: heavier, on a tinted ground, and
+            // where VoiceOver goes on.
+            .fontWeight(isMarked ? .semibold : nil)
+            .accessibilityAddTraits(isMarked ? .isSelected : [])
+            .accessibilityFocused($isRead)
+            .onChange(of: isMarked, initial: true) { _, marked in
+                guard marked else { return }
+                Task {
+                    // Once the screen has arrived and the row is in place.
+                    try? await Task.sleep(for: .milliseconds(600))
+                    isRead = true
+                }
+            }
             .contextMenu { ItemMenu(item: item, actions: actions, inFolder: true) }
             // What is dragged is made by the list (`draggedRows`): this row
             // alone, or every selected row when it is one of them.
             .draggable(containerItemID: item.path)
             .modifier(FolderDropTarget(item: item, actions: actions, targeted: $targeted))
-            .listRowBackground(targeted ? Color.accentColor.opacity(0.18) : nil)
+            .listRowBackground(targeted || isMarked ? Color.accentColor.opacity(0.18) : nil)
             .accessibilityIdentifier("item.\(item.name)")
     }
 }
@@ -311,6 +327,7 @@ struct GridCell: View {
     let side: CGFloat
     var selecting = false
     var selected = false
+    var marked = false
     let open: () -> Void
 
     var body: some View {
@@ -350,6 +367,13 @@ struct GridCell: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .background {
+                if marked {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.18))
+                        .padding(-6)
+                }
+            }
             .opacity(item.source == nil ? 1 : 0.55)
             .contentShape(.rect)
         }

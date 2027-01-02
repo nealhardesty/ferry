@@ -32,11 +32,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.FolderNames
 import com.roadwaffle.ferry.runtime.OwnerAnswer
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.Note
-import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.switched
@@ -75,6 +75,10 @@ fun NewVaultScreen(
                 folder = OWN_FOLDER
             }
         }
+    }
+    state.made?.let { made ->
+        NewVaultMade(made, where?.let { places.name(it) }, onBack) { made.vault.locationId?.let(onOpen) }
+        return
     }
     if (chooses) {
         ChooseDestination(
@@ -117,17 +121,42 @@ fun NewVaultScreen(
                         ?: stringResource(R.string.vault_choose),
                 onClick = { chooses = true },
             )
+            // The whole of a phone is not a vault's own folder.
+            val mayBeItself =
+                folder.isNotEmpty() || where?.let(places::location)?.let(ferry.places::isWholePhone) == false
+            LaunchedEffect(mayBeItself) { if (!mayBeItself) model.edit { it.copy(inFolderItself = false) } }
+            if (mayBeItself) {
+                Row(
+                    title = stringResource(R.string.vault_own_folder),
+                    icon = R.drawable.ic_create_new_folder,
+                    detail = stringResource(R.string.vault_own_folder_note),
+                    modifier = Modifier.switched(!state.inFolderItself),
+                    onClick = { model.edit { it.copy(inFolderItself = !it.inFolderItself) } },
+                    trailing = { Switch(!state.inFolderItself, onCheckedChange = null) },
+                )
+            }
+            where?.takeIf { state.inFolderItself || state.name.isNotBlank() }?.let { location ->
+                val parts =
+                    listOf(places.name(location), folder) +
+                        if (state.inFolderItself) "" else FolderNames.safe(state.name.trim())
+                Note(stringResource(R.string.vault_made_in, parts.filter { it.isNotEmpty() }.joinToString(" › ")))
+            }
             PasswordField(R.string.form_password, state.password) { text -> model.edit { it.copy(password = text) } }
+            StrengthRow(PasswordStrength.of(state.password))
             PasswordField(R.string.vault_again, state.again) { text -> model.edit { it.copy(again = text) } }
+            if (state.again.isNotEmpty() && state.again != state.password) {
+                Note(stringResource(R.string.vault_different), color = MaterialTheme.colorScheme.error)
+            }
             Keeping(ferry, state, model)
+            NewVaultOptions(ferry, state, model)
             Note(stringResource(R.string.vault_forgotten), color = MaterialTheme.colorScheme.onSurface)
             vaultNotices().filter { it.level == NoticeLevel.CAUTION }.forEach { notice ->
                 Note(notice.title + ". " + notice.text)
             }
-            state.problem?.let { ProblemRow(it) }
+            VaultProblem(ferry, state, where)
             val missing = state.missing()
             Button(
-                { where?.let { model.create(it, folder, onOpen) } },
+                { where?.let { model.create(it, folder) } },
                 Modifier.fillMaxWidth().padding(16.dp).testTag("vault-create"),
                 enabled = missing == null && where != null && !state.working,
             ) {
@@ -149,15 +178,18 @@ fun UnlockVaultScreen(
     location: Long,
     folder: String,
     onBack: () -> Unit,
+    /** The sync that runs when it is open. */
+    runs: Long? = null,
     onOpen: (Long) -> Unit,
 ) {
-    val model = viewModel { VaultsModel(ferry.core, ferry.places) }
+    val model = viewModel { VaultsModel(ferry.core, ferry.places, ferry.syncs.takeIf { runs != null }, runs) }
     val state by model.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val name = vault?.vault?.name ?: if (folder.isEmpty()) places.name(location) else lastName(folder)
     val kept = vault?.vault?.keepPassword == true
     // The kept password is for the finger or the face that is enrolled here, and for nobody else who holds the phone.
-    val finger = kept && remember { ferry.lock.owner.hasBiometrics() }
+    val biometrics = remember { ferry.lock.owner.hasBiometrics() }
+    val finger = kept && biometrics && !state.keptFailed
     val scope = rememberCoroutineScope()
 
     fun withFinger() {
@@ -199,7 +231,8 @@ fun UnlockVaultScreen(
             }
             PasswordField(R.string.form_password, state.password) { text -> model.edit { it.copy(password = text) } }
             if (!kept) Keeping(ferry, state, model)
-            state.problem?.let { ProblemRow(it) }
+            VaultProblem(ferry, state, vault?.vault?.storageLocationId ?: location)
+            if (state.refused >= MANY_TIMES) Note(stringResource(R.string.vault_refused, state.refused))
             Button(
                 {
                     if (vault == null) {
@@ -216,7 +249,7 @@ fun UnlockVaultScreen(
 }
 
 @Composable
-private fun Keeping(
+internal fun Keeping(
     ferry: Ferry,
     state: VaultFormState,
     model: VaultsModel,
@@ -278,41 +311,59 @@ enum class VaultSigns {
                 else -> null
             }
         }
+
+        /** Which part is not in the folder. */
+        fun missing(items: List<BrowseItem>): String =
+            if (items.any { it.name == "masterkey.cryptomator" }) "d" else "masterkey.cryptomator"
     }
 }
 
 /** "This folder is a vault": at the top of a folder that holds the encrypted files of one. */
 @Composable
-fun VaultHere(
-    signs: VaultSigns,
+internal fun VaultHere(
+    items: List<BrowseItem>,
+    /** The vault, when Ferry has it already. */
+    known: VaultStatus?,
+    onOpen: (Long) -> Unit,
     onUnlock: () -> Unit,
-) = Card(Modifier.fillMaxWidth().padding(16.dp).testTag("vault-here")) {
-    Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Symbol(R.drawable.ic_lock)
-            Text(
-                stringResource(
-                    when (signs) {
-                        VaultSigns.VAULT -> R.string.vault_here
-                        VaultSigns.LEGACY -> R.string.vault_here_old
-                        VaultSigns.INCOMPLETE -> R.string.vault_here_part
-                    },
-                ),
-                style = MaterialTheme.typography.titleMedium,
-            )
+) {
+    val signs = VaultSigns.of(items) ?: return
+    val title =
+        when (signs) {
+            VaultSigns.VAULT -> if (known == null) R.string.vault_here else R.string.vault_here_known
+            VaultSigns.LEGACY -> R.string.vault_here_old
+            VaultSigns.INCOMPLETE -> R.string.vault_here_part
         }
-        Text(
-            stringResource(
-                when (signs) {
-                    VaultSigns.VAULT -> R.string.vault_here_note
-                    VaultSigns.LEGACY -> R.string.vault_here_old_note
-                    VaultSigns.INCOMPLETE -> R.string.vault_here_part_note
-                },
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (signs == VaultSigns.VAULT) Button(onUnlock) { Text(stringResource(R.string.vault_unlock)) }
+    val note =
+        when (signs) {
+            VaultSigns.VAULT -> {
+                known?.let { stringResource(R.string.vault_here_known_note, it.vault.name) }
+                    ?: stringResource(R.string.vault_here_note)
+            }
+
+            VaultSigns.LEGACY -> {
+                stringResource(R.string.vault_here_old_note)
+            }
+
+            VaultSigns.INCOMPLETE -> {
+                stringResource(R.string.vault_here_lacks, VaultSigns.missing(items))
+            }
+        }
+    Card(Modifier.fillMaxWidth().padding(16.dp).testTag("vault-here")) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Symbol(R.drawable.ic_lock)
+                Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+            }
+            Text(note, style = MaterialTheme.typography.bodyMedium)
+            if (signs != VaultSigns.VAULT) return@Column
+            val inside = known?.vault?.locationId?.takeIf { known.unlocked }
+            Button({ if (inside == null) onUnlock() else onOpen(inside) }) {
+                Text(stringResource(if (inside == null) R.string.vault_unlock else R.string.vault_open))
+            }
+        }
     }
 }
 
+private const val MANY_TIMES = 3
 private const val OWN_FOLDER = "Ferry"

@@ -128,6 +128,7 @@ mod conflicts;
 mod db;
 #[cfg(test)]
 mod db_tests;
+mod elsewhere;
 mod error;
 mod exclusions;
 mod locations;
@@ -163,6 +164,7 @@ pub use conflicts::{
     Conflict, ConflictFilter, ConflictKind, ConflictResolution, ConflictState, NewConflict,
 };
 pub use db::{APPLICATION_ID, Db, DbStats, IntegrityReport, OpenOptions, TableStats};
+pub use elsewhere::{Reached, Through};
 pub use error::{Error, Result};
 pub use exclusions::{Exclusion, NewExclusion, NewIssue, SyncIssue};
 pub use locations::{

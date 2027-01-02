@@ -170,6 +170,7 @@ struct FolderSlideshow: View {
             }
         }
         .onAppear { if current == nil { current = media.first?.path } }
+        .onChange(of: model.sight, initial: true) { _, sight in if let sight { current = sight.path } }
         .onChange(of: current) { _, path in
             beat += 1
             // The rows are paged: more are asked for near the end.

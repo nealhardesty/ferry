@@ -2,7 +2,6 @@ package com.roadwaffle.ferry.ui.browse
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.roadwaffle.ferry.runtime.Carried
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.childPath
@@ -30,7 +29,6 @@ import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.FerryException
 import uniffi.ferry_ffi.FolderViewResolved
 import uniffi.ferry_ffi.FolderViewSettings
-import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.LocationKind
 
 data class FolderState(
@@ -333,37 +331,10 @@ class FolderModel(
         name: String,
     ) = attempt { core.rename(locationId, item.path, childPath(parentPath(item.path), name)) }
 
-    /** Leaves a folder or a file out of a sync; its copies stay (SPEC §6.15). */
-    fun dontSync(
-        item: BrowseItem,
-        carried: Carried,
-    ) = attempt {
-        val sync = carried.sync.sync.id
-        if (item.kind == ItemKind.FOLDER) {
-            try {
-                core.skipFolder(sync, carried.pairId, carried.path)
-            } catch (refused: FerryException) {
-                // No file can be put there: Ferry remembers it instead.
-                if (refused.detail().code != "sync.skip.read-only") throw refused
-                core.exclude(sync, carried.pairId, carried.path, isFolder = true, removeCopies = false)
-            }
-        } else {
-            core.exclude(sync, carried.pairId, carried.path, isFolder = false, removeCopies = false)
-        }
-        loadAround(item, BrowseMode.CACHE_THEN_REFRESH)
-    }
-
-    fun syncAgain(
-        item: BrowseItem,
-        carried: Carried,
-    ) = attempt {
-        val sync = carried.sync.sync.id
-        if (item.kind == ItemKind.FOLDER) {
-            core.unskipFolder(sync, null, carried.path)
-        } else {
-            core.exclusions(sync).filter { it.path == carried.path }.forEach { core.include(it.id) }
-        }
-        loadAround(item, BrowseMode.CACHE_THEN_REFRESH)
+    /** Something here was left out of a sync, or taken back in. */
+    fun readAgain() {
+        load(BrowseMode.CACHE_THEN_REFRESH)
+        tree.reload(BrowseMode.CACHE_THEN_REFRESH)
     }
 
     fun setFavorite(

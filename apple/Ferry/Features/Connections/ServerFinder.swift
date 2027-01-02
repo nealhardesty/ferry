@@ -1,3 +1,4 @@
+import FerryCore
 import Observation
 import SwiftUI
 
@@ -25,12 +26,15 @@ final class ServerFinderModel {
     private let defaults: SetupDefaults
     private var task: Task<Void, Never>?
     private(set) var phase = Phase.idle
+    /// The one kind a form is for. None: everything Ferry can connect to.
+    private let kind: ConnectionKind?
     /// Looking has gone on a while with nothing found: say what may be why.
     private(set) var quiet = false
     /// How long "looking" lasts before the hint about permission shows.
     var patience = Duration.seconds(6)
 
-    init(discovery: any ServerDiscovering, defaults: SetupDefaults) {
+    init(discovery: any ServerDiscovering, defaults: SetupDefaults, kind: ConnectionKind? = nil) {
+        self.kind = kind
         self.discovery = discovery
         self.defaults = defaults
     }
@@ -67,6 +71,7 @@ final class ServerFinderModel {
             defer { hint.cancel() }
             for await found in stream {
                 guard let self, !Task.isCancelled else { return }
+                let found = found.filter { self.kind == nil || $0.kind == self.kind }
                 // A server that leaves the network leaves the list.
                 self.phase = found.isEmpty ? .looking : .found(found)
             }
@@ -90,6 +95,8 @@ final class ServerFinderModel {
 struct FoundServers: View {
     let model: ServerFinderModel
     let prefix: String
+    /// Both kinds are in the list, so each row says which it is.
+    var saysKind = false
     let choose: (DiscoveredServer) -> Void
 
     var body: some View {
@@ -125,9 +132,16 @@ struct FoundServers: View {
                     } label: {
                         HStack {
                             Label {
-                                Text(verbatim: server.name)
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: server.name)
+                                    if saysKind {
+                                        Text(server.kind == .ssh ? "Over SSH" : "Shared folders (SMB)")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
                             } icon: {
-                                Image(systemName: "server.rack")
+                                Image(systemName: server.kind.symbol)
                             }
                             Spacer()
                             Text(verbatim: server.host)
@@ -139,7 +153,7 @@ struct FoundServers: View {
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("\(prefix).found.\(server.name)")
+                    .accessibilityIdentifier("\(prefix).found.\(server.id)")
                 }
             }
         }
@@ -152,7 +166,7 @@ struct FoundServersFooter: View {
 
     var body: some View {
         if model.phase == .idle {
-            Text("Ferry asks to use the local network, to find file servers that announce themselves.")
+            Text("Ferry asks to use the local network, to find file servers and computers that announce themselves.")
         }
     }
 }

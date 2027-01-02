@@ -9,6 +9,7 @@ entry for Android, with the first commands, where the code stands and what is ne
 | | Mac | Windows machine |
 |---|---|---|
 | Works on | `apple/`, `core/`, `mk/ios.mk`, `scripts/ios/`, TestFlight, versions, `ROADMAP.md` | `android/`, `mk/android.mk`, `scripts/android/`, `scripts/bindings/kotlin.sh`, the Android parts of SPEC §20 and ARCHITECTURE |
+| Tries | | `ferry`, the program for a computer, on Linux and in WSL2: [linux-jobs.md](linux-jobs.md) |
 | Cannot do | | Build or test anything of Apple's |
 | Branch | Its own, from `master` | Its own, from `master`, such as `android` |
 | Reaches `master` | By pull request | By pull request, with `make android-build android-test android-lint` passing |
@@ -59,11 +60,13 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 **For the Mac, 2027-01-01: the version is 0.13.0 since the Android release of that name.** The owner asked for it from the PC. Nothing under
 `core/` changed but the number. Take the next number from `VERSION` as always.
 
-**For the Windows machine, 2027-01-01: a new kind of connection is coming, `ConnectionKind.SSH`.** Its API is on the branch `ssh` since
-9e5c2c5, and `docs/handoff/ssh.md` there is the design. An exhaustive `when` over `ConnectionKind` or `ConnectionSettings` does not compile without the new
-case. So that Android never fails on `master`: merge `ssh` into your branch now and add the cases, with the form and the terminal to follow, or tell us
-here that the Mac should add the bare cases itself when it merges. Nothing connects yet: every call answers `store.backend.not-built`.
-mosh has been studied with success (`docs/handoff/ssh-mosh.md` on the branch `ssh-mosh`): the terminal view has to be in application cursor mode for it.
+**For the Windows machine, 2027-01-01: connections over SSH are in `master` with 0.13.0,** with your cases for `ConnectionKind.SSH` merged as you
+wrote them. What Android owes, with the calls, is in `parity.md`; the design is `ssh.md`, and what the iPhone app does is `ios-ssh.md`.
+- Run `make stores-up` again: the SSH tests need new containers, on ports 11022 to 11028.
+- The terminal view has to be in application cursor mode for mosh (`ssh-mosh.md`).
+- A program for a computer's terminal (ROADMAP §4.4, a daemon and a text screen) is being built on the branch `daemon`. It
+  needs nothing from Android. **Its trials on Linux and in WSL2 are the Windows
+  machine's since 2027-01-02, by the owner's word: [linux-jobs.md](linux-jobs.md).**
 
 **Seen in CI by the Windows machine, 2026-12-31:** on `157f555` the second iOS test group failed in two unit tests,
 `PDFReaderTests/restless(act:layout:)` and `PDFReaderTests/forgotten`. Everything else passed. Not looked into here. On `ccfcf33` (run 52997097538) the first group

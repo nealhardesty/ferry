@@ -17,7 +17,7 @@ crate="$root/core/crates/ferry-store"
 
 eval "$("$here/env.sh")"
 
-wanted="${*:-s3 webdav smb}"
+wanted="${*:-s3 webdav smb ssh}"
 features=""
 tests=""
 for backend in $wanted; do
@@ -59,6 +59,12 @@ esac
 case ",$features," in *,smb,*)
     reachable "$FERRY_TEST_SMB_HOST" "$FERRY_TEST_SMB_PORT" || missing="$missing SMB($FERRY_TEST_SMB_HOST:$FERRY_TEST_SMB_PORT)" ;;
 esac
+case ",$features," in *,ssh,*)
+    for port in "$FERRY_TEST_SSH_PORT" "$FERRY_TEST_SSH_PLAIN_PORT" "$FERRY_TEST_SSH_FILES_PORT" \
+        "$FERRY_TEST_SSH_FULL_PORT" "$FERRY_TEST_SSH_ASK_PORT" "$FERRY_TEST_SSH_DROPBEAR_PORT" "$FERRY_TEST_SSH_NOFILES_PORT"; do
+        reachable "$FERRY_TEST_SSH_HOST" "$port" || missing="$missing SSH($FERRY_TEST_SSH_HOST:$port)"
+    done ;;
+esac
 if [ -n "$missing" ]; then
     echo "test-stores: not answering:$missing. Run 'make stores-up' first." >&2
     exit 1
@@ -68,5 +74,22 @@ echo "==> Store integration tests: $features"
 # One test at a time: the tests of one backend share a server, and rclone's
 # servers fail requests that create the same folder at the same moment.
 # shellcheck disable=SC2086
-exec cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-store \
+cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-store \
     --features "$features" $tests -- --include-ignored --test-threads=1
+
+# What only shows above the store: a sync with a computer over SSH, and the
+# connection test, the key and the terminal as the apps call them.
+case ",$features," in *,ssh,*)
+    echo "==> A sync, and the boundary, against the SSH servers"
+    cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-engine \
+        --test sync_ssh -- --nocapture
+    cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-ffi \
+        --lib ssh::live -- --nocapture --test-threads=1
+    # All of it again with Dropbear where OpenSSH was.
+    echo "==> The same against Dropbear"
+    export FERRY_TEST_SSH_PORT="$FERRY_TEST_SSH_DROPBEAR_PORT"
+    cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-store \
+        --features "$features" --test ssh -- --include-ignored --test-threads=1
+    cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-ffi \
+        --lib ssh::live -- --nocapture --test-threads=1 ;;
+esac

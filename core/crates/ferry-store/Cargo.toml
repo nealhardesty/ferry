@@ -47,6 +47,15 @@ webdav = [
 # SMB (ARCHITECTURE §7.3). Off by default: it brings in an SMB client and
 # its ciphers, which a build that does not need SMB should not pay for.
 smb = ["dep:smb2", "dep:zeroize", "tokio/net"]
+# A computer over SSH: SFTP and a terminal (ARCHITECTURE §7.10).
+ssh = [
+    "dep:getrandom",
+    "dep:pkcs8",
+    "dep:russh",
+    "dep:russh-sftp",
+    "dep:zeroize",
+    "tokio/net",
+]
 
 [dependencies]
 async-trait.workspace = true
@@ -64,6 +73,9 @@ percent-encoding = { workspace = true, optional = true }
 quick-xml = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
+pkcs8 = { workspace = true, optional = true }
+russh = { workspace = true, optional = true }
+russh-sftp = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 sha2.workspace = true

@@ -110,13 +110,17 @@ import com.roadwaffle.ferry.ui.syncs.QuickSyncBanner
 import com.roadwaffle.ferry.ui.syncs.QuickSyncSettings
 import com.roadwaffle.ferry.ui.syncs.ReviewScreen
 import com.roadwaffle.ferry.ui.syncs.RunScreen
+import com.roadwaffle.ferry.ui.syncs.SkipBanner
+import com.roadwaffle.ferry.ui.syncs.SkipQuestions
 import com.roadwaffle.ferry.ui.syncs.SkippedScreen
 import com.roadwaffle.ferry.ui.syncs.SyncScreen
 import com.roadwaffle.ferry.ui.syncs.SyncsScreen
 import com.roadwaffle.ferry.ui.syncs.TrashScreen
+import com.roadwaffle.ferry.ui.syncs.vaultOpener
 import com.roadwaffle.ferry.ui.transfers.TransferQuestions
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
+import com.roadwaffle.ferry.ui.vaults.AddVaultScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
 import com.roadwaffle.ferry.ui.vaults.VaultSettingsScreen
@@ -188,6 +192,8 @@ import uniffi.ferry_ffi.ItemPlace
 @Serializable data class NewSyncRoute(
     val locationId: Long? = null,
     val path: String = "",
+    /** The other folder follows this one, and nothing goes back. */
+    val mirror: Boolean = false,
 )
 
 @Serializable data class SyncRoute(
@@ -233,6 +239,8 @@ import uniffi.ferry_ffi.ItemPlace
 
 @Serializable data object NewVaultRoute
 
+@Serializable data object AddVaultRoute
+
 @Serializable data class ViewerRoute(
     val locationId: Long,
     val path: String,
@@ -266,6 +274,10 @@ internal fun viewing(
     val path: String,
     /** A folder of it that is synced as soon as it is open. */
     val thenSync: String? = null,
+    /** A sync that waited for it, which runs as soon as it is open. */
+    val runs: Long? = null,
+    /** Only opened, and then back to where it was asked for. */
+    val stays: Boolean = false,
 )
 
 @Serializable data class SearchRoute(
@@ -349,7 +361,9 @@ private fun Opened(ferry: Ferry) {
             shell.place.navigate(SyncRoute(id)) { launchSingleTop = true }
             shell.place.navigate(SyncListRoute(id, SyncList.OPTIONS))
         }
+        SkipBanner(ferry, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp))
     }
+    SkipQuestions(ferry)
     LaunchedEffect(Unit) {
         next?.let { shell.place.navigate(it) }
         next = null
@@ -570,6 +584,7 @@ private fun NavGraphBuilder.screens(
             onBack = back,
             onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
             onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
+            onMirror = { path -> nav.navigate(NewSyncRoute(route.locationId, path, mirror = true)) },
             onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
             onView = { location, path -> nav.navigate(viewing(location, path)) },
             onUnlock = { then -> nav.navigate(UnlockVaultRoute(route.locationId, route.path, then)) },
@@ -611,6 +626,7 @@ private fun NavGraphBuilder.screens(
                 nav.navigate(if (it == ConnectionKind.GOOGLE_DRIVE) DriveSetupRoute else ConnectionFormRoute(it.name))
             },
             onVault = { nav.navigate(NewVaultRoute) },
+            onExistingVault = { nav.navigate(AddVaultRoute) },
             onRepository = { nav.navigate(AddRepositoryRoute) },
             onFound = {
                 nav.navigate(
@@ -687,6 +703,7 @@ private fun NavGraphBuilder.screens(
             ferry,
             route.locationId,
             route.path,
+            route.mirror,
             onBack = back,
             onAdd = { nav.navigate(AddLocationRoute) },
             onStarted = { id ->
@@ -710,7 +727,14 @@ private fun NavGraphBuilder.screens(
     }
     composable<RunRoute> { entry ->
         val route = entry.toRoute<RunRoute>()
-        RunScreen(ferry, route.syncId, route.runId, back) { nav.navigate(ReviewRoute(route.syncId)) }
+        RunScreen(
+            ferry,
+            route.syncId,
+            route.runId,
+            back,
+            onReview = { nav.navigate(ReviewRoute(route.syncId)) },
+            onConflicts = { nav.navigate(SyncListRoute(route.syncId, SyncList.CONFLICTS)) },
+        )
     }
     composable<QuickSyncRoute> { QuickSyncSettings(ferry, back) }
     composable<SecurityRoute> {
@@ -756,13 +780,22 @@ private fun NavGraphBuilder.screens(
             nav.navigate(FolderRoute(inside, ""))
         }
     }
+    composable<AddVaultRoute> {
+        AddVaultScreen(ferry, back) { inside ->
+            nav.toTop()
+            nav.navigate(FolderRoute(inside, ""))
+        }
+    }
     composable<UnlockVaultRoute> { entry ->
         val route = entry.toRoute<UnlockVaultRoute>()
         val places by ferry.places.state.collectAsStateWithLifecycle()
         val vault =
             places.vaults.firstOrNull { places.holds(it.vault, route.locationId, route.path) }
-        UnlockVaultScreen(ferry, vault, route.locationId, route.path, back) { inside ->
+        val open = vaultOpener()
+        UnlockVaultScreen(ferry, vault, route.locationId, route.path, back, route.runs) { inside ->
             nav.popBackStack()
+            route.runs?.let { id -> ferry.quick.goOn(id) { open(it, id) } }
+            if (route.stays) return@UnlockVaultScreen
             val then = route.thenSync
             if (then == null) {
                 nav.navigate(FolderRoute(inside, "")) { launchSingleTop = true }
@@ -787,7 +820,10 @@ private fun NavGraphBuilder.screens(
         val route = entry.toRoute<SyncListRoute>()
         SyncListScreen(ferry, nav, route.syncId, route.list, back)
     }
-    composable<ReviewRoute> { entry -> ReviewScreen(ferry, entry.toRoute<ReviewRoute>().syncId, onBack = back) }
+    composable<ReviewRoute> { entry ->
+        val id = entry.toRoute<ReviewRoute>().syncId
+        ReviewScreen(ferry, id, onBack = back) { run -> nav.navigate(RunRoute(id, run)) }
+    }
 }
 
 /** A list that hangs from a sync, or, where there is no one sync, the conflicts or the problems of all. */

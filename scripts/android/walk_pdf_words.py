@@ -396,6 +396,7 @@ def in_a_vault() -> None:
     walk.fill("Password", "walk-the-plank")
     walk.fill("Password again", "walk-the-plank")
     walk.reach("Create Vault")
+    walk.reach("Open Vault")
     see("Safe")
     open_("")
     walk.button_of("story.pdf", "More")

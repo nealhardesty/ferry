@@ -300,7 +300,7 @@ fun LocationRecord.icon(places: PlacesState): Int =
 
         LocationKind.REMOTE -> {
             when (places.connections[connectionId]?.kind) {
-                ConnectionKind.SMB -> R.drawable.ic_dns
+                ConnectionKind.SMB, ConnectionKind.SSH -> R.drawable.ic_dns
                 else -> R.drawable.ic_cloud
             }
         }
@@ -347,5 +347,6 @@ fun ConnectionKind.words(): String =
             ConnectionKind.S3 -> R.string.kind_s3
             ConnectionKind.WEB_DAV -> R.string.kind_webdav
             ConnectionKind.GOOGLE_DRIVE -> R.string.kind_drive
+            ConnectionKind.SSH -> R.string.kind_ssh
         },
     )

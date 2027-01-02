@@ -459,6 +459,8 @@ pub(crate) struct Syncs {
     pub(crate) hold_ended_runs: tokio::sync::RwLock<()>,
     /// Overlays of target folders, kept for a moment.
     pub(crate) overlays: Mutex<Overlays>,
+    /// Runs, and changes of where a sync's sides lead, take turns here.
+    pub(crate) gates: crate::elsewhere::Gates,
 }
 
 /// What is known of target folders beside their listings, kept for a
@@ -480,6 +482,7 @@ impl Default for Syncs {
             #[cfg(test)]
             hold_ended_runs: tokio::sync::RwLock::new(()),
             overlays: Mutex::default(),
+            gates: crate::elsewhere::Gates::default(),
         }
     }
 }
@@ -853,7 +856,16 @@ impl Core {
             shared
                 .engine()?
                 .check_folders(spec.hub_location_id, &targets, Some(id))?;
-            shared.db.update_sync(id, &spec, now_ms())?;
+            // Another first folder: no run may write what it learned in the
+            // old one after the change (SPEC §6.19).
+            if shared.db.sync(id)?.spec.hub_location_id == spec.hub_location_id {
+                shared.db.update_sync(id, &spec, now_ms())?;
+            } else {
+                let still = shared.still(&[id]).await;
+                let _ = shared.withdraw_transfers(id).await;
+                shared.db.update_sync(id, &spec, now_ms())?;
+                shared.sides_changed(still);
+            }
             shared.syncs_changed();
             shared.overview_of(sync_id)
         })

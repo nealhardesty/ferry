@@ -12,12 +12,14 @@ struct ItemActions {
     @Binding var prompts: FolderPrompts
 
     /// Opens a row: a folder in this pane, a zip as a folder, a file in its
-    /// viewer.
+    /// viewer. `siblings`: the rows of its folder, when they are at hand;
+    /// for a search hit they are read.
     ///
     /// A placeholder, something a sync keeps off this device, opens from
     /// its source: a folder as the source's folder at the same path, a file
     /// from the source's copy (SPEC §17.3).
-    func open(_ item: BrowseItem, among siblings: [BrowseItem]) {
+    func open(_ item: BrowseItem, among siblings: [BrowseItem]?) {
+        model.marked = nil
         // A damaged file is never read (SPEC §10.4): tapping it says what
         // it is, and from there it can be renamed or deleted.
         guard !item.isDamaged else {
@@ -33,7 +35,7 @@ struct ItemActions {
         openHere(item, among: siblings)
     }
 
-    private func openHere(_ item: BrowseItem, among siblings: [BrowseItem]) {
+    private func openHere(_ item: BrowseItem, among siblings: [BrowseItem]?) {
         switch item.kind {
         case .folder:
             var next = services.ref(ItemPlace(locationId: item.locationId, path: item.path))
@@ -46,8 +48,17 @@ struct ItemActions {
                         ArchiveRef(
                             archive: ItemPlace(locationId: item.locationId, path: item.path), inner: "",
                             title: item.name)))
-            } else {
+            } else if let siblings, !model.hasMore {
                 services.open(item, among: siblings, in: pane)
+            } else {
+                // Found by a search, or in a long folder of which only the
+                // first rows are here.
+                let services = services
+                let pane = pane
+                Task {
+                    let files = await services.filesBeside(ItemPlace(locationId: item.locationId, path: item.path))
+                    services.open(item, among: files.isEmpty ? siblings ?? [item] : files, in: pane)
+                }
             }
         }
     }
@@ -74,7 +85,7 @@ struct ItemActions {
 
     /// Goes to the folder that holds an item: from a search hit.
     func reveal(_ item: BrowseItem) {
-        pane.show(services.ref(ItemPlace(locationId: item.locationId, path: FileNames.parent(of: item.path))))
+        services.showInFolder(ItemPlace(locationId: item.locationId, path: item.path), in: pane)
     }
 
     func rename(_ item: BrowseItem) {
@@ -338,7 +349,7 @@ struct ItemMenu: View {
     @ViewBuilder private var fullMenu: some View {
         Section {
             Button {
-                actions.open(item, among: inFolder ? actions.model.items : [item])
+                actions.open(item, among: inFolder ? actions.model.items : nil)
             } label: {
                 Label("Open", systemImage: item.kind == .folder ? (item.isShare ? kind.symbol : "folder") : "eye")
             }
@@ -353,7 +364,7 @@ struct ItemMenu: View {
                 }
                 .disabled(why != nil)
             }
-            OpenBesideButton(item: item, siblings: inFolder ? actions.model.items : [item], actions: actions)
+            OpenBesideButton(item: item, siblings: inFolder ? actions.model.items : nil, actions: actions)
             if !inFolder {
                 Button {
                     actions.reveal(item)
