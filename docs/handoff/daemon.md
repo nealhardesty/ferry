@@ -194,6 +194,35 @@ allowing it under Privacy & Security, after a new build, and after logging out a
 - Seen on the way and not mended: a clock that is set back by less than a minute makes a change that is
   noted just then look older than the last run, and it waits for the next one. From reading.
 
+## Files left under a hidden name, and what came of looking (2027-01-02)
+
+Found by `make test-scenarios`; all in the engine, so they are for the phones
+as well. Commits 68b68f29, 25a2a375 and fc0b2125, with nothing of the daemon's
+in them. Taken to `master` alone, the first and the third meet in the field
+notes of `SPEC.md` and in the lists of exports of `ferry-engine`.
+
+- **A hidden copy stayed for a day.** A file on its way to another disk of the
+  same store (the trash of a mounted drive) is copied and then deleted. When
+  the store went away in between, the copy could not be removed, and nobody
+  remembered its name. Since 41e916f4, in no release. Its name is now written
+  down before the first byte (`hidden.rs`, in the table `meta`, so without a
+  new migration). It was never the only copy: the original goes last.
+- **Two devices on one drive** could write under one hidden name, when their
+  runs had the same numbers; and the rule of 24 hours went by the date of the
+  original, so one could remove what the other was writing. Both are in 0.13.0.
+  The name now says when it was made.
+- **A conflict copy whose own name a pattern leaves out** went to the first
+  folder, against SPEC §6.14, unless the run was cut before. In 0.13.0 too;
+  nothing was lost.
+
+Not done: a location that is removed keeps its rows in `meta`, a few bytes.
+
+**Tests and the system's own tools.** `ferry_daemon::tools::tool` is the one
+door to `launchctl`, `systemctl`, `loginctl`, `systemd-creds` and `security`.
+In a debug build `FERRY_TEST_TOOLS` names a folder that stands in for them, and
+the Linux keyring is then not asked at all. A test that starts `ferry` without
+`common::Bench` has to set it.
+
 ## What step 3 measured
 
 On a Mac, 2027-01-01, a development build, one sync of two folders on this computer, 400 files in 800
