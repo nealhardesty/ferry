@@ -32,7 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -125,21 +125,21 @@ internal fun SwipeRow(
     }
 }
 
-/** A screen reader has the same in the row's own actions, so it passes this over. */
+/** There only while the row stands open, for whatever works the screen: a finger, a voice or a switch. */
 @Composable
 private fun Behind(
     acts: List<SwipeAct>,
     modifier: Modifier,
     side: Arrangement.Horizontal,
     onDone: () -> Unit,
-) = Row(modifier.clearAndSetSemantics {}, side) {
+) = Row(modifier, side) {
     for (act in acts) {
         Column(
             Modifier
                 .width(ACT)
                 .fillMaxHeight()
                 .background(act.ground)
-                .clickable {
+                .clickable(role = Role.Button) {
                     onDone()
                     act.work()
                 },

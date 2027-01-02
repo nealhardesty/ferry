@@ -15,6 +15,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -198,11 +200,12 @@ private fun Foot(
 internal fun Progress(
     job: TransferRecord,
     modifier: Modifier = Modifier,
+    track: Color = ProgressIndicatorDefaults.linearTrackColor,
 ) {
     val part = job.part
     when {
-        part != null -> LinearProgressIndicator({ part }, modifier.fillMaxWidth())
-        job.isActive -> LinearProgressIndicator(modifier.fillMaxWidth())
+        part != null -> LinearProgressIndicator({ part }, modifier.fillMaxWidth(), trackColor = track)
+        job.isActive -> LinearProgressIndicator(modifier.fillMaxWidth(), trackColor = track)
     }
 }
 
@@ -276,7 +279,12 @@ fun TransferStrip(
                     Text("+${state.active.size - 1}", style = MaterialTheme.typography.labelLarge)
                 }
             }
-            if (last.isOver) LinearProgressIndicator({ 1f }, Modifier.fillMaxWidth()) else Progress(last)
+            // The strip has the color a bar's track has by itself.
+            val track = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.2f)
+            when {
+                last.isOver -> LinearProgressIndicator({ 1f }, Modifier.fillMaxWidth(), trackColor = track)
+                asks == null -> Progress(last, track = track)
+            }
         }
     }
 }
