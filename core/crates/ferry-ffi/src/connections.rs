@@ -980,11 +980,14 @@ impl Shared {
                 self.registry.forget_connection(id, &self.locations_on(id)?);
                 updated
             }
-            Some(still) => self.lead_elsewhere(still, through, || {
-                let updated = self.db.redirect_connection(existing.id, &spec, now_ms())?;
-                self.registry.forget_connection(id, &self.locations_on(id)?);
-                Ok(updated)
-            })?,
+            Some(still) => {
+                self.lead_elsewhere(still, through, || {
+                    let updated = self.db.redirect_connection(existing.id, &spec, now_ms())?;
+                    self.registry.forget_connection(id, &self.locations_on(id)?);
+                    Ok(updated)
+                })
+                .await?
+            }
         };
         self.bus.emit(Event::DefinitionsChanged {
             what: Definition::Connections,

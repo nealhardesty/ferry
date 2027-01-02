@@ -399,6 +399,41 @@ impl Ops {
         }
     }
 
+    /// Makes every working copy of a file in one of `locations`, which are
+    /// about to lead elsewhere, one of a file nobody has seen. What a person
+    /// changed in it stays, and is listed. It is never saved over the file
+    /// of that name at the new place without asking: a save with
+    /// [`SaveMode::IfUnchanged`] answers [`SaveOutcome::Changed`]. One that
+    /// was not changed is fetched again when it is opened again.
+    ///
+    /// # Errors
+    ///
+    /// If one cannot be written down.
+    pub async fn part_working_copies(&self, locations: &[LocationId]) -> OpsResult<()> {
+        for copy in self.working_copies().await {
+            if !locations.contains(&copy.location) {
+                continue;
+            }
+            let file = self.copy_dir(&copy.id)?.join(SIDECAR);
+            let text = tokio::fs::read(&file).await.map_err(Error::from_io)?;
+            let mut sidecar: Sidecar = serde_json::from_slice(&text)
+                .map_err(|error| Error::internal(error.to_string()))?;
+            // Another server's sizes, times and tags say nothing here.
+            (sidecar.size, sidecar.modified, sidecar.version) = (None, None, None);
+            let text =
+                serde_json::to_vec(&sidecar).map_err(|error| Error::internal(error.to_string()))?;
+            // Whole or not at all: without it the edits would be lost sight of.
+            let partial = file.with_extension("new");
+            tokio::fs::write(&partial, text)
+                .await
+                .map_err(Error::from_io)?;
+            tokio::fs::rename(&partial, &file)
+                .await
+                .map_err(Error::from_io)?;
+        }
+        Ok(())
+    }
+
     /// Removes working copies with no unsaved changes that were fetched
     /// more than seven days ago (SPEC §9.3 step 5). Returns how many went.
     /// Runs at [`Ops::start`].

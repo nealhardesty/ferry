@@ -217,6 +217,11 @@ pub(crate) const CODES: &[Code] = &[
         "The app closed before this could finish, and names inside a vault are not written down.",
     ),
     row(
+        "led_elsewhere",
+        Family::Whole,
+        "The connection or folder it was for was changed, so it was stopped.",
+    ),
+    row(
         "name_forbidden_character",
         Family::Reason,
         "The name has a character this storage cannot hold.",

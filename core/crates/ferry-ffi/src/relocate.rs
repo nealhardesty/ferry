@@ -150,11 +150,16 @@ impl Core {
                 // Another path may be the same folder, moved, or another
                 // one (SPEC §6.19).
                 Some(still) => {
-                    shared.lead_elsewhere(still, Through::Location(existing.id), || {
-                        Ok(shared
-                            .db
-                            .redirect_location(existing.id, &spec, &folders, now_ms())?)
-                    })?
+                    shared
+                        .lead_elsewhere(still, Through::Location(existing.id), || {
+                            Ok(shared.db.redirect_location(
+                                existing.id,
+                                &spec,
+                                &folders,
+                                now_ms(),
+                            )?)
+                        })
+                        .await?
                 }
             };
             shared.bus.emit(Event::DefinitionsChanged {

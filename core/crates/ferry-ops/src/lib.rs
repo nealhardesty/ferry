@@ -135,7 +135,7 @@ pub use event::{EventStream, OpsEvent};
 pub use open::{OpenTask, SaveMode, SaveOutcome, SmallFile, WorkingCopy};
 pub use ops::{CHUNK, Config, NEW_FILE_LIMIT, Ops, SMALL_READ_LIMIT};
 pub use queue::{
-    ClashChoice, ClashQuestion, DEVICE_FILES, Difference, DifferenceKind, ItemFailure, Job,
+    ClashChoice, ClashQuestion, DEVICE_FILES, Difference, DifferenceKind, Held, ItemFailure, Job,
     JobPhase, JobProgress, JobReport, Measure, MobileDataQuestion, NAMES_NOT_KEPT, QueueSummary,
 };
 pub use save::{SAVE_PIECE_LIMIT, SaveStream};

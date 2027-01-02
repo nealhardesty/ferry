@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferry_store::backend::sim::SimStore;
+use ferry_store::backend::sim::{Fault, Op, SimStore};
 use ferry_store::{Ability, RelPath, Timestamp};
 
 use super::*;
@@ -17,6 +17,7 @@ use crate::connections::{
 use crate::core::Core;
 use crate::core::testing::{device_draft, started};
 use crate::locations::LocationDraft;
+use crate::ops::{ClashPolicy, TransferState};
 use crate::ssh::{SshSettings, SshSignIn};
 use crate::sync_runs::{RunOutcome, RunResult, RunTrigger};
 use crate::syncs::{SyncMode, new_sync_draft};
@@ -878,5 +879,144 @@ fn nothing_is_lost_when_the_first_folder_changes_under_a_run() {
             assert!(!core.shared.is_running(sync));
             assert_eq!(remembers(&core, sync), [false], "after {delay} ms");
         }
+    });
+}
+
+/// Waits until a transfer neither waits nor runs.
+async fn ended(core: &Core, id: i64) -> crate::ops::TransferRecord {
+    for _ in 0..2_000 {
+        let now = core.transfer(id).await.unwrap();
+        if !matches!(now.state, TransferState::Queued | TransferState::Running) {
+            return now;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("transfer {id} did not end");
+}
+
+/// A deletion that failed at the old address names files of the old place.
+/// For every setting that leads elsewhere, and every backend.
+#[test]
+fn a_failed_deletion_is_not_resumed_where_the_connection_leads_now() {
+    block_on(async {
+        for (why, before, after) in that_lead_elsewhere() {
+            let (core, _dir) = begun();
+            let there = filled();
+            let (connection, location) = on_connection(&core, draft(before), &there).await;
+            there.inject(Fault::fail(ferry_store::Error::unreachable("cut")).on(Op::Delete));
+            let paths = vec!["file-01.txt".to_owned()];
+            let job = core.queue_delete(location, paths).unwrap().id;
+            assert!(ended(&core, job).await.can_resume, "{why}");
+
+            let other = there.fork();
+            other.clear_faults();
+            answers(&core, location, &other);
+            core.update_connection(connection, draft(after))
+                .await
+                .unwrap();
+            let now = core.transfer(job).await.unwrap();
+            assert!(!now.can_resume, "{why}: {now:?}");
+            assert_eq!(now.error_code.as_deref(), Some("led_elsewhere"), "{why}");
+            core.resume_transfer(job).unwrap_err();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            assert_eq!(on_server(&other).len(), FILES, "{why}");
+        }
+    });
+}
+
+/// What cannot lead elsewhere ends nothing.
+#[test]
+fn a_transfer_goes_on_when_only_the_name_of_its_connection_changes() {
+    block_on(async {
+        let (core, dir) = begun();
+        let here = dir.path().join("here");
+        let device = folder(&core, &here).await;
+        let there = filled();
+        let (connection, location) =
+            on_connection(&core, webdav("https://a.example/"), &there).await;
+        there.set_latency(Duration::from_millis(20));
+        let paths = (0..FILES).map(|n| format!("file-{n:02}.txt")).collect();
+        let job = core
+            .queue_copy(location, paths, device, String::new(), ClashPolicy::Ask)
+            .unwrap()
+            .id;
+        let mut renamed = webdav("https://a.example/");
+        renamed.name = "Another name".into();
+        answers(&core, location, &there);
+        core.update_connection(connection, renamed).await.unwrap();
+        assert_eq!(ended(&core, job).await.state, TransferState::Done);
+        assert_eq!(on_disk(&here).len(), FILES);
+    });
+}
+
+/// A move under way, and a deletion waiting behind others, as the address
+/// changes: neither reads, writes or deletes anything at the new one.
+#[test]
+fn transfers_under_way_end_as_their_connection_changes() {
+    block_on(async {
+        let (core, dir) = begun();
+        let here = dir.path().join("here");
+        let device = folder(&core, &here).await;
+        for delay in [0_u64, 30, 120] {
+            let there = filled();
+            let (connection, location) =
+                on_connection(&core, webdav("https://a.example/"), &there).await;
+            there.set_latency(Duration::from_millis(10));
+            let to = format!("after {delay}");
+            let all = || (0..FILES).map(|n| format!("file-{n:02}.txt")).collect();
+            let moving = core
+                .queue_move(location, all(), device, to, ClashPolicy::Ask)
+                .unwrap()
+                .id;
+            let mut jobs = vec![moving];
+            for _ in 0..3 {
+                jobs.push(
+                    core.queue_delete(location, vec!["file-19.txt".into()])
+                        .unwrap()
+                        .id,
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            let other = filled();
+            answers(&core, location, &other);
+            core.update_connection(connection, webdav("https://b.example/"))
+                .await
+                .unwrap();
+            for job in jobs {
+                ended(&core, job).await;
+                let _ = core.resume_transfer(job);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(on_server(&other).len(), FILES, "after {delay} ms");
+        }
+    });
+}
+
+/// A folder of this device that is found at another path.
+#[test]
+fn a_failed_deletion_is_not_resumed_in_another_folder() {
+    block_on(async {
+        let (core, dir) = begun();
+        let (here, other) = (dir.path().join("here"), dir.path().join("other"));
+        let device = folder(&core, &here).await;
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("a"), "a").unwrap();
+        let delete = ferry_db::NewTransfer::new(
+            ferry_db::TransferKind::Delete,
+            ferry_db::LocationId(device),
+            vec!["a".into()],
+        );
+        let db = &core.shared.db;
+        let job = db.enqueue_transfer(&delete, 1).unwrap().id;
+        db.fail_transfer(job, "unreachable", None, 2).unwrap();
+        let job = job.0;
+        let failed = core.transfer(job).await.unwrap();
+        core.update_location_bookmark(device, None, Some(other.to_string_lossy().into_owned()))
+            .await
+            .unwrap();
+        assert!(failed.can_resume, "{failed:?}");
+        core.resume_transfer(job).unwrap_err();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(other.join("a").exists());
     });
 }
