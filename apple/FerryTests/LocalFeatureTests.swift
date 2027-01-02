@@ -220,7 +220,7 @@ struct ShareInboxTests {
     func ledElsewhere() async throws {
         let container = try Self.container()
         let core = BrowseFixture.core()
-        let first = try #require(try await core.locations().first { $0.kind != .vault })
+        let first = try #require(try await core.locations().first { $0.kind == .device })
         let model = ShareInboxModel(core: core, container: container)
         model.publish(places: [first], favourites: [], names: { _ in "NAS" }, appLock: false)
         await BrowseFixture.eventually("the list is written") {
