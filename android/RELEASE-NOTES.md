@@ -19,6 +19,10 @@ somewhere else the same.
 - **Right click with a mouse, more keys,** and a list of the syncs that run now, in every folder.
 - **Other apps, such as Tasker, can do more:** lock a vault, ask you to unlock one, show a favorite folder and save files there. **The
   switch is off again and has a new key,** since you had allowed less before. Set it up again in Settings.
+- **Fixed: a sync could lose the version that it replaced.** On S3, when the connection broke just as a file was being
+  replaced, the old version was missing from the trash as well. If both sides had been edited, that could be the only
+  copy of an edit. It was in every version with S3. Now the old version stays in the trash unless it is certain
+  that nothing was replaced.
 - **Fixed: a vault stayed open for whoever took the phone** when a sync had opened it with the password Ferry keeps for
   that. Such a vault is now locked for everybody until you open it. Opening its folder opened it too, and Lock did not
   always hold.
