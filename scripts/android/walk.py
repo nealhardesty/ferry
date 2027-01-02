@@ -280,7 +280,7 @@ def first_sync() -> None:
     tap("A New Folder on This Phone")
     tap("Start Syncing")
     see("2 to This Phone", part=True)
-    see("Up to date")
+    see("Up to date", part=True)
     if shell(f"cat {PHONE}/server.txt {PHONE}/Sub/deep.txt").split() != ["from-the-server", "deep"]:
         raise Stopped("the files are not on the phone as they were on the server")
 
@@ -504,6 +504,7 @@ def vault() -> None:
     fill("Password", "walk-the-plank")
     fill("Password again", "walk-the-plank")
     reach("Create Vault")
+    reach("Open Vault")
     see(f"{NAME}-vault")
     tap("New Folder")
     see("Cancel")

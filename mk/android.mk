@@ -62,6 +62,10 @@ android-walk: ## Everything Ferry does, on a fresh install in an emulator, again
 android-walk-pdf-pages: ## Save or Print Pages of a PDF, on a fresh install in an emulator (DEVICE=<serial> APK=<file> ONLY=<steps>)
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh pdf-pages-walk $(APK)
 
+.PHONY: android-walk-syncs-more
+android-walk-syncs-more: ## The preview, Don't Sync This, Unlock and Sync, vaults and moved folders in an emulator (DEVICE=<serial> APK=<file> ONLY=<steps>; uninstalls Ferry there)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh syncs-more-walk $(APK)
+
 .PHONY: android-drive-walk
 android-drive-walk: ## Google Drive on a fresh install in an emulator, against a stand-in for Google (DEVICE=<serial> FORM=unfolded APK=<debug file>)
 	@DEVICE="$(DEVICE)" FORM="$(FORM)" $(ANDROID_SH)/app.sh drive-walk $(APK)

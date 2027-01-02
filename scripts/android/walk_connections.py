@@ -181,7 +181,7 @@ def try_store(kind, location, base, fields):
     walk.tap("Start Syncing")
     phone = f"/sdcard/Ferry/{folder}"
     walk.wait("the server's file on the phone", lambda: "from-the-server" == walk.shell(f"cat {phone}/server.txt").strip())
-    walk.see("Up to date")
+    walk.see("Up to date", part=True)
     walk.shell(f"echo from-the-phone >{phone}/phone.txt; rm {phone}/server.txt")
     walk.sync_now()
     walk.wait(

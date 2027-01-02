@@ -141,7 +141,10 @@ def preview() -> None:
         raise Stopped("the preview copied a file")
     tap("Sync Now")
     wait("the new file in the other folder", lambda: content("/sdcard/WalkPhotos/b.txt") == "two")
-    see("Up to date")
+    # The screen stays, with what the run did.
+    see("No changes. Both folders are already the same here.", part=True)
+    walk.go_back()
+    see("Up to date", part=True)
 
 
 def run_detail() -> None:
