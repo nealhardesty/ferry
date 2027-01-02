@@ -284,7 +284,8 @@ def existing_vault() -> None:
     tap("Add Location")
     reach("Add Existing Vault")
     tap("The Vault’s Folder")
-    for part in ("This Phone", "Ferry", "WalkVault"):
+    tap("This Phone", last=True)  # above it, a recent folder says what place it is in
+    for part in ("Ferry", "WalkVault"):
         reach(part)
     reach("Use This Folder")
     see("A Cryptomator vault is here.")
