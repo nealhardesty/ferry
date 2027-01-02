@@ -144,7 +144,7 @@ def compress() -> None:
 
 
 def look_inside() -> None:
-    """A folder in it, a file in that, the one beside it by a swipe, and what was unsafe."""
+    """A folder in it, a file in that, the one beside it, and what was unsafe."""
     reach("packed.zip")
     see("A zip is read-only. Extract it to change what is inside.")
     see("1 entry skipped as unsafe.")
@@ -152,8 +152,9 @@ def look_inside() -> None:
     tap("inside")
     tap("note.txt")
     see("Written in the zip.", part=True)
-    see("1 of 2")
-    shell("input swipe 900 1200 150 1200 150")
+    see("Read-only")
+    walk.go_back()
+    tap("other.txt")  # the editor shows text, one file by itself (SPEC §16.2)
     see("The one after it.", part=True)
     for _ in range(3):
         walk.go_back()
