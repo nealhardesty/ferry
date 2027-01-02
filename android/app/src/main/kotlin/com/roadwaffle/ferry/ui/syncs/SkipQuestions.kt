@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -134,6 +135,7 @@ private fun Copies(
             return@Column
         }
         if (request.leavesOut) Note(item.path, color = MaterialTheme.colorScheme.onSurface)
+        if (request.leavesOut && request.among.size > 1) InWhich(request, skips)
         for (carried in item.carried) {
             val settings = carried.sync.sync.settings
             val first = places.name(settings.hubLocationId)
@@ -158,6 +160,20 @@ private fun Copies(
             return@Column
         }
         Remove(request, places, skips)
+    }
+}
+
+/** One sync, or every one that has the file. */
+@Composable
+private fun InWhich(
+    request: CopiesRequest,
+    skips: Skips,
+) = Column(Modifier.selectableGroup().testTag("skip-in")) {
+    Note(stringResource(R.string.skip_in_which))
+    val all = request.item.carried.size == request.among.size
+    RadioChoice(stringResource(R.string.skip_in_all), all) { skips.choose(null) }
+    for (carried in request.among) {
+        RadioChoice(carried.sync.sync.settings.name, !all && carried in request.item.carried) { skips.choose(carried) }
     }
 }
 

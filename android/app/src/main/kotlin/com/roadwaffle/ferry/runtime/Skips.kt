@@ -41,6 +41,8 @@ data class CopiesRequest(
     val item: SkipItem,
     /** A file is left out with the same answer that says what becomes of its copies. */
     val leavesOut: Boolean,
+    /** Every sync that has the file; [item] has the one that was chosen, or all of them. */
+    val among: List<Carried> = item.carried,
     /** How many there are and how large, once they have been counted. */
     val files: ULong? = null,
     val bytes: ULong? = null,
@@ -230,8 +232,9 @@ class Skips(
     fun ask(
         item: SkipItem,
         leavesOut: Boolean,
+        among: List<Carried> = item.carried,
     ) {
-        mutableState.update { it.copy(notice = null, copies = CopiesRequest(item, leavesOut)) }
+        mutableState.update { it.copy(notice = null, copies = CopiesRequest(item, leavesOut, among)) }
         scope.launch {
             var files = 0uL
             var bytes = 0uL
@@ -251,6 +254,13 @@ class Skips(
                 it.copy(counting = false, files = files.takeIf { known }, bytes = bytes.takeIf { known })
             }
         }
+    }
+
+    /** Which of several syncs leaves the file out; `null` is every one. Its copies are counted again. */
+    fun choose(carried: Carried?) {
+        val request = state.value.copies?.takeIf { !it.working && it.outcome == null } ?: return
+        val chosen = request.item.copy(carried = carried?.let(::listOf) ?: request.among)
+        if (chosen != request.item) ask(chosen, request.leavesOut, request.among)
     }
 
     /** Where the copies are: in the one folder the item is in, or, seen from the first folder, in every other. */

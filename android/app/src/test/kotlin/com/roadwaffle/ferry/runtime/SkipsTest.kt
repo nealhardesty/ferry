@@ -130,4 +130,31 @@ class SkipsTest : CoreFixture() {
             skips.again(phone, "First/Films/Old", isFolder = true)
             assertEquals("Films", until { it.still != null }.still?.above)
         }
+
+    @Test
+    fun `a file that two syncs have is left out of the one that is chosen, or of both`() =
+        runBlocking {
+            val one = synced("Second")
+            val two = synced("Third")
+            skips.start(places.phone().id, "First/note.txt", isFolder = false)
+            val all = until { it.copies?.counting == false }.copies!!
+            assertEquals(2, all.among.size)
+            assertEquals(2, all.item.carried.size)
+            skips.choose(all.among.first { it.sync.sync.id == two })
+            val asked =
+                until {
+                    it.copies
+                        ?.item
+                        ?.carried
+                        ?.size == 1 && it.copies?.counting == false
+                }.copies!!
+            assertEquals("the other is still offered", 2, asked.among.size)
+            assertEquals(1uL, asked.files)
+            skips.removeCopies()
+            until { it.copies?.outcome != null }
+            assertFalse(File(storage.root, "Third/note.txt").exists())
+            assertEquals("note", File(storage.root, "Second/note.txt").readText())
+            assertEquals(emptyList<NotSynced>(), lists(one))
+            assertEquals(listOf("note.txt"), lists(two).map { it.path })
+        }
 }

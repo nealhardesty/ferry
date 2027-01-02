@@ -286,7 +286,25 @@
     <string name="move_shown">It is in the folder Ferry in this phone’s storage now. Other apps can open it.</string>
     <string name="move_hidden">Only Ferry can see it now.</string>
     <string name="move_failed">The folder could not be moved.</string>
-    <string name="move_failed_advice">Its files are all there, in the old place or the new one. Ferry tries again when it next starts if the move had begun.</string>
+    <string name="move_failed_advice">Nothing was moved. Everything is where it was.</string>
     <string name="move_no_room">There is not enough room to move the folder.</string>
     <string name="move_no_room_advice">For a moment this phone has to hold it twice. Nothing was moved.</string>
+    <string name="move_gone">The folder is not there, or cannot be read.</string>
+    <string name="move_gone_advice">Nothing was moved, and the sync still looks for it in its old place. What had been copied already is kept.</string>
+    <string name="move_busy">Files in this folder keep changing.</string>
+    <string name="move_busy_advice">Nothing was moved. Try again when no other app is writing into it.</string>
+    <string name="move_clash">Two names are too much alike.</string>
+    <string name="move_clash_advice">“%1$s” and “%2$s” are one name in this phone’s storage, which ignores upper and lower case. Rename one of them and try again. Nothing was moved.</string>
+    <string name="move_name">A name cannot be used in this phone’s storage.</string>
+    <string name="move_name_advice">Rename “%1$s” and try again. Nothing was moved.</string>
+    <string name="move_again">Try Again</string>
+    <string name="move_unfinished">Some files are still in the old place. None is lost. Syncs of this folder are off until the move is finished.</string>
+    <string name="status_moving">Its folder is being moved</string>
+    <string name="status_moving_body">The sync goes on when that is done.</string>
+    <string name="status_move_stuck">Its folder is not moved completely</string>
+    <string name="status_move_stuck_body">The sync is off until the move is finished. Try Again goes on with it.</string>
+    <string name="moving_refused">The folder of this sync is being moved.</string>
+    <string name="moving_refused_advice">Try again when that is done.</string>
+    <string name="skip_in_which">Don’t Sync In</string>
+    <string name="skip_in_all">Every sync that has it</string>
 </resources>
