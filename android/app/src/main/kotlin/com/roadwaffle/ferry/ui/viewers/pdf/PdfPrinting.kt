@@ -11,6 +11,7 @@ import android.print.PrintDocumentInfo
 import android.print.PrintJobInfo
 import android.print.PrintManager
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.MadePages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,7 +21,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import uniffi.ferry_ffi.Event
-import java.io.File
 
 /**
  * Hands a document to the system's printing. [made] is deleted once the system is done with it. The system's sheet
@@ -28,7 +28,7 @@ import java.io.File
  */
 internal fun Context.print(
     ferry: Ferry,
-    made: File,
+    made: MadePages,
     pages: Int,
     isWide: Boolean,
     /** It is seen on the printer and on the way there. */
@@ -47,13 +47,13 @@ internal fun Context.print(
         scope.launch {
             ferry.events.first { it is Event.VaultLocked && ferry.vaultFiles.inside(it.vaultId) == vault }
             if (job.info.state == PrintJobInfo.STATE_CREATED) job.cancel()
-            made.delete()
+            made.close()
         }
     }
 }
 
 private class MadeDocument(
-    private val made: File,
+    private val made: MadePages,
     private val pages: Int,
     private val title: String,
     private val scope: CoroutineScope,
@@ -87,9 +87,7 @@ private class MadeDocument(
             scope.launch {
                 try {
                     runInterruptible(Dispatchers.IO) {
-                        made.inputStream().use { from ->
-                            ParcelFileDescriptor.AutoCloseOutputStream(into).use(from::copyTo)
-                        }
+                        ParcelFileDescriptor.AutoCloseOutputStream(into).use(made::writeTo)
                     }
                     callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
                 } catch (_: java.io.IOException) {
@@ -104,6 +102,6 @@ private class MadeDocument(
 
     override fun onFinish() {
         scope.cancel()
-        made.delete()
+        made.close()
     }
 }

@@ -206,6 +206,8 @@ def in_a_vault() -> None:
     walk.reach("Safe")
     walk.reach("book.pdf")
     at("Page 1 of 12")
+    # Pages that are made in a file are made in this folder, which is made for them.
+    shell(f"run-as {walk.PACKAGE} rm -rf cache/ops/pages")
     menu(TAKE)
     choose("2")
     scrolled("Save as a New PDF")
@@ -236,9 +238,8 @@ def in_a_vault() -> None:
     see("Saved as “book p3.pdf”")
     if b"/Count 1" not in pulled("book p3.pdf"):
         raise Stopped("the page is not in the other pane's folder")
-    left = shell(f"run-as {walk.PACKAGE} ls cache/ops/pages")
-    if ".pdf" in left:
-        raise Stopped(f"pages stayed in the cache: {left}")
+    if "pages" in (left := shell(f"run-as {walk.PACKAGE} ls cache/ops")):
+        raise Stopped(f"pages of the vault were a file on the way: {left}")
 
 
 def main() -> int:
