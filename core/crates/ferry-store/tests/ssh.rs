@@ -714,7 +714,7 @@ async fn a_name_that_is_not_utf_8_is_left_out_and_not_lost() {
     run(
         &server,
         &folder,
-        "mkdir d; echo x > \"d/a$(printf '\\377')b\"; echo y > d/good",
+        "mkdir d; echo x > \"d/a$(printf %b \"\\0377\")b\"; echo y > d/good",
     )
     .await;
     assert_eq!(
