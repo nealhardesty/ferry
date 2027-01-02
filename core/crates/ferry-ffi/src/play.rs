@@ -199,19 +199,27 @@ mod tests {
 
     /// One request over a real connection: the status line and the body.
     async fn fetch(url: &str, range: Option<&str>) -> (String, Vec<u8>) {
+        try_fetch(url, range).await.unwrap()
+    }
+
+    /// The status line and the body, or why there is no answer.
+    async fn try_fetch(url: &str, range: Option<&str>) -> std::io::Result<(String, Vec<u8>)> {
         let rest = url.strip_prefix("http://").unwrap();
         let (host, path) = rest.split_once('/').unwrap();
-        let mut stream = tokio::net::TcpStream::connect(host).await.unwrap();
+        let mut stream = tokio::net::TcpStream::connect(host).await?;
         let range = range.map(|r| format!("Range: {r}\r\n")).unwrap_or_default();
         let request =
             format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\n{range}Connection: close\r\n\r\n");
-        stream.write_all(request.as_bytes()).await.unwrap();
+        stream.write_all(request.as_bytes()).await?;
         let mut answer = Vec::new();
-        stream.read_to_end(&mut answer).await.unwrap();
-        let split = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        stream.read_to_end(&mut answer).await?;
+        let split = answer
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or(std::io::ErrorKind::InvalidData)?;
         let head = String::from_utf8_lossy(&answer[..split]).into_owned();
         let status = head.lines().next().unwrap_or_default().to_owned();
-        (status, answer[split + 4..].to_vec())
+        Ok((status, answer[split + 4..].to_vec()))
     }
 
     #[test]
@@ -334,16 +342,17 @@ mod tests {
             core.remove_location(other).await?;
             assert!(fetch(&third.url, None).await.0.contains("404"));
             assert_eq!(fetch(&again.url, None).await.1, b"plain la");
-            let host = again
-                .url
-                .strip_prefix("http://")
-                .unwrap()
-                .split('/')
-                .next()
-                .unwrap()
-                .to_owned();
             core.stop().await;
-            assert!(tokio::net::TcpStream::connect(host).await.is_err());
+            // Nobody answers there, or somebody else the system gave the
+            // port to: a freed port belongs to the whole computer.
+            let after = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                try_fetch(&again.url, None),
+            );
+            if let Ok(Ok((status, body))) = after.await {
+                assert!(!status.contains(" 200"), "{status}");
+                assert_ne!(body, b"plain la");
+            }
             Ok(())
         })
         .unwrap();
