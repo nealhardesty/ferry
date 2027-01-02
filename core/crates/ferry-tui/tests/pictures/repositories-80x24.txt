@@ -9,9 +9,9 @@
                             │ New             0 files
                             │ To send         1 commit
                             │ To get          0 commits
+                            │ Syncs           change after 30 seconds, every 15
+                            │                 minutes
                             │ Last sync       08:45
-                            │
-                            │
                             │
                             │
                             │

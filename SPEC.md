@@ -3003,7 +3003,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 
 - **A file or folder is written `<location>:<path>`**, the location by its name (case does not matter, and it must be unambiguous) or by its number, `#3` or `3`. A vault's inside is a location with the vault's name.
 - **A password is never an argument**, because arguments are visible to every user of the machine. It is asked for on the terminal without echo, or read from `FERRY_VAULT_PASSWORD`, or from standard input with `--password-stdin`. A connection's secret likewise, from `FERRY_CONNECTION_SECRET`.
-- **Each command unlocks a vault for itself** and the vault is locked again when the command ends: nothing stays unlocked between commands. Without a daemon nothing stays running; with one (§28.2) a vault is locked when the last command that uses it ends. `ferry vault unlock --keep` stores the password in the secret store so later commands do not ask; `ferry vault lock` forgets it.
+- **Each command unlocks a vault for itself** and the vault is locked again when the command ends: nothing stays unlocked between commands. Without a daemon nothing stays running; with one (§28.2) a vault is locked when the last command that uses it ends, unless `ferry vault unlock` opened it: then it stays open until `ferry vault lock` (§28.5). `ferry vault unlock --keep` stores the password in the secret store so later commands do not ask; `ferry vault lock` forgets it.
 - **Creating or adding a vault prints the unaudited notice** (§10.6), and `ferry vault notices` prints all of them. With `--json` the notices are in the result.
 - **Where secrets are kept is never a silent fallback**: the first of `keychain` (the Mac's login keychain, through `/usr/bin/security`), `keyring`, `systemd` and `file` (`secrets.json` in the data folder, mode 0600, refused if anyone else can read it) that works is named, remembered and used from then on (§28.5). `--secrets` or `FERRY_SECRETS` names one, or `memory` (forgotten when the command ends).
 - **The data folder** is `--data-dir` or `FERRY_DATA_DIR`; otherwise `~/Library/Application Support/ferry-cli` on macOS and `$XDG_DATA_HOME/ferry-cli` elsewhere. It is created with mode 0700.
@@ -3393,6 +3393,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2027-01-02 | **A replaced version was lost for good when the answer to the overwrite was lost** (P1), in every release through 0.13.0, with S3 and a computer over SSH. The engine copies the old file to the trash, overwrites, and took the copy away again after any error, as if nothing had been replaced. The model and the scenarios had not met it: it takes a fault after the effect, on a store with whole writes and a copy of its own | Trials on Linux, a computer that stopped for 45 to 90 s; `spec_6_8_the_replaced_version_survives_a_lost_answer` |
 | 2027-01-02 | **An error taken for "nothing happened" was found in more places than the one that lost a file.** None of these lost one: a file in the trash that no list had; 50 copies in the trash and a file that could not be replaced that day; a conflict copy made twice; a deletion nobody made, carried to the other side's trash; a `.syncignore` left aside under a hidden name | The scenarios, once the simulated store could do its work and then say that it had not. With the mend for the lost version taken out they find that loss in one history of ten |
 | 2027-01-02 | On a store that takes `Docs` for `docs`, or holds no empty folders, a change feed can pass over a folder that went. A run then said "done" with the folder still on the other side, until the next walk. Since 0.6.0; no real store is known to be both and to have a feed | Five of 20,000 generated histories; `spec_6_23_a_folder_removed_by_another_spelling_is_gone` |
+| 2027-01-02 | The command-line program had no Google Drive when it was built alone, and said so only to somebody who tried to sign in: its list of features left `drive` out. A build of the whole workspace adds up the features of all its crates, so every test run with `--workspace` had it. What is shipped is to be built, and tried, the way it is shipped | The first test of a sign-in in `ferry-cli` alone |
 
 ---
 
@@ -3406,7 +3407,7 @@ Decided by the owner on 2027-01-01 (D-21). On a Mac, on Linux and in Windows thr
 
 There is no desktop app with windows. Previews, media, a PDF reader and a file manager are left to what the computer already has.
 
-**Built so far:** the lock and the daemon that carries out commands (§28.2 and §28.3, without `install`), the setup file with `ferry config` and `ferry secrets` (§28.4, as far as it says), and syncs that run by themselves, with `ferry pause`, `ferry status` and `ferry why` (§28.6, §28.8 and the end of §28.9), and the screen (§28.9, §28.10), which says at its end what it lacks. Repositories do not run by themselves yet (§28.7). A vault opens by itself for a run only after `ferry vault unlock <vault> --keep --unattended`: `unlock = "stored"` in the setup file does not do that yet, and with `"ask"` a vault does not stay unlocked between commands as §28.5 says (ROADMAP §4.4, step 6). Nothing else in this section is built. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
+**Built so far:** everything in §28.2 to §28.10 but what each section says it lacks: `keep_wsl_running` (§28.4) and the gaps of the screen (§28.9). Not built: copying a setup to another computer with a command and taking one over from the phone (§28.11), and ready-made downloads. The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
 
 ### 28.1 What it is for
 
@@ -3517,7 +3518,7 @@ computers = ["mini"]               # only here; without the line, everywhere
 
 [repository.notes]
 folder = "~/notes"
-when = ["change", "every 30 minutes"]
+when = ["change after 30 seconds", "every 15 minutes"]
 ```
 
 - **A folder** is a path of this computer (`~/…` or `/…`), or `name:path`, where the name is a connection, a vault or a named location; these three share their names, and no name has a colon in it. `name:` is all of it. On SMB without a `share` line the first part of the path is the share. An S3 connection names its `bucket`, and the path is inside it. The first folder in the list is the first folder of the sync (README).
@@ -3535,7 +3536,7 @@ The tables and their lines:
 | `[location.NAME]` | `folder`: a folder with a name, for use as `NAME:path` |
 | `[vault.NAME]` | `in`, `unlock` |
 | `[sync.NAME]` | `folders`, `mode`, `when`, `skip`, `conflicts` (`"keep-both"`, `"newest"`, `"first-folder"`, `"other-folder"`), `enabled`, `guard_percent`, `trash`, `trash_days`, `review_first_run`, `include_git`, `max_file_size`, the conditions (`only_on_power`, `only_on_networks`, `only_on_wifi`, `only_with_tailscale`, `not_on_low_power`), and `computers` and `not_on`: the only computers it runs on, and those it does not |
-| `[repository.NAME]` | `folder`, `when`. Checked, not yet followed (step 6 of ROADMAP §4.4) |
+| `[repository.NAME]` | `folder`, `when`: a clone on this computer and when it syncs (§28.7) |
 | The top | `version`, `keep_wsl_running` (checked, not yet followed: step 5) |
 
 `when` is a list of `"change"`, `"change after 30 seconds"`, `"every 15 minutes"` (or hours, days), `"02:00"`, `"cron 0 3 * * 0"`, `"open"`, `"by hand"` and `"automation"`. A computer is called by the first part of its name in the network, or by what `FERRY_COMPUTER` says; `ferry config path --json` shows it.
@@ -3566,9 +3567,11 @@ As in §24.6, the place is chosen once and said out loud, never changed silently
 | 3 | `systemd`: a file in the data folder that `systemd-creds` encrypts for this user on this computer | With systemd 256 or later: Ubuntu 26.04 and Debian 13, not Ubuntu 24.04 |
 | 4 | `file`: a file only the user can read | Everywhere. It is not encrypted, and `ferry` says so once, when it is chosen |
 
-**A vault's password** is not kept unless the setup says `unlock = "stored"`. With `"ask"`, its syncs wait after a start until `ferry vault unlock <vault>`, or Unlock on the screen, and then it stays unlocked until the daemon stops or somebody locks it: idleness locks nothing here, because an unattended sync is always idle to a person. The password goes over the daemon's socket, into memory, and nowhere else.
+**A vault's password** is not kept unless the setup says `unlock = "stored"`. With `"ask"`, its syncs wait after a start until `ferry vault unlock <vault>`, or Unlock on the screen, and then it stays unlocked until the daemon stops or somebody locks it: idleness locks nothing here, because an unattended sync is always idle to a person. The password goes over the daemon's socket, into memory, and nowhere else. Its waiting syncs start at once. Who wants a vault to lock by itself all the same gives it a time: `ferry vault set <vault> --lock-after`.
 
-**Google Drive** is signed in to in the browser, with a client ID of the Desktop type (§8.5). On a computer without a browser `ferry drive login` prints the address to open on any other one; the page that then fails to load has the answer in its address, and that address is pasted back ⚠ V-54.
+`ferry vault unlock <vault> --keep` writes `unlock = "stored"` and keeps the password in the place above; `ferry vault lock` forgets it again. A kept password is there for syncs with nobody around: that is what it is kept for. So a vault whose line says `"stored"` opens by itself after a restart.
+
+**Google Drive** is signed in to in the browser, with a client ID of the Desktop type (§8.5). On a computer without a browser `ferry drive login` prints the address to open on any other one; the page that then fails to load has the answer in its address, and that address is pasted back ⚠ V-54. Over SSH it always does so, since a browser would open in front of somebody else. What is pasted is not shown, and a wrong paste says what is wrong and asks again. The account and its client are in the secret store of this computer and not in the setup file, so each computer signs in once.
 
 ### 28.6 When a sync runs
 
@@ -3591,6 +3594,13 @@ The rules are those of §5.3 to §5.7. What a computer adds:
 ### 28.7 Git repositories
 
 Each `[repository.…]` names a folder that is a clone. The daemon does the one-button sync of §11 on its triggers: get, commit, send. Whatever §11 stops for stops here as well and needs a person; the working copy is left as it was. A commit made unattended has the message template of §11, with this computer's name.
+
+- **When.** `when` is that of a sync. Left out of the file it means `["change after 30 seconds", "every 15 minutes"]`: with a shorter wait every pause in writing would be a commit. `ferry repo add` and `repo clone` write `["by hand"]`, and `ferry repo set <repo> --when "…"` or `e` on the screen gives it a time: nobody's half-finished work is sent because they let Ferry show a repository.
+- **A change** is any in the folder. Ferry looks whether there is something to commit or to send before it starts a run, so git's own files start none. A commit made with another program is sent.
+- **The folder must be a clone.** If nothing is there, the entry waits and names `ferry repo clone`: a file that is copied from another computer must not fill a disk by itself.
+- **How it signs in is not in the file.** `ferry repo set <repo> --user` or `--account` says it once on each computer.
+- **Out of the file** it no longer syncs by itself; the clone stays. Its folder cannot change under the same name: that is another repository.
+- **Pauses** hold repositories with all the syncs; one alone is paused with `--when "by hand"`.
 
 ### 28.8 What needs a person
 
@@ -3640,7 +3650,7 @@ Calm, and readable at 80 by 24. It is a view of the daemon: closing it stops not
 | **Syncs** | Every sync with its status, the chosen one in full: folders, last and next run, the last 24 hours, problems | New, edit, sync now, stop, preview, approve, resolve, pause, turn off, remove, history, trash and put back |
 | **Connections** | Each with how it is, and what uses it | Add, test, sign in again, edit, remove |
 | **Vaults** | Locked or unlocked, where its encrypted files are, which syncs wait for it | Create, add, unlock, lock, keep the password |
-| **Repositories** | Branch, what is to get and to send, the last sync | Add, clone, sync now, edit, stop syncing |
+| **Repositories** | Branch, what is to get and to send, when it syncs, the last sync | Add, clone, sync now, edit, stop syncing |
 | **Activity** | What is being copied, and the runs so far, newest first, each down to its files | Stop, filter, open a run |
 | **Settings** | Defaults, the daemon, where secrets are, the setup file | Change, install the daemon, open the file in `$EDITOR`, check it |
 
@@ -3663,7 +3673,7 @@ Calm, and readable at 80 by 24. It is a view of the daemon: closing it stops not
 
 **What is in the setup file and waits** is on the screen too, before the others, with the reason, and can be edited, tried again or removed.
 
-**What the screen does not do yet.** It installs no service (step 5), takes over no setup from another computer but by using a `ferry.toml` that is there, and edits no `when` of a repository, because none runs by itself (step 6). A connection cannot get another name, here or by a command. In Activity, a run is stopped from its sync. The places of this computer, the connections and the vaults are at the top of every choice of a folder; hidden folders are listed with the others.
+**What the screen does not do yet.** It installs no service, and takes over no setup from another computer but by using a `ferry.toml` that is there. A connection cannot get another name, here or by a command. In Activity, a run is stopped from its sync. The places of this computer, the connections and the vaults are at the top of every choice of a folder; hidden folders are listed with the others.
 
 ### 28.10 The first five minutes
 

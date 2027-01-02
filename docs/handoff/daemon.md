@@ -1,6 +1,6 @@
-# Handoff: the daemon and its screen (steps 1 to 5 of ROADMAP §4.4)
+# Handoff: the daemon and its screen (steps 1 to 6 of ROADMAP §4.4)
 
-What it does is SPEC §28.2 to §28.6 and §28.8 to §28.10, how it is built ARCHITECTURE §15.1 to
+What it does is SPEC §28.2 to §28.10, how it is built ARCHITECTURE §15.1 to
 §15.5, §15.8 and §15.9. This is what
 somebody who goes on with it needs besides.
 
@@ -85,14 +85,11 @@ variables afterwards.
 
 ## Unfinished, on purpose
 
-- `[repository.…]` (step 6) and `keep_wsl_running` (waits for V-52) are checked and not followed.
+- `keep_wsl_running` is checked and not followed: it waits for V-52.
 - `ferry config export` and `import` are another branch's.
 - A Google Drive connection in the file names its account, and waits until that is signed in.
-- No repository syncs by itself (step 6).
-- A vault opens for a run by itself only after `ferry vault unlock <vault> --keep --unattended`. The setup
-  file's `unlock = "stored"` keeps the password and does not set the second, and a vault opened by hand
-  locks when the last command ends and no sync runs (both step 6). Otherwise a sync with a vault waits,
-  and `ferry status` says which command to give.
+- A repository needs a name and an address for its commits. Without them its first run stops, and `ferry
+  status` says so; your own `~/.gitconfig` is not read.
 - **Nothing of it has run in WSL2 yet.** On Linux the screen has run in its tests only.
 - Of the screen, these were not tried by hand: SMB, S3, Google Drive, cloning a repository, and a daemon
   of another version.
@@ -176,6 +173,28 @@ allowing it under Privacy & Security, after a new build, and after logging out a
   are closed, after `wsl --shutdown` and after Windows restarts (V-52)? Ubuntu 24.04 should choose `file`.
 - **systemd counts a daemon that is just ending as running**, and a `start` in that moment does nothing. So
   `launch_service` asks again every second until one answers.
+
+## Vaults, repositories and Google Drive (step 6)
+
+| | Where |
+|---|---|
+| Vaults that are held open | `Vaults` and `Held` in `ferry-cli/src/within.rs`; starting what waited: `opened` in `ferry-daemon/src/by_itself.rs` |
+| Times of a repository, due ones | `repo_when`, `set_repo_when`, `start_due_repos` in `ferry-ffi/src/git/{mod,run}.rs`, none of them exported to the apps |
+| `[repository.NAME]` made true | `repository` in `ferry-config/src/made.rs` |
+| Pasting the address back | `pasted_or_arrived` and `answer_in` in `ferry-cli/src/cmd/drive.rs` |
+| A command that leaves the screen for the terminal | `Does::InTerminal` in `ferry-tui` |
+
+Tests: `ferry-cli/tests/{by_itself,repo_by_itself,drive}.rs`. `drive.rs` uses the file `drive-stand-in` in
+the data folder, which only a debug build looks at; the whole sign-in runs there, not against Google.
+
+- **The command-line program had no Google Drive in it.** Its own list of features left `drive` out.
+  A build of the whole workspace has every feature, so nothing showed it until a test of `ferry-cli`
+  alone asked for a sign-in. It is in the list now.
+- `ferry repo set --auto` is gone: `--when` takes what the file takes, several times included.
+- **The question is not asked while the browser is waited for.** A question that nobody answers would hold
+  the terminal after the sign-in is done, so Enter says "look whether it came".
+- **To try V-54**: `FERRY_GOOGLE_CLIENT_ID=… FERRY_GOOGLE_CLIENT_SECRET=… ferry drive login` over SSH, the
+  address opened on the computer one sits at, the address of the page that does not load pasted back.
 
 ## What the Windows PC found, and what became of it
 

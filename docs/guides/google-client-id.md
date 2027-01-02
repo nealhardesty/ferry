@@ -180,7 +180,9 @@ The core can also sign in with a **Desktop**-type client and its optional client
 
 ## A client for the command line
 
-*For people working on Ferry. Skip this if you only use the app.*
+*For `ferry` in a terminal and for people working on Ferry. Skip this if you only use the app.*
+
+For `ferry drive login` do steps 1 and 2, and then give what you copied once, for this one command: `FERRY_GOOGLE_CLIENT_ID=… FERRY_GOOGLE_CLIENT_SECRET=… ferry drive login`. Ferry keeps both with the sign-in. The rest is for the tests.
 
 `make test-drive` runs the Drive tests against Google itself, and `make drive-login` signs a test account in for it from a terminal: it opens your browser and waits on `127.0.0.1` for Google's answer. Google allows that loopback address **only for Desktop-type clients**, so the iOS client above cannot be used and a second client is needed.
 

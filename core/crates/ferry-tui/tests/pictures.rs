@@ -183,6 +183,7 @@ fn daemon(args: &[String]) -> Value {
         ["repo", "list", ..] => json!([{
             "id": 1, "name": "notes", "path": "/home/sam/notes", "branch": "main",
             "remote_url": "https://example.com/sam/notes.git", "attention": null,
+            "when": ["change after 30 seconds", "every 15 minutes"],
             "last_sync_ms": NOW.ms - 60 * MINUTE,
         }]),
         ["repo", "status", ..] => json!({"status": {
