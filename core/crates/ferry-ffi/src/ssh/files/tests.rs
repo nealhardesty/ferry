@@ -517,7 +517,8 @@ fn what_was_queued_is_not_done_at_another_place() {
             .await
             .expect("it fails");
         rig.core.accept_ssh_files(rig.connection).await.unwrap();
-        rig.core.transfer(job).await.unwrap_err();
+        let ended = rig.core.transfer(job).await.unwrap();
+        assert_eq!(ended.error_code.as_deref(), Some("led_elsewhere"));
         rig.core.resume_transfer(job).unwrap_err();
         assert!(rig.trees() == before);
         rig.core.stop().await;

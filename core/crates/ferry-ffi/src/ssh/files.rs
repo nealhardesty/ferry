@@ -46,9 +46,6 @@ mod built {
     use crate::events::{Definition, Event};
     use crate::ssh::{SshFiles, SshSettings};
 
-    /// How long a transfer may take to end.
-    const ENDING: std::time::Duration = std::time::Duration::from_secs(30);
-
     fn same_place(one: &SshSettings, other: &SshSettings) -> bool {
         let place = |ssh: &SshSettings| {
             crate::elsewhere::place(&ConnectionSettings::Ssh { ssh: ssh.clone() })
@@ -134,45 +131,6 @@ mod built {
             Ok(())
         }
 
-        /// Ends every copy, move and deletion that reaches `through`, those
-        /// too that could be resumed: their paths were chosen at the old
-        /// place.
-        async fn end_transfers(&self, through: Through) -> Result<(), FerryError> {
-            let reached = self.db.reached(through)?.locations;
-            let concerned = |job: &ferry_ops::Job| {
-                let on_it = |side: Option<_>| side.is_some_and(|side| reached.contains(&side));
-                on_it(job.source) || on_it(job.dest)
-            };
-            let mut after = None;
-            loop {
-                let page = self.ops.jobs(ferry_db::PageRequest { after, limit: 200 })?;
-                for job in page.items.iter().filter(|job| concerned(job)) {
-                    if !job.state.is_finished() {
-                        // One that ends at this moment needs no ending.
-                        let _ = self.ops.cancel(job.id);
-                    }
-                    let began = std::time::Instant::now();
-                    while !self.ops.job(job.id)?.state.is_finished() {
-                        if began.elapsed() > ENDING {
-                            return Err(FerryError::new(
-                                crate::error::ErrorKind::Conflict,
-                                "connection.in-use",
-                            )
-                            .with_message("a transfer on this connection did not end"));
-                        }
-                        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                    }
-                    if self.ops.job(job.id)?.can_resume() {
-                        self.ops.remove_job(job.id)?;
-                    }
-                }
-                after = page.next;
-                if after.is_none() {
-                    return Ok(());
-                }
-            }
-        }
-
         pub(crate) async fn accept_ssh_files(
             &self,
             connection_id: i64,
@@ -199,19 +157,21 @@ mod built {
 
             let through = Through::Connection(id);
             let still = self.still_through(through).await?;
-            self.end_transfers(through).await?;
-            let changed = self.lead_elsewhere(still, through, || {
-                let now = self.db.connection(id)?;
-                let Some(mut saved) = saved_ssh(&now).filter(|now| same_place(now, &ssh)) else {
-                    return Ok(false);
-                };
-                saved.files = Some(found);
-                let spec = with_settings(&now, saved);
-                self.db.redirect_connection(id, &spec, now_ms())?;
-                self.registry
-                    .forget_connection(connection_id, &self.locations_on(connection_id)?);
-                Ok(true)
-            })?;
+            let changed = self
+                .lead_elsewhere(still, through, || {
+                    let now = self.db.connection(id)?;
+                    let Some(mut saved) = saved_ssh(&now).filter(|now| same_place(now, &ssh))
+                    else {
+                        return Ok(false);
+                    };
+                    saved.files = Some(found);
+                    let spec = with_settings(&now, saved);
+                    self.db.redirect_connection(id, &spec, now_ms())?;
+                    self.registry
+                        .forget_connection(connection_id, &self.locations_on(connection_id)?);
+                    Ok(true)
+                })
+                .await?;
             if !changed {
                 return Err(FerryError::new(
                     crate::error::ErrorKind::Conflict,
