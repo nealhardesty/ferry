@@ -91,6 +91,13 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- The same screen for Ferry itself: its notifications, its icon's shortcuts and AutomationDoor. Only what
+             comes through here may say where to go, and no other app can start it. -->
+        <activity-alias
+            android:name=".FromFerry"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <!-- Where the browser comes back to from Google's sign-in (SPEC §8.5). Android heeds a path only with a host: DriveSignIns checks the rest. -->
         <activity
             android:name=".runtime.DriveReturnActivity"

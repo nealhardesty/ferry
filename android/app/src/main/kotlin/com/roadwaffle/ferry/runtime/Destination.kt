@@ -1,9 +1,9 @@
 package com.roadwaffle.ferry.runtime
 
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import com.roadwaffle.ferry.MainActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Where Ferry is asked to open from outside: by a notification, a link, or a shortcut on its icon. */
@@ -69,6 +69,12 @@ sealed interface Destination {
         private const val GO = "go"
         private const val ID = "id"
 
+        /**
+         * The name of the screen for Ferry itself, which no other app can start. Any app can start MainActivity,
+         * and with any extras: from there only a link, or something shared, is taken.
+         */
+        private const val FROM_FERRY = "com.roadwaffle.ferry.FromFerry"
+
         /** What starts Ferry there. */
         fun opening(
             context: Context,
@@ -89,7 +95,8 @@ sealed interface Destination {
                     is Favorite -> "favorite" to to.id
                     is Repository -> "repository" to to.id
                 }
-            return Intent(context, MainActivity::class.java)
+            return Intent()
+                .setComponent(ComponentName(context, FROM_FERRY))
                 .setAction("$word.$id") // extras alone do not make two intents different
                 .putExtra(GO, word)
                 .putExtra(ID, id)
@@ -108,7 +115,8 @@ sealed interface Destination {
             )
 
         fun of(intent: Intent?): Destination? {
-            val id = intent?.getLongExtra(ID, 0L) ?: return null
+            if (intent?.component?.className != FROM_FERRY) return null
+            val id = intent.getLongExtra(ID, 0L)
             return when (intent.getStringExtra(GO)) {
                 "syncs" -> Syncs
                 "transfers" -> Transfers

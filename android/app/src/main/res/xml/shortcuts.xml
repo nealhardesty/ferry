@@ -8,7 +8,7 @@
         android:shortcutShortLabel="@string/nav_syncs">
         <intent
             android:action="syncs.0"
-            android:targetClass="com.roadwaffle.ferry.MainActivity"
+            android:targetClass="com.roadwaffle.ferry.FromFerry"
             android:targetPackage="@string/own_package">
             <extra
                 android:name="go"
@@ -22,7 +22,7 @@
         android:shortcutShortLabel="@string/nav_recents">
         <intent
             android:action="recents.0"
-            android:targetClass="com.roadwaffle.ferry.MainActivity"
+            android:targetClass="com.roadwaffle.ferry.FromFerry"
             android:targetPackage="@string/own_package">
             <extra
                 android:name="go"
@@ -36,7 +36,7 @@
         android:shortcutShortLabel="@string/shortcut_transfers">
         <intent
             android:action="transfers.0"
-            android:targetClass="com.roadwaffle.ferry.MainActivity"
+            android:targetClass="com.roadwaffle.ferry.FromFerry"
             android:targetPackage="@string/own_package">
             <extra
                 android:name="go"
