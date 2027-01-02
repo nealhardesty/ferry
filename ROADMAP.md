@@ -156,7 +156,7 @@ The first APK on GitHub Releases. Designs are already settled by the iOS app.
 - [x] Ferry's own viewers: images, PDF, text, sound and video
 - [ ] The editor (Sora Editor), and viewers for Markdown, HTML and archives
 - [ ] Two panes on Android tablets **and** on iPad
-- [ ] **Configuration export**, and QR import from another phone (SPEC §13)
+- [ ] **Configuration export**: built for iPhone, iPad and the command line (§4.8); Android is left. QR import from another phone (SPEC §13) is not built
 - [ ] The automation receiver for Tasker and similar apps
 - [ ] The release key, generated once and stored offline and in CI; `make android-release` and `android-verify`
 - [ ] Registration with Google's limited-distribution account (D-18)
@@ -303,7 +303,7 @@ Asked for by the owner, after 1.0.
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 | A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
 | A computer over SSH: files, syncs, a terminal, mosh (§4.7) | Large | Nothing. Built in 0.13.0 for iPhone and iPad; Android has the core and owes its screens |
-| A backup of Ferry's configuration, kept in a folder (§4.8) | Medium | The configuration export (SPEC §13), which is not built and is its first part. **First after 0.13.0**, not after 1.0 |
+| A backup of Ferry's configuration, kept in a folder (§4.8) | Small | **Built for iPhone and iPad**, for the version after 0.13.1. Android and the command line's daemon are left |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
@@ -465,8 +465,9 @@ phone or a deleted app.
 - **The passphrase** is typed twice when the backup is set up. With one, the whole file is encrypted (SPEC §13). The device
   keeps it with its other secrets, so that the copies made by themselves can be encrypted. Ferry says plainly that without
   it nobody can open the file, and that it belongs in a password manager too.
-- **Built:** the core's half, and `ferry config export` and `import` (SPEC §13, `docs/handoff/config-backup.md`). Not built:
-  the screens, the folder and the copies made by themselves, on either app, and the QR code of SPEC §13.1.
+- **Built:** the core's half, and `ferry config export` and `import` (SPEC §13, `docs/handoff/config-backup.md`), and on
+  iPhone and iPad the screens, the folder and the copies made by themselves (`docs/handoff/ios-backup.md`). Not built: the same on
+  Android, and the QR code of SPEC §13.1.
 - **A client ID belongs to one kind of device.** The file keeps each under its kind (iPhone and iPad, Android, computer).
   Restoring uses the one that fits, and passes the others on in the next backup, so that none is lost on the way.
 - **When it is built:** first after 0.13.0, beside the daemon (§4.4), decided by the owner on 2027-01-01. The core's half,
