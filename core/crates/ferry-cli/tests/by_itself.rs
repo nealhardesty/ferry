@@ -249,6 +249,43 @@ fn status_puts_what_needs_somebody_first_with_its_exit_status() {
     assert!(status.contains("Setup file"), "{status}");
 }
 
+/// SPEC §28.8: a file that fails once is taken by the next run; the same one
+/// twice is somebody's to look at.
+#[cfg(unix)]
+#[test]
+fn a_file_that_fails_in_two_runs_is_told_and_one_that_failed_once_is_not() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bench = bench(&["a", "b"], &two("\"~/a\", \"~/b\"", "\"by hand\""));
+    let allow = |name: &str, mode: u32| {
+        let file = bench.path(&format!("home/a/{name}"));
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    bench.write("home/a/first.txt", b"1");
+    allow("first.txt", 0);
+    if std::fs::read(bench.path("home/a/first.txt")).is_ok() {
+        eprintln!("SKIPPED: this user may read everything (root)");
+        return;
+    }
+    bench.run(&["sync", "run", "Papers"]).fails(20);
+    bench.run(&["status"]).ok();
+    assert_eq!(sync_now(&bench)["problems"], 1);
+
+    // Another one the next time: each of them failed once.
+    allow("first.txt", 0o600);
+    bench.write("home/a/second.txt", b"1");
+    allow("second.txt", 0);
+    bench.run(&["sync", "run", "Papers"]).fails(20);
+    bench.run(&["status"]).ok();
+
+    bench.run(&["sync", "run", "Papers"]).fails(20);
+    let status = bench.run(&["status"]).fails(20).out;
+    assert!(status.starts_with("1 needs you "), "{status}");
+    assert!(status.contains("1 file could not be copied"), "{status}");
+    allow("second.txt", 0o600);
+    bench.run(&["sync", "run", "Papers"]).ok();
+    bench.run(&["status"]).ok();
+}
+
 #[test]
 fn status_says_what_a_new_file_would_start() {
     let bench = Bench::new();

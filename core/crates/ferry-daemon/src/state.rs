@@ -6,7 +6,7 @@
 //! comes from the events themselves. Nothing is read while nobody watches,
 //! and never more than ten times a second.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -327,6 +327,7 @@ pub async fn read(core: &Core, known: &Known) -> Result<Vec<SyncState>, FerryErr
         }
         .all()
         .await?;
+        let failed = last_run.as_ref().map_or(0, |run| run.counts.failed);
         let mut folders: Vec<String> = sides(&overview)
             .filter_map(|side| known.get(&side))
             .filter(|how| **how != How::Away)
@@ -360,7 +361,7 @@ pub async fn read(core: &Core, known: &Known) -> Result<Vec<SyncState>, FerryErr
             next_run_ms: standing.next_run_ms,
             progress: None,
             conflicts: overview.open_conflicts,
-            problems: overview.issues,
+            problems: overview.issues + failed,
             paused: paused.map(|pause| Paused {
                 until_ms: pause.until_ms,
             }),
@@ -378,7 +379,7 @@ async fn last_runs(
     overview: &SyncOverview,
 ) -> Result<(Option<RunRecord>, Option<RunRecord>), FerryError> {
     match &overview.last_run {
-        Some(run) if run.ended_ms.is_none() || overview.issues > 0 => {
+        Some(run) if run.ended_ms.is_none() || run.result == Some(RunResult::DoneWithIssues) => {
             let runs = core.sync_runs(overview.sync.id, None, 3).await?.runs;
             let mut ended = runs.into_iter().filter(|run| run.ended_ms.is_some());
             Ok((ended.next(), ended.next()))
@@ -502,20 +503,48 @@ impl Needs<'_> {
         let with_problems = |run: Option<&RunRecord>| {
             run.is_some_and(|run| run.result == Some(RunResult::DoneWithIssues))
         };
-        if overview.issues > 0
-            && with_problems(self.last_run)
+        if with_problems(self.last_run)
             && with_problems(self.before)
             && let Some(run) = self.last_run
+            && let count = overview.issues + self.failed_twice().await?
+            && count > 0
         {
-            let words = format!(
-                "{} could not be copied",
-                counted(overview.issues, "file", "files")
-            );
+            let words = format!("{} could not be copied", counted(count, "file", "files"));
             let run = run.id.to_string();
             let command = ["sync", "history", name, "--run", &run];
             needs.push(need("problems", words, &command));
         }
         Ok(needs)
+    }
+
+    /// How many files failed in the last run and in the one before it. On a
+    /// busy computer some file is open at any time, and never the same one.
+    async fn failed_twice(&self) -> Result<u64, FerryError> {
+        /// As many as are compared by name.
+        const MOST: u32 = 1000;
+        let mut both = Vec::new();
+        let mut fewest = u64::MAX;
+        for run in [self.last_run, self.before].into_iter().flatten() {
+            fewest = fewest.min(run.counts.failed);
+            if run.counts.failed == 0 {
+                return Ok(0);
+            }
+            let failed = Some(SyncItemState::Failed);
+            let page = self.core.sync_run_items(run.id, failed, None, None, MOST);
+            let items = page.await?.items.into_iter();
+            both.push(
+                items
+                    .map(|item| (item.pair_id, item.path))
+                    .collect::<HashSet<_>>(),
+            );
+        }
+        let [last, before] = both.as_slice() else {
+            return Ok(0);
+        };
+        if fewest > u64::from(MOST) {
+            return Ok(fewest);
+        }
+        Ok(last.intersection(before).count() as u64)
     }
 
     /// What keeps the sync from running, if a person must do something
