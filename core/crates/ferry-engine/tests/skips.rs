@@ -671,3 +671,39 @@ async fn spec_6_14_a_copy_speaks_until_the_file_that_was_edited_replaces_it() {
         assert_eq!(text(&w.hub, FILE).as_deref(), Some("a.txt\n"));
     }
 }
+
+/// The file is deleted on the hub, and written again on the second target.
+/// The first target's copy is then silent, though the same words come back to
+/// it before the run ends: what it left out is settled as on a first run, and
+/// both versions are kept.
+#[tokio::test]
+async fn spec_6_14_a_silent_copy_is_silent_though_its_words_come_back() {
+    let w = Setup::new(SyncMode::TwoWay).targets(2).build();
+    put(&w.hub, FILE, "*.txt\n");
+    put(&w.hub, "d/b.md", "b");
+    w.first_run().await;
+    tick(&w);
+    put(&w.hub, "d/c.txt", "the hub's");
+    put(&w.targets[0], "d/c.txt", "the first target's");
+    assert!(done(&w.run().await));
+    assert_eq!(text(&w.hub, "d/c.txt").as_deref(), Some("the hub's"));
+
+    tick(&w);
+    w.hub.remove(&p(FILE));
+    put(&w.targets[1], FILE, "*.txt\n");
+    w.run_yes().await;
+    let both = ["the first target's", "the hub's"];
+    for side in [&w.hub, &w.targets[0]] {
+        let files = user_files(side);
+        let mut kept: Vec<&str> = files
+            .iter()
+            .filter(|(path, _)| path.starts_with("d/c"))
+            .map(|(_, bytes)| std::str::from_utf8(bytes).unwrap())
+            .collect();
+        kept.sort_unstable();
+        assert_eq!(kept, both);
+        assert_eq!(text(side, FILE).as_deref(), Some("*.txt\n"));
+    }
+    assert_eq!(text(&w.targets[1], "d/c.txt"), None);
+    assert!(done(&w.run().await));
+}

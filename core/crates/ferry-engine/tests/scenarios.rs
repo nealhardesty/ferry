@@ -461,7 +461,9 @@ impl View {
 /// The patterns that held on side `i` from before a run to after it: its
 /// rules without every `.syncignore` that the sides did not agree on before
 /// the run, and that the run then replaced or took away. Such a file is a
-/// copy that no longer spoke (SPEC §6.14).
+/// copy that no longer spoke (SPEC §6.14). One that another pair brought back
+/// before the run ended, word for word, was taken away all the same: whether
+/// it is the file that was there is asked of the file and not of its text.
 fn rules_kept(before: &[View], after: &[View], i: usize) -> Vec<Rules> {
     let mut kept = before[i].rules.clone();
     for (pair, rules) in kept.iter_mut().enumerate() {
@@ -473,15 +475,16 @@ fn rules_kept(before: &[View], after: &[View], i: usize) -> Vec<Rules> {
             } else {
                 format!("{dir}/.syncignore")
             };
-            let text = |view: &View| {
+            let item = |view: &View| {
                 view.tree
                     .iter()
                     .find(|(path, _)| key_of(path, !fold) == file)
-                    .map(|(_, item)| item.content.clone())
+                    .map(|(_, item)| item.clone())
             };
+            let text = |view: &View| item(view).map(|item| item.content);
             let at = if *side == 0 { 0 } else { target };
             let was = text(&before[at]);
-            text(&after[at]) == was || before.iter().all(|view| text(view) == was)
+            item(&after[at]) == item(&before[at]) || before.iter().all(|view| text(view) == was)
         });
     }
     kept
@@ -2494,6 +2497,15 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         "a `.syncignore` with `*` and `!a.txt`, and `a.txt` edited on both sides: the conflict \
          copy's own name is left out, and it went to the hub all the same, unless the run was \
          cut before that (SPEC §6.14)",
+    ),
+    (
+        1_798_999_935,
+        Cut::Outage { side: 0, calls: 12 },
+        "a `.syncignore` deleted on the hub and resumed on the second target. The first \
+         target's copy no longer spoke and went to the trash, a file it had left out was \
+         settled, and the second target's file then came back to all three with the same \
+         words. The check took it for one that had spoken all along. The check was wrong, not \
+         the engine (SPEC §6.14)",
     ),
     (
         1_798_884_032,
