@@ -345,6 +345,7 @@ def mirrored() -> None:
     try:
         locations()
         reach("ferry")
+        scrolled_to(f"{NAME}-mirror")  # other walks leave folders beside it
         button_of(f"{NAME}-mirror", "More")
         tap("Mirror to This Phone…")
         reach("A New Folder on This Phone")
@@ -411,6 +412,19 @@ def locations() -> None:
 def go_back() -> None:
     shell("input keyevent BACK")
     time.sleep(1)
+
+
+def scrolled_to(name: str) -> None:
+    """Scrolls the folder until the row is there: on its side, or with large letters, few rows have room."""
+    for _ in range(12):
+        now = wait("a screen", nodes)
+        if any(words(n) == name for n in now):
+            return
+        wide, high = screen(now) or (1080, 2400)
+        x = column(now, wide, high)
+        shell(f"input swipe {x} {high * 7 // 10} {x} {high * 4 // 10} 400")
+        time.sleep(1)
+    raise Stopped(f"{name} is nowhere in the folder")
 
 
 def button_of(row: str, button: str) -> None:

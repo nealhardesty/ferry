@@ -596,24 +596,11 @@ def as_it_was() -> None:
     size_back()
 
 
-def scrolled_to(name: str) -> None:
-    """Scrolls the folder until the row is there: on its side, or with large letters, few rows have room."""
-    for _ in range(12):
-        now = wait("a screen", nodes)
-        if any(words(n) == name for n in now):
-            return
-        wide, high = walk.screen(now) or (1080, 2400)
-        x = walk.column(now, wide, high)
-        shell(f"input swipe {x} {high * 7 // 10} {x} {high * 4 // 10} 400")
-        time.sleep(1)
-    raise Stopped(f"{name} is nowhere in the folder")
-
-
 def tour(name: str) -> None:
     """The screens of this walk, one after another, for somebody to look at. The folder is open and stays so."""
     see("Harbor")
     picture(f"{name}-1-folder")
-    scrolled_to("letter.txt")
+    walk.scrolled_to("letter.txt")
     walk.button_of("letter.txt", "More")
     picture(f"{name}-2-menu")
     reach("Copy To…")
