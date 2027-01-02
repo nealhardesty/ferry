@@ -21,6 +21,9 @@ pub trait Host: Send + Sync {
     /// A command line as the daemon wants it: with the folder and the
     /// variables it was typed with.
     fn request(&self, args: &[String]) -> CallRequest;
+    /// The program and its arguments that give this command line in a
+    /// terminal.
+    fn program(&self, args: &[String]) -> Vec<String>;
     /// Starts a daemon of this version, in place of one that runs. The
     /// error is in words.
     fn start_daemon(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>>;

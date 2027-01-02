@@ -145,6 +145,8 @@ pub enum Do {
     Copy(String),
     /// Open a file in the person's editor.
     Edit(String),
+    /// Leave the screen for this command, and come back after it.
+    InTerminal(Vec<String>),
     /// Start a daemon, or one of this version in place of another.
     StartDaemon,
     /// Leave the screen.
@@ -298,6 +300,9 @@ pub enum Does {
     Form(Box<Form>),
     /// Opens the setup file in the editor.
     Editor,
+    /// Gives a command in the terminal below the screen: what it prints is
+    /// to be copied whole.
+    InTerminal(Vec<String>),
     /// Asks for a file, to say why it is synced or not.
     Why,
     /// Stops what a command does.
@@ -334,6 +339,7 @@ impl Does {
             }
             .to_owned(),
             Self::Editor => "$EDITOR \"$(ferry config path)\"".to_owned(),
+            Self::InTerminal(args) => command_line(args),
             Self::Why => "ferry why ...".to_owned(),
             Self::StopDaemon => "ferry daemon stop".to_owned(),
             Self::Go(_) | Self::Keys | Self::Quit => String::new(),
@@ -1630,7 +1636,7 @@ impl App {
         all.push(entry(
             "",
             "sign in to Google Drive",
-            Does::Output("Google Drive".to_owned(), line("drive login")),
+            Does::InTerminal(line("drive login")),
         ));
         all.push(entry(
             "",
@@ -2180,6 +2186,7 @@ impl App {
                 }
                 None => self.say("Where the setup file is, is not known yet.", true),
             },
+            Does::InTerminal(args) => self.todo.push(Do::InTerminal(args)),
             Does::Why => self.pages.push(Page::Typed {
                 question: "Which file? A path of this computer, or NAME:path".to_owned(),
                 typed: String::new(),

@@ -37,7 +37,10 @@ const LOGIN: &[Flag] = &[
         "sign this account in again, with the client it already has",
     ),
     Flag::value("hint", "ADDRESS", "the address to fill in on Google's page"),
-    Flag::switch("no-browser", "print the address to open and do not open it"),
+    Flag::switch(
+        "no-browser",
+        "print the address, to open on any computer, and ask for the one it ends at",
+    ),
 ];
 
 pub(crate) const COMMAND: Command = Command {
@@ -48,7 +51,9 @@ pub(crate) const COMMAND: Command = Command {
             give its ID once:\n  \
             FERRY_GOOGLE_CLIENT_ID=….apps.googleusercontent.com \\\n  \
             FERRY_GOOGLE_CLIENT_SECRET=… ferry drive login\n\n\
-            The browser opens; ferry listens on 127.0.0.1 for Google's answer. The client\n\
+            The browser opens; ferry listens on 127.0.0.1 for Google's answer. On a computer\n\
+            without a browser, and over SSH, it prints the address to open anywhere else; the\n\
+            page where that ends does not load, and its address is pasted back. The client\n\
             and the sign-in are kept in the secret store with the account. Then:\n  \
             ferry connection add Drive --kind drive --account <account>\n  \
             ferry location add \"My Drive\" --connection Drive\n\n\
@@ -145,6 +150,116 @@ async fn receive_redirect(listener: &TcpListener) -> std::io::Result<String> {
     }
 }
 
+/// Waits for the browser of this computer.
+async fn arrives(listener: &TcpListener) -> Result<String, Failure> {
+    match tokio::time::timeout(WAIT, receive_redirect(listener)).await {
+        Ok(Ok(query)) => Ok(query),
+        Ok(Err(error)) => Err(Failure::new(
+            ErrorKind::Internal,
+            "cli.drive.redirect",
+            format!("the redirect could not be read: {error}"),
+        )),
+        Err(_) => Err(Failure::new(
+            ErrorKind::Cancelled,
+            "cli.drive.timed-out",
+            "no sign-in arrived in five minutes. Nothing was recorded",
+        )),
+    }
+}
+
+/// The answer to the sign-in at `address`: pasted by the person, or brought
+/// by a browser that is on this computer after all.
+async fn pasted_or_arrived(
+    app: &Arc<App>,
+    listener: TcpListener,
+    address: &str,
+) -> Result<String, Failure> {
+    let mut arriving = tokio::spawn(async move { arrives(&listener).await });
+    loop {
+        let asking = Arc::clone(app);
+        let typed = tokio::task::spawn_blocking(move || {
+            asking.caller.ask(
+                "The address (it is not shown), or only Enter if the page says that Ferry has \
+                 what it needs: ",
+            )
+        })
+        .await
+        .map_err(|error| Failure::new(ErrorKind::Internal, "cli.drive.ask", error))?;
+        let typed = match typed {
+            Ok(typed) => typed,
+            // Nobody can paste: a browser may still come.
+            Err(Failure::Core(error)) if error.detail().code == "cli.password.no-terminal" => {
+                app.out
+                    .note("Waiting for the sign-in to finish (up to five minutes)...");
+                return (&mut arriving)
+                    .await
+                    .map_err(|error| Failure::new(ErrorKind::Internal, "cli.drive.ask", error))?;
+            }
+            Err(failure) => {
+                arriving.abort();
+                return Err(failure);
+            }
+        };
+        if typed.trim().is_empty() {
+            if arriving.is_finished() {
+                return (&mut arriving)
+                    .await
+                    .map_err(|error| Failure::new(ErrorKind::Internal, "cli.drive.ask", error))?;
+            }
+            app.out
+                .note("No browser has come here yet. Paste the address where yours ended.");
+            continue;
+        }
+        match answer_in(&typed, address) {
+            Ok(query) => {
+                arriving.abort();
+                return Ok(query);
+            }
+            Err(why) => app.out.note(why),
+        }
+    }
+}
+
+/// One parameter of an address, as it is written there.
+fn parameter<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let query = text.split_once('?').map_or(text, |(_, query)| query);
+    let query = query.split('#').next().unwrap_or(query);
+    query.split('&').find_map(|part| {
+        part.split_once('=')
+            .filter(|(key, _)| *key == name)
+            .map(|(_, value)| value)
+    })
+}
+
+/// Google's answer in what a person has pasted, or what is wrong with it in
+/// words that say what to paste. A wrong paste must not use the sign-in up.
+fn answer_in(pasted: &str, address: &str) -> Result<String, &'static str> {
+    // A terminal or a message may have broken the long line.
+    let pasted: String = pasted
+        .chars()
+        .filter(|letter| !letter.is_whitespace())
+        .collect();
+    let pasted = pasted.trim_matches(['"', '\'', '<', '>']);
+    let answers = parameter(pasted, "code").is_some() || parameter(pasted, "error").is_some();
+    if !answers {
+        return Err(if pasted.contains("accounts.google.com") {
+            "That is the address to open, or a page on the way. Finish the sign-in, and then copy \
+             the address where the browser ends: it begins with http://127.0.0.1."
+        } else {
+            "There is no answer from Google in that. Copy the whole address from the address bar \
+             of the page that did not load: it begins with http://127.0.0.1."
+        });
+    }
+    if parameter(pasted, "state") != parameter(address, "state") {
+        return Err(
+            "That is the answer to another sign-in, or a part of it is missing. Open the address \
+             above, and paste the one where the browser ends now.",
+        );
+    }
+    let query = pasted.split_once('?').map_or(pasted, |(_, query)| query);
+    Ok(query.split('#').next().unwrap_or(query).to_owned())
+}
+
 /// Gives up a sign-in that did not come to its end.
 struct Stops {
     core: Arc<Core>,
@@ -206,37 +321,32 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
             keep: false,
         })
         .await?;
-    if args.has("no-browser") || !app.caller.open(&begun.url) {
-        app.out
-            .note(&format!("Open this address to sign in:\n\n{}\n", begun.url));
-    } else {
-        app.out.note(
-            "The browser is open at Google's sign-in. If Google warns that the app is \
-             unverified, choose Advanced and continue: the client is your own.",
-        );
-    }
-    app.out
-        .note("Waiting for the sign-in to finish (up to five minutes)...");
     let mut stops = Stops {
         core: Arc::clone(&core),
         sign_in: Some(begun.id),
     };
-    let query = match tokio::time::timeout(WAIT, receive_redirect(&listener)).await {
-        Ok(Ok(query)) => query,
-        Ok(Err(error)) => {
-            return Err(Failure::new(
-                ErrorKind::Internal,
-                "cli.drive.redirect",
-                format!("the redirect could not be read: {error}"),
-            ));
-        }
-        Err(_) => {
-            return Err(Failure::new(
-                ErrorKind::Cancelled,
-                "cli.drive.timed-out",
-                "no sign-in arrived in five minutes. Nothing was recorded",
-            ));
-        }
+    // Over SSH a browser would open in front of somebody else, or nobody.
+    let elsewhere = args.has("no-browser")
+        || env(&app, "SSH_CONNECTION").is_some()
+        || !app.caller.open(&begun.url);
+    let query = if elsewhere {
+        app.out.note(&format!(
+            "Open this address in a browser, on any computer, and sign in:\n\n{}\n\nAt the end \
+             Google sends the browser to an address that begins with http://127.0.0.1:{port}. On \
+             another computer that page does not load, and that is right: what Ferry needs is in \
+             its address. Copy the whole address from the address bar and paste it here.\n",
+            begun.url
+        ));
+        pasted_or_arrived(&app, listener, &begun.url).await?
+    } else {
+        app.out.note(
+            "The browser is open at Google's sign-in. If Google warns that the app is \
+             unverified, choose Advanced and continue: the client is your own.\n\
+             No browser here? Ctrl-C, and then 'ferry drive login --no-browser'.",
+        );
+        app.out
+            .note("Waiting for the sign-in to finish (up to five minutes)...");
+        arrives(&listener).await?
     };
     stops.sign_in = None;
     let signed_in = core.complete_drive_sign_in(begun.id, query).await?;
@@ -333,4 +443,42 @@ async fn status(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         return Err(Failure::Quiet(crate::fail::exit_for(ErrorKind::Auth)));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ASKED: &str =
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=s-1_Z&scope=y";
+
+    #[test]
+    fn the_answer_is_found_in_what_is_pasted() {
+        let right = "state=s-1_Z&code=4/0Ab_c&scope=email";
+        for pasted in [
+            format!("http://127.0.0.1:5123/?{right}"),
+            format!("  http://127.0.0.1:5123/?{right}#\n"),
+            format!("\"http://127.0.0.1:5123/?{right}\""),
+            "http://127.0.0.1:5123/?state=s-1_Z&code=4/0\n Ab_c&scope=email".to_owned(),
+            right.to_owned(),
+        ] {
+            assert_eq!(answer_in(&pasted, ASKED).as_deref(), Ok(right), "{pasted}");
+        }
+        let declined = "http://127.0.0.1:5123/?error=access_denied&state=s-1_Z";
+        assert!(answer_in(declined, ASKED).is_ok());
+    }
+
+    #[test]
+    fn a_wrong_paste_says_what_to_paste() {
+        assert!(answer_in(ASKED, ASKED).unwrap_err().contains("to open"));
+        for (pasted, says) in [
+            ("4/0Ab_c", "whole address"),
+            ("http://127.0.0.1:5123/", "whole address"),
+            ("http://127.0.0.1:5123/?code=4/0&state=other", "another"),
+            ("http://127.0.0.1:5123/?code=4/0", "another"),
+        ] {
+            let why = answer_in(pasted, ASKED).unwrap_err();
+            assert!(why.contains(says), "{pasted}: {why}");
+        }
+    }
 }

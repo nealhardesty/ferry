@@ -59,8 +59,10 @@ pub(crate) trait Caller: Send + Sync {
 }
 
 /// The variables a command may look at, beside those called `FERRY_…`:
-/// where data and the setup file are kept when nothing says so.
-pub(crate) const OTHER_VARIABLES: &[&str] = &["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"];
+/// where data and the setup file are kept when nothing says so, and whether
+/// the person sits at another computer.
+pub(crate) const OTHER_VARIABLES: &[&str] =
+    &["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSH_CONNECTION"];
 
 /// This process's own terminal.
 #[derive(Debug, Default)]

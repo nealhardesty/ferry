@@ -131,6 +131,19 @@ impl Host for Here {
         through::request(args)
     }
 
+    fn program(&self, args: &[String]) -> Vec<String> {
+        let here = std::env::current_exe().map_or("ferry".into(), |path| path.into_os_string());
+        let mut words = vec![here.to_string_lossy().into_owned()];
+        words.extend_from_slice(args);
+        // As the screen itself was told.
+        for flag in ["data-dir", "secrets"] {
+            if let Some(value) = self.args.value(flag) {
+                words.push(format!("--{flag}={value}"));
+            }
+        }
+        words
+    }
+
     fn start_daemon(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
         Box::pin(async {
             let now = Instant::now();

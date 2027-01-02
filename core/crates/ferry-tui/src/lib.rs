@@ -115,6 +115,22 @@ async fn run(host: &Arc<dyn Host>, terminal: &mut ratatui::DefaultTerminal) -> i
                     edit(terminal, &file, &mut app).await?;
                     keys = EventStream::new();
                 }
+                Do::InTerminal(args) => {
+                    drop(keys);
+                    let words = host.program(&args);
+                    let wrong = away(terminal, async {
+                        let ended = program(&words).await;
+                        let _ = io::stdout().write_all(b"\nEnter goes back to the screen.\n");
+                        let _ = tokio::task::spawn_blocking(|| {
+                            io::stdin().read_line(&mut String::new())
+                        })
+                        .await;
+                        ended
+                    })
+                    .await?;
+                    app.edited(wrong.err().map(|error| error.to_string()));
+                    keys = EventStream::new();
+                }
                 Do::StartDaemon => {
                     let (host, tell) = (Arc::clone(host), tell.clone());
                     tokio::spawn(async move {
@@ -168,21 +184,33 @@ async fn edit(
         .unwrap_or_else(|| "vi".to_owned());
     // It may bring arguments along: `code --wait`.
     let words = words::split_line(&editor).unwrap_or_else(|| vec![editor.clone()]);
+    let ended = away(terminal, program(&[words, vec![file.to_owned()]].concat())).await?;
+    app.edited(ended.err().map(|error| format!("{editor}: {error}")));
+    Ok(())
+}
+
+/// Runs a program in this terminal until it ends.
+async fn program(words: &[String]) -> io::Result<()> {
+    let Some((program, args)) = words.split_first() else {
+        return Err(io::Error::from(io::ErrorKind::NotFound));
+    };
+    tokio::process::Command::new(program)
+        .args(args)
+        .status()
+        .await
+        .map(drop)
+}
+
+/// Gives the terminal to something else, and draws the screen again after.
+async fn away<T>(
+    terminal: &mut ratatui::DefaultTerminal,
+    what: impl Future<Output = T>,
+) -> io::Result<T> {
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::try_restore()?;
-    let ended = match words.split_first() {
-        Some((program, args)) => {
-            tokio::process::Command::new(program)
-                .args(args)
-                .arg(file)
-                .status()
-                .await
-        }
-        None => Err(io::Error::from(io::ErrorKind::NotFound)),
-    };
+    let result = what.await;
     *terminal = ratatui::try_init()?;
     let _ = execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     terminal.clear()?;
-    app.edited(ended.err().map(|error| format!("{editor}: {error}")));
-    Ok(())
+    Ok(result)
 }

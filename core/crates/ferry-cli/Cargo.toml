@@ -20,10 +20,11 @@ workspace = true
 # command-line tool is not short of space the way a phone is, so it builds
 # every one the API can open. The commands are the same whichever are on:
 # `ferry doctor` lists what was built.
-default = ["smb", "s3", "webdav", "ssh"]
+default = ["smb", "s3", "webdav", "drive", "ssh"]
 smb = ["ferry-ffi/smb"]
 s3 = ["ferry-ffi/s3"]
 webdav = ["ferry-ffi/webdav"]
+drive = ["ferry-ffi/drive"]
 ssh = ["ferry-ffi/ssh"]
 
 [dependencies]
