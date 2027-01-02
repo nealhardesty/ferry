@@ -71,3 +71,7 @@ Containers: 11041 (an account for each tmux), 11042 (tmux where Homebrew puts it
 - Over mosh there is no scrolling back, and the session ends when the system ends Ferry. mosh with tmux inside would change both.
 - A connection of 0.13.0 whose switch for mosh was never touched has `false` saved, and so never tries mosh until Automatic is chosen
   for it. What was saved does not tell "left as it was" from "switched off".
+- A strip that says "Synced" still says so while a run waits; only a run that failed is told apart ("Its last sync did not finish").
+- Seen once each while the Mac was overloaded (load above 100): three tests of `ferry-ffi` that count on time or on a free port. Two
+  now wait longer. `locking_a_vault_the_app_or_the_core_takes_the_addresses_away` was left as it is: alone it passed 20 times of 20,
+  and the likely cause, not proven, is another test that was given the port just set free.
