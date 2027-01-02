@@ -217,6 +217,15 @@ notes of `SPEC.md` and in the lists of exports of `ferry-engine`.
 
 Not done: a location that is removed keeps its rows in `meta`, a few bytes.
 
+**Still failing, and older than all of this** (they fail the same way in 0.13.0): five of 26,000 random
+histories, `make test-scenarios SEED=<n> COUNT=1`. None was mended, and the causes are not proven.
+
+| Seed | What the suite says |
+|---|---|
+| 1798887087, 1798998720, 1799001240 | The run after a finished one still had files to copy. Nothing was removed in it |
+| 1798992744 | A side was emptied and "a deletion" carried over unasked. By reading, it is no deletion: the rule that the first folder wins replaced a file, whose old version is in the trash, and the check counts that too |
+| 1798999935 | A file was touched in a folder that a `.syncignore` leaves out, in the run after that folder was synced again on one of two targets. Both versions were kept |
+
 **Tests and the system's own tools.** `ferry_daemon::tools::tool` is the one
 door to `launchctl`, `systemctl`, `loginctl`, `systemd-creds` and `security`.
 In a debug build `FERRY_TEST_TOOLS` names a folder that stands in for them, and
