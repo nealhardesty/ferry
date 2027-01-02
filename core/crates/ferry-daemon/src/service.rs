@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
+use crate::tools::tool;
+
 /// The launch agent's name.
 pub const LABEL: &str = "com.roadwaffle.ferry.daemon";
 
@@ -347,11 +349,11 @@ impl Service {
     }
 
     fn launchctl(&self, args: &[&str]) -> Result<String, Error> {
-        said("launchctl", args, Command::new("launchctl").args(args))
+        said("launchctl", args, tool("launchctl").args(args))
     }
 
     fn systemctl(&self, args: &[&str]) -> Result<String, Error> {
-        let mut command = Command::new("systemctl");
+        let mut command = tool("systemctl");
         command.arg("--user").args(args);
         if self.places.runtime.is_none() {
             // Left out by `su` and by some `cron`, and it is always there.
@@ -364,7 +366,7 @@ impl Service {
     }
 
     fn loginctl(&self, args: &[&str]) -> Result<String, Error> {
-        let mut command = Command::new("loginctl");
+        let mut command = tool("loginctl");
         command.arg("--no-ask-password").args(args);
         said("loginctl", args, &mut command)
     }
@@ -375,7 +377,7 @@ impl Service {
 #[must_use]
 pub fn starts_with_the_computer() -> bool {
     let user = rustix::process::geteuid().as_raw().to_string();
-    Command::new("loginctl")
+    tool("loginctl")
         .args(["--no-ask-password", "show-user", &user, "--property=Linger"])
         .stdin(Stdio::null())
         .output()

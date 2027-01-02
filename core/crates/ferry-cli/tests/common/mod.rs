@@ -127,6 +127,8 @@ impl Bench {
             // Without one the system's usual folders are searched, and
             // `ferry daemon install` would find the real `launchctl`.
             .env("PATH", self.path("tools"))
+            // Nor one that Ferry names by its whole path, nor the keyring.
+            .env("FERRY_TEST_TOOLS", self.path("tools"))
             .current_dir(self.dir.path())
             .stdin(Stdio::null());
         command

@@ -42,10 +42,18 @@ async fn soon<T>(work: impl Future<Output = Result<T, Error>>) -> Result<T, Ferr
     }
 }
 
+/// The keyring of this desktop, and not that of whoever runs a test.
+async fn connect() -> Result<SecretService, Error> {
+    if !ferry_daemon::tools::are_real() {
+        return Err(Error::Unavailable);
+    }
+    SecretService::connect(EncryptionType::Dh).await
+}
+
 /// Why the keyring cannot be read with nobody there, if it cannot.
 pub(crate) async fn fails() -> Option<String> {
     let open = async {
-        let service = SecretService::connect(EncryptionType::Dh).await?;
+        let service = connect().await?;
         let locked = service.get_default_collection().await?.is_locked().await?;
         if locked { Err(Error::Locked) } else { Ok(()) }
     };
@@ -96,7 +104,7 @@ impl Keyring {
 impl SecretStore for Keyring {
     async fn get(&self, name: String) -> Result<Option<String>, FerryError> {
         let found = soon(async {
-            let service = SecretService::connect(EncryptionType::Dh).await?;
+            let service = connect().await?;
             match self.find(&service, &name).await? {
                 Some(item) => item.get_secret().await.map(Zeroizing::new).map(Some),
                 None => Ok(None),
@@ -117,7 +125,7 @@ impl SecretStore for Keyring {
     async fn set(&self, name: String, value: String) -> Result<(), FerryError> {
         let value = Zeroizing::new(value);
         soon(async {
-            let service = SecretService::connect(EncryptionType::Dh).await?;
+            let service = connect().await?;
             let keyring = service.get_default_collection().await?;
             // It would open a window and wait for an answer.
             if keyring.is_locked().await? {
@@ -135,7 +143,7 @@ impl SecretStore for Keyring {
 
     async fn delete(&self, name: String) -> Result<(), FerryError> {
         soon(async {
-            let service = SecretService::connect(EncryptionType::Dh).await?;
+            let service = connect().await?;
             match self.find(&service, &name).await? {
                 Some(item) => item.delete().await,
                 None => Ok(()),

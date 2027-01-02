@@ -29,7 +29,7 @@ bootstrap)
   [ -f refuse ] && { echo "Bootstrap failed: 125: not here" >&2; exit 125; }
   f=$3; w() { /usr/bin/plutil -extract "$1" raw -o - "$f"; }
   touch loaded
-  env -i HOME="$HOME" FERRY_DAEMON_STARTED_BY="$(w EnvironmentVariables.FERRY_DAEMON_STARTED_BY)" \
+  env -i HOME="$HOME" FERRY_TEST_TOOLS="$FERRY_TEST_TOOLS" FERRY_DAEMON_STARTED_BY="$(w EnvironmentVariables.FERRY_DAEMON_STARTED_BY)" \
     FERRY_CONFIG="$(w EnvironmentVariables.FERRY_CONFIG)" \
     "$(w ProgramArguments.0)" "$(w ProgramArguments.1)" "$(w ProgramArguments.2)" \
     "$(w ProgramArguments.3)" "$(w ProgramArguments.4)" > started 2>&1 < /dev/null &
@@ -51,7 +51,7 @@ case "$*" in
   rm -f noticed
   eval "set -- $(sed -n 's/^ExecStart=//p' "$f")"
   e=$(sed -n 's/^Environment="FERRY_CONFIG=\(.*\)"$/\1/p' "$f")
-  env -i HOME="$HOME" FERRY_DAEMON_STARTED_BY=systemd FERRY_CONFIG="$e" "$@" > started 2>&1 < /dev/null &
+  env -i HOME="$HOME" FERRY_TEST_TOOLS="$FERRY_TEST_TOOLS" FERRY_DAEMON_STARTED_BY=systemd FERRY_CONFIG="$e" "$@" > started 2>&1 < /dev/null &
   echo $! > pid;;
 "--user disable --now ferry.service") kill "$(cat pid)" 2>/dev/null; exit 0;;
 *show-user*) [ -f lingers ] && echo Linger=yes || echo Linger=no;;
@@ -107,6 +107,7 @@ impl Rig {
             .env("FERRY_DATA_DIR", self.bench.path("data"))
             .env("HOME", self.bench.path("home"))
             .env("PATH", self.bench.path("tools"))
+            .env("FERRY_TEST_TOOLS", self.bench.path("tools"))
             .env("STAND_IN", self.bench.path("state"))
             .current_dir(self.bench.dir.path())
             .stdin(std::process::Stdio::null());
@@ -344,4 +345,70 @@ fn secrets_move_with_the_daemon_running_and_the_place_is_always_said() {
     run(&["secrets", "move", "file"]).ok();
     let clear = std::fs::read_to_string(bench.path("data/secrets.json")).unwrap();
     assert!(clear.contains("hunter2"));
+}
+
+/// Nothing a test starts may reach the account of whoever runs it: the real
+/// tools are in `PATH` here, and one of them Ferry names by its whole path.
+#[test]
+fn no_tool_of_the_system_is_reached_from_a_test() {
+    if !cfg!(debug_assertions) {
+        eprintln!("\n*** SKIPPED: a release build knows no stand-ins for the system's tools ***\n");
+        return;
+    }
+    let bench = Bench::new();
+    let asked = |args: &[&str], secrets: &str| {
+        let mut command = bench.command(args);
+        command.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+        command.env("FERRY_SECRETS", secrets);
+        Bench::finish(command.output().unwrap())
+    };
+    let installed = asked(&["daemon", "install"], "file");
+    assert_ne!(installed.status, 0, "{}", installed.out);
+    let places: &[&str] = if cfg!(target_os = "macos") {
+        &["keychain"]
+    } else {
+        &["keyring", "systemd"]
+    };
+    bench.write(
+        "data/ferry.toml",
+        b"version = 1\n[connection.Cloud]\nkind = \"webdav\"\naddress = \"http://127.0.0.1:9\"\n\
+          user = \"sam\"\n",
+    );
+    asked(&["config", "apply", "--yes"], "file").ok();
+    for place in places {
+        let mut ask = bench.command(&["secrets", "ask", "Cloud"]);
+        ask.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .env("FERRY_SECRETS", place)
+            .env("FERRY_CONNECTION_SECRET", "hunter2");
+        let ran = Bench::finish(ask.output().unwrap());
+        assert_ne!(ran.status, 0, "{place}: {}", ran.out);
+    }
+    // And no other door: each of these is started in one place only.
+    for source in ["src", "../ferry-daemon/src"] {
+        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(source);
+        let mut folders = vec![here];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                for line in text.lines().filter(|line| line.contains("Command::new(")) {
+                    for tool in [
+                        "launchctl",
+                        "systemctl",
+                        "loginctl",
+                        "systemd-creds",
+                        "secret-tool",
+                        "security",
+                        "SECURITY",
+                    ] {
+                        assert!(!line.contains(tool), "{}: {line}", path.display());
+                    }
+                }
+            }
+        }
+    }
 }

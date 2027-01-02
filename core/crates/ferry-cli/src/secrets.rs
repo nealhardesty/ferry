@@ -19,9 +19,10 @@
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, PoisonError, RwLock};
 
+use ferry_daemon::tools::tool;
 use ferry_ffi::{ErrorKind, FerryError, MemorySecretStore, SecretStore};
 use zeroize::Zeroizing;
 
@@ -345,7 +346,7 @@ fn unseal(sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
 }
 
 fn systemd_creds(what: &str, input: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
-    let mut child = Command::new("systemd-creds")
+    let mut child = tool("systemd-creds")
         .args(["--user", what, CREDENTIAL, "-", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -586,7 +587,7 @@ impl Keychain {
 impl SecretStore for Keychain {
     async fn get(&self, name: String) -> Result<Option<String>, FerryError> {
         Self::check_name(&name)?;
-        let output = Command::new(SECURITY)
+        let output = tool(SECURITY)
             .args([
                 "find-generic-password",
                 "-a",
@@ -625,7 +626,7 @@ impl SecretStore for Keychain {
     async fn set(&self, name: String, value: String) -> Result<(), FerryError> {
         Self::check_name(&name)?;
         let value = Zeroizing::new(value);
-        let mut child = Command::new(SECURITY)
+        let mut child = tool(SECURITY)
             .arg("-i")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -659,7 +660,7 @@ impl SecretStore for Keychain {
 
     async fn delete(&self, name: String) -> Result<(), FerryError> {
         Self::check_name(&name)?;
-        let output = Command::new(SECURITY)
+        let output = tool(SECURITY)
             .args(["delete-generic-password", "-a", &name, "-s", &self.service])
             .stdin(Stdio::null())
             .output()

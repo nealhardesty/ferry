@@ -29,6 +29,7 @@ fn ferry(data: &Path, args: &[&str]) -> Vec<u8> {
         .args(args)
         .env("FERRY_DATA_DIR", data)
         .env("FERRY_SECRETS", "memory")
+        .env("FERRY_TEST_TOOLS", data)
         .env("FERRY_VAULT_PASSWORD", PASSWORD)
         .stdin(Stdio::null())
         .output()
