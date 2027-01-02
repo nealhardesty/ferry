@@ -757,6 +757,41 @@ impl Driver {
         });
     }
 
+    /// Whether the `.syncignore` of folder `dir` on one side of a pair is a
+    /// copy that does not speak (SPEC §6.14): it is as a run left it, and the
+    /// other side has changed its own, or taken away the file and not the
+    /// folder. A run that is cut short may act on that and not come to the
+    /// copy itself.
+    fn is_silent_copy(&self, pair: usize, side: usize, dir: &str, before: &[View]) -> bool {
+        let sides = [&before[0], &before[pair + 1]];
+        let fold = before[pair + 1].rules[0].fold;
+        let file = if dir.is_empty() {
+            ".syncignore".to_owned()
+        } else {
+            format!("{dir}/.syncignore")
+        };
+        let at = |view: &View, key: &str| {
+            view.tree
+                .iter()
+                .find(|(path, _)| key_of(path, !fold) == key)
+                .map(|(_, item)| item.clone())
+        };
+        let Some(row) = self.w.db.snapshot_entry(self.w.pairs[pair], &file).unwrap() else {
+            return false;
+        };
+        let as_synced = |side: usize, item: &SimItem| {
+            let known = if side == 0 { &row.hub } else { &row.target };
+            known.size == item.content.as_ref().map(|c| c.len() as u64)
+                && (known.modified.is_none() || known.modified == Some(item.modified.as_millis()))
+        };
+        let other = 1 - side;
+        at(sides[side], &file).is_some_and(|mine| as_synced(side, &mine))
+            && match at(sides[other], &file) {
+                Some(theirs) => !as_synced(other, &theirs),
+                None => dir.is_empty() || at(sides[other], dir).is_some(),
+            }
+    }
+
     fn is_excluded(&self, path: &str) -> bool {
         self.excluded.iter().any(|(root, folder, _)| {
             path == root || (*folder && path.starts_with(&format!("{root}/")))
@@ -1344,7 +1379,15 @@ impl Driver {
         for (i, (b, a)) in before.iter().zip(after).enumerate() {
             // So is one that settles a file the sides did not agree on, and
             // leaves the path out again by another file it brought along.
-            let kept = rules_kept(before, after, i);
+            let mut kept = rules_kept(before, after, i);
+            if matches!(what, "crash" | "outage" | "lost") && self.mode == SyncMode::TwoWay {
+                for (n, rules) in kept.iter_mut().enumerate() {
+                    let pair = if i == 0 { n } else { i - 1 };
+                    rules
+                        .files
+                        .retain(|(side, dir, _)| !self.is_silent_copy(pair, *side, dir, before));
+                }
+            }
             let left_out = |path: &RelPath| {
                 b.left_out(path.as_str())
                     && a.left_out(path.as_str())
@@ -2350,13 +2393,52 @@ async fn check_p4(shape: &Shape, whole: &Played, interrupt: Interrupt) -> Stats 
     if !unordered.is_empty() {
         stats.p4_collisions += 1;
     }
+    // One target brings a new `.syncignore` and another a file it leaves
+    // out. A third is given the file if its pair meets the hub between the
+    // two, and in no case once the patterns are there: the order of targets
+    // again (SPEC §6.20, 22). Such a file is the hub's, word for word, or is
+    // not there, and the hub itself is compared like everything else.
+    let late_to_leave = |side: usize, path: &str| {
+        if shape.targets.len() < 2 || side == 0 || expected[0] != got[0] {
+            return false;
+        }
+        let hub = &got[0];
+        let says = |dir: &str| {
+            let file = if dir.is_empty() {
+                ".syncignore".to_owned()
+            } else {
+                format!("{dir}/.syncignore")
+            };
+            let text = String::from_utf8(hub.get(&file)?.to_vec()).ok()?;
+            let lines: Vec<String> = text
+                .lines()
+                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                .map(str::to_owned)
+                .collect();
+            let rest = path[dir.len()..].trim_start_matches('/');
+            Rules::line_says(&lines, rest, false)
+        };
+        let mut dir = above(path);
+        let out = loop {
+            match says(dir) {
+                Some(out) => break out,
+                None if dir.is_empty() => break false,
+                None => dir = above(dir),
+            }
+        };
+        out && [&expected[side], &got[side]].into_iter().all(|files| {
+            files
+                .get(path)
+                .is_none_or(|text| hub.get(path) == Some(text))
+        })
+    };
     for (i, (a, b)) in expected.iter().zip(got).enumerate() {
         let (a, b) = (&fold(a), &fold(b));
         if a != b {
             let diff: Vec<String> = a
                 .keys()
                 .chain(b.keys())
-                .filter(|k| a.get(*k) != b.get(*k))
+                .filter(|k| a.get(*k) != b.get(*k) && !late_to_leave(i, k))
                 .map(|k| {
                     format!(
                         "{k}: uninterrupted {:?}, interrupted {:?}",
@@ -2365,6 +2447,10 @@ async fn check_p4(shape: &Shape, whole: &Played, interrupt: Interrupt) -> Stats 
                     )
                 })
                 .collect();
+            if diff.is_empty() {
+                stats.p4_order += 1;
+                return stats;
+            }
             panic!(
                 "\n\nseed {} round {round}: P4: after {:?}, side {i} ends differently:\n  {}\n\n\
                  replay: make test-scenarios ONLY={}\n",
@@ -2819,6 +2905,26 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         1_799_001_240,
         Cut::Outage { side: 0, calls: 12 },
         "the same, by another history",
+    ),
+    (
+        54295,
+        Cut::Crash {
+            calls: 83,
+            after: true,
+        },
+        "a `.syncignore` deleted on the hub: the target's copy no longer spoke, a file it had \
+         left out was renamed as a conflict copy, and the run was killed before it came to \
+         the copy. The check took the copy for one that spoke. The check was wrong, not the \
+         engine (SPEC §6.14)",
+    ),
+    (
+        52607,
+        Cut::Crash {
+            calls: 169,
+            after: true,
+        },
+        "one target brought a new `.syncignore` and another a file it leaves out: the third \
+         got the file or not, by the order in which the pairs met the hub (SPEC §6.20, 22)",
     ),
 ];
 
