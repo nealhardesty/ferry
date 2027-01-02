@@ -349,7 +349,9 @@ def large() -> None:
     picture("13-one-line")
     began = content("one line.json")
     tap("Edit")
-    # Its end is beyond what is read aloud, so only the bytes tell.
+    # Its end is beyond what is read aloud, so only the bytes tell, and a key sent too early cannot be sent again.
+    see("Hide Keyboard")
+    time.sleep(2)
     shell("input keycombination 113 123; input text x")
     wait("something to save", lambda: enabled("Save"))
     save()
@@ -514,6 +516,7 @@ def one_pane() -> None:
 
 def forms() -> None:
     """Typing in the dark, with the largest letters, on a phone on its side, on a tablet, and in two panes."""
+    before = content("crossing.rs")  # the steps before this one have typed in it
     walk.launch()
     time.sleep(3)  # after the vault Ferry was only just started, and shows nothing yet
     walk.locations()
@@ -559,7 +562,7 @@ def forms() -> None:
     wait("what is typed in one, in the other", lambda: len([t for t in texts() if "//both" in t]) == 2)
     picture("27-typed-in-one")
     ctrl("s")
-    saved("crossing.rs", CODE.encode() + b"//kept//both")
+    saved("crossing.rs", before + b"//kept//both")
 
 
 def nowhere(when: str) -> None:

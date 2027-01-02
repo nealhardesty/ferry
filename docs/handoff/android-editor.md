@@ -25,6 +25,8 @@ Written from SPEC §22.2 and the iPhone's editor. Everything is in `android/app/
 
 - **Gboard corrects although it is asked not to.** With "no suggestions" it still made "recieve" into "receive". Only in a field for a password that can be seen does it write what was typed, so the editor is one. Such a field has no Japanese or Chinese, and no dictation: whoever has a keyboard for a language that is composed keeps the plain field (`Typing.isComposed`).
 - `adb shell input text` goes past all of that: the keyboard is only tried by tapping its keys. After an injected Ctrl, Gboard holds Ctrl for pressed, and its Backspace takes whole words. That is the test, not the editor.
+- A Compose state compares with `equals`, and Sora's `Content` is equal when its words are. The text of an empty file never took the place of the empty one before it, and nothing typed in a new file was noticed. `OpenText.content` compares by identity.
+- Sora says it cannot be edited for as long as it lays out the lines: `mayType` is what was meant, `isEditable` what it says now.
 - Sora sends Enter from the keyboard round by the window, and the next letter can overtake it. `EditorView.Keyboard` writes it at once.
 - Sora's Undo takes a replacement of nothing together with the deletion before it, and brings back both. `FoldedText.replace` makes an insertion of it.
 - Sora takes the focus with every selection, also from the field one is searching in (`leavesFocus`).
@@ -33,4 +35,5 @@ Written from SPEC §22.2 and the iPhone's editor. Everything is in `android/app/
 ## Not done
 
 - Nobody has listened to it with TalkBack; what TalkBack is told is checked.
+- The state of a Git repository after a save is tried by a unit test only (the folder is told of the save).
 - It was not tried with Google Drive, nor on a phone that is not an emulator.

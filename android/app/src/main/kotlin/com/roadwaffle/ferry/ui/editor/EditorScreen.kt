@@ -68,12 +68,12 @@ import com.roadwaffle.ferry.ui.wide.Key
 import com.roadwaffle.ferry.ui.wide.LocalArea
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.OnKey
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import uniffi.ferry_ffi.ItemPlace
+import kotlin.math.roundToInt
 
 /** A text file: read, looked through and edited (SPEC §22.2). */
 @Composable
