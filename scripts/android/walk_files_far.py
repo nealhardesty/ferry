@@ -711,9 +711,10 @@ def sought() -> None:
     hidden(False)
     shell(f"rm {deep}/n1250.txt")
     to_folder("n1250.txt", "Recents")
+    time.sleep(1.5)
+    picture("29-not-there")  # with the line that says so, which goes by itself
     # It may be in the list of last time, which is there first.
     wait("the folder without it", lambda: shown("This Phone") and begins("n1") and not found("n1250.txt"))
-    picture("29-not-there")
 
 
 def sought_slide() -> None:
