@@ -22,7 +22,8 @@ Section C of `android-catch-up.md`, built on 2027-01-01.
 - A folder is moved by copying: the two places are different storages on Android. The move is written down first in the
   setting `app.folder-move`, and the next start goes on with it. A file leaves the old place only after its bytes were
   read back from the new one. Nothing is ever replaced: a file that differs is put beside, as "Letter 2.txt".
-- After a move the core sees another folder than it remembers (SPEC §6.19), so each of its syncs asks once.
+- After a move nothing is asked: a folder on Android has no ID the core could remember (SPEC §6.19). Every file is
+  copied with its time before the switch, so the next run finds nothing to do.
 - Only a folder that is a location of its own can be moved. A folder inside another place, as New Sync makes in the
   folder Ferry, cannot be hidden in place: add a hidden folder to the sync and leave the old one out.
 - Unlock and Sync tells `Syncs.opens` which sync it will run, so that `goOnUnlocked` does not start it a second time.

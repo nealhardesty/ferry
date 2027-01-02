@@ -96,7 +96,7 @@ def preview() -> None:
     see("b.txt", part=True)
     picture("04-preview")
     tap("Sync Now")
-    see("No changes. Both folders are already the same here.", part=True)
+    see("Nothing to do here")
     picture("05-after")
     walk.go_back()
     see("Up to date", part=True)
@@ -133,7 +133,7 @@ def left_out() -> None:
 
 
 def moved() -> None:
-    """The hidden folder goes where other apps see it, with its files; the next run asks once."""
+    """The hidden folder goes where other apps see it, with its files, and its sync goes on by itself."""
     walk.tab("Syncs")
     tap("Work")
     reach("Show to Other Apps")
@@ -141,13 +141,8 @@ def moved() -> None:
     tap("Move It")
     wait("the folder in the phone's storage", lambda: content("/sdcard/Ferry/Work/a.txt") == "changed")
     up()
-    see("Review Changes")
-    tap("Review Changes")
-    picture("10-asks")
-    tap("Approve and Sync")
-    time.sleep(3)
-    walk.go_back()
     see("Up to date", part=True)
+    picture("10-moved")
     if content(f"{TOP}/Work/a.txt") != "changed":
         raise Stopped("the first folder was changed")
 
