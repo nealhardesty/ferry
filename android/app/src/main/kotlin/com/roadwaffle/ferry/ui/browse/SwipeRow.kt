@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.ui.browse
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
@@ -51,7 +52,7 @@ internal class SwipeAct(
     val work: () -> Unit,
 )
 
-/** Which row of a list stands open. Only one does, and it closes when the list is scrolled. */
+/** Which row of a list stands open. Only one does, and it closes with Back and when the list is scrolled. */
 @Stable
 internal class SwipedRow {
     var key by mutableStateOf<Any?>(null)
@@ -83,6 +84,8 @@ internal fun SwipeRow(
     val state = rememberDraggableState { by -> scope.launch { moved.snapTo((moved.value + by).coerceIn(least, most)) } }
     val isOpen = open.key == key
     LaunchedEffect(isOpen) { if (!isOpen) moved.animateTo(0f) }
+    // Here and not in the folder: when this row goes, whatever closed it, Back leaves the folder again.
+    if (isOpen) BackHandler { open.key = null }
     Box(
         Modifier.draggable(
             state,
