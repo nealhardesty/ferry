@@ -53,13 +53,15 @@ struct SSHLiveTests {
         return model
     }
 
-    /// Adds the computer as a person does, and removes it after the work.
+    /// Adds the computer as a person does, and removes it after the work. Its
+    /// terminal is over SSH alone unless a test asks for more.
     private func withComputer(
-        port: UInt16 = SetupStores.ssh,
+        port: UInt16 = SetupStores.ssh, terminal: SshTerminal = .plain,
         _ work: (SetupSession, ConnectionRecord, LocationRecord) async throws -> Void
     ) async throws {
         let session = try await started()
         let model = form(session, port: port)
+        model.ssh.terminal = terminal
         await model.add()
         await model.trustComputer(try #require(model.ssh.question, "no fingerprint was shown"))
         let saved = try #require(
@@ -432,7 +434,7 @@ struct SSHLiveTests {
     /// Over tmux: what runs goes on without the terminal, a finger scrolls
     /// back in it, and the sessions can be gone through.
     @Test func aTerminalOverTmuxGoesOn() async throws {
-        try await withComputer(port: SetupStores.sshTmux) { session, connection, location in
+        try await withComputer(port: SetupStores.sshTmux, terminal: .automatic) { session, connection, location in
             let model = terminal(session, connection, location)
             try await until("open") { model.phase == .open }
             let first = try #require(model.details.session, "not over tmux: \(model.details)")
