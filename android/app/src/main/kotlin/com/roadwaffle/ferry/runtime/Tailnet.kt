@@ -64,11 +64,11 @@ internal enum class TailnetUse {
         fun of(settings: ConnectionSettings): TailnetUse =
             when (settings) {
                 is ConnectionSettings.Smb -> {
-                    when {
-                        Tailnet.isHost(settings.smb.host) -> ONLY
-                        settings.smb.awayHost?.let(Tailnet::isHost) == true -> AWAY
-                        else -> NONE
-                    }
+                    of(settings.smb.host, settings.smb.awayHost)
+                }
+
+                is ConnectionSettings.Ssh -> {
+                    of(settings.ssh.host, settings.ssh.awayHost)
                 }
 
                 is ConnectionSettings.WebDav -> {
@@ -83,6 +83,15 @@ internal enum class TailnetUse {
                     NONE
                 }
             }
+
+        private fun of(
+            host: String,
+            away: String?,
+        ) = when {
+            Tailnet.isHost(host) -> ONLY
+            away?.let(Tailnet::isHost) == true -> AWAY
+            else -> NONE
+        }
 
         private fun only(address: String?) = if (address?.let(Tailnet::isHost) == true) ONLY else NONE
     }
